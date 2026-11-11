@@ -3,7 +3,7 @@
 > Private repository for the Stability Matrix developers. Work in progress; nothing here is a release.
 
 A clean copy of SMACLE ("Surely Making Artificially Created Legends Exciting") for a first impression: no settings, no keys, no
-personal data, no working notes. State: 10 November 2026, SMACLE 0.47.1, SMACLE for Stability Matrix 0.9.1.
+personal data, no working notes. State: 11 November 2026, SMACLE 0.48.0, SMACLE for Stability Matrix 0.10.0.
 All 0.x versions are work in progress.
 
 SMACLE lets you use a ComfyUI that runs on a rented Vast.ai GPU from your own Windows PC, through a private SSH
@@ -14,8 +14,8 @@ tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's 
 | File | What it is |
 | --- | --- |
 | `smacle.bat` | Double-click to start SMACLE. |
-| `smacle_v0.47.1.py` | SMACLE itself: one Python file, standard library only. |
-| `smacle_sm_v0.9.1.py`, `smacle_sm_main.py` | Experiment: Stability Matrix's Inference on the instance, without changing Stability Matrix. |
+| `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`v0.48.0`, ...). |
+| `smacle_sm.py`, `smacle_sm_main.py` | Experiment: Stability Matrix's Inference on the instance, without changing Stability Matrix. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. |
@@ -81,9 +81,10 @@ kept apart; and what is not known is said to be not known.
 
 ## Layout and conventions
 
-- The version is in the file name (`smacle_v<version>.py`); `smacle.bat` names the current one and removes older ones
-  next to it. That is for a user who starts by double-click and must see which version runs. In this repository git
-  history does that job; a fixed file name plus tags would be the normal choice if this continues here.
+- Fixed file names (`smacle.py`, `smacle_sm.py`); the version is the `VERSION` constant in each file, and each
+  SMACLE release is a git tag `v<version>` (since 0.48.0; before that the version was in the file name and
+  `smacle.bat` removed older copies). `smacle.bat` only starts `smacle.py`, for people who start it by double-click.
+- `tests/` runs on GitHub on every push; see `tests/README.md`.
 - One Python file, standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client.
 - Code and documents are in British English.
 - Licence: GNU Affero General Public License v3.0 (AGPL-3.0), the same licence as Stability Matrix; see `LICENSE`. The text was taken unchanged from Stability Matrix's repository.

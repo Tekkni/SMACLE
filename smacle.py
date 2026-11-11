@@ -78,7 +78,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.47.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.48.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]

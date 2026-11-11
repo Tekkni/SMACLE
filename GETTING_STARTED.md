@@ -67,7 +67,7 @@ ComfyUI, while in fact a tunnel to the instance opens.
 4. In Stability Matrix press Launch on the ComfyUI package. The console shows what happens; when it prints
    "To see the GUI go to: ...", Inference connects and works as usual.
 
-What it does besides the tunnel is explained at the top of `smacle_sm_v0.9.1.py` and in `docs/DEVELOPER_BRIEF.md`.
+What it does besides the tunnel is explained at the top of `smacle_sm.py` and in `docs/DEVELOPER_BRIEF.md`.
 It puts empty stand-in files in Stability Matrix's own model folders (and removes only those again), so use a
 Stability Matrix installation you keep for this.
 

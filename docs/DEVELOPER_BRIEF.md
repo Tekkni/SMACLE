@@ -2,7 +2,7 @@
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; it used to stand for "Stability Matrix Cloud Edition", dropped on request of the Stability Matrix developers because it read like their own product) lets you use a ComfyUI that runs on a rented cloud GPU (currently Vast.ai) from your own PC, through a private SSH tunnel. The long-term aim is a Stability Matrix (SM) package, so SM Inference works against the remote GPU as if it were a local ComfyUI. Until then SMACLE is a standalone tool with its own small screen.
 
-This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. State: SMACLE 0.47.1 and SMACLE for Stability Matrix 0.9.1, 10 November 2026. All 0.x versions are work in progress; the first public release will be 1.0.0.
+This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. State: SMACLE 0.48.0 and SMACLE for Stability Matrix 0.10.0, 10 November 2026. All 0.x versions are work in progress; the first public release will be 1.0.0.
 
 SMACLE is written with an AI assistant (Claude) under the direction of its author, who tests on real instances. Every claim below says where it comes from; what was only tested with simulated instances is marked as such.
 
@@ -157,7 +157,7 @@ More findings (same commit), from building the stand-in below:
 
 Purpose: learn what a real package must do, by making SM's Inference work against the instance today without changing SM.
 
-- In a ComfyUI package installed in SM, ComfyUI's `main.py` is renamed to `main_comfyui.py` and `smacle_sm_main.py` takes its place. SM "launches ComfyUI"; the stand-in runs the newest `smacle_sm_v*.py` found in a folder above the package, which imports the newest `smacle_v*.py` as a module (keys, SSH, instance kind, starting ComfyUI).
+- In a ComfyUI package installed in SM, ComfyUI's `main.py` is renamed to `main_comfyui.py` and `smacle_sm_main.py` takes its place. SM "launches ComfyUI"; the stand-in runs `smacle_sm.py` from the first folder above the package that has it, which imports `smacle.py` from the same folder as a module (keys, SSH, instance kind, starting ComfyUI).
 - It takes SM's `--port` (default 8188), starts ComfyUI on the instance, opens the tunnel on that port and prints ComfyUI's own "To see the GUI go to: ..." line. Inference connects. **Verified on a real instance**: text to image, HiresFix, LoRAs, embeddings, upscalers.
 - **Mirror**, because of the local-only lists and the list resets described above: at every launch it creates an empty stand-in file in SM's `Data\Models` for each VAE, LoRA and embedding on the instance (SM only sends the name; ComfyUI on the instance uses its real file), and per custom node a folder holding only `.git/config`. It records what it made in `.smacle_mirror.json` and only ever removes those. Verified.
 - **Anima**: SM's Anima workflow uses `UNETLoader`, which only looks in `DiffusionModels`; known Anima checkpoints in `StableDiffusion` get a symbolic link there on the instance. Verified.

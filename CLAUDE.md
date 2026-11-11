@@ -10,11 +10,11 @@ SMACLE ("Surely Making Artificially Created Legends Exciting"; until 11 November
 private SSH tunnel: from its own screen (SMACLE Generate) or from Stability Matrix's Inference. The aim is a real
 Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs no change to Stability Matrix.
 
-- `smacle_v<version>.py`: everything. One file, Python standard library only. Serves its screen on 127.0.0.1:8190.
+- `smacle.py`: everything. One file, Python standard library only. Serves its screen on 127.0.0.1:8190.
   Ports: 8189 = tunnel to ComfyUI, 8191 = tunnel to the instance's desktop.
-- `smacle_sm_v<version>.py` + `smacle_sm_main.py`: the stand-in. `smacle_sm_main.py` replaces `main.py` of a ComfyUI
-  package inside Stability Matrix and runs the newest `smacle_sm_v*.py` found in a folder above it, which imports the
-  newest `smacle_v*.py` as a module.
+- `smacle_sm.py` + `smacle_sm_main.py`: the stand-in. `smacle_sm_main.py` replaces `main.py` of a ComfyUI package
+  inside Stability Matrix and runs `smacle_sm.py` from the first folder above it that has it, which imports
+  `smacle.py` from the same folder as a module.
 - Keys, tokens and settings: `%USERPROFILE%\.smacle\` (outside the repository). Log: `terminal.txt` next to the script.
 
 ## Rules that do not bend
@@ -42,8 +42,9 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 - Keep three things apart in every report: verified on a real instance / tested with a simulated instance / read in
   the source and not run. Say plainly what is not known.
 - Reproduce a bug with a test before fixing it, and run the test again after.
-- Every change: new version (SemVer, in the file name), an entry in the changelog saying what was and was not
-  tested, and `CURRENT` in `smacle.bat`.
+- Every change: new version (SemVer) in the `VERSION` constant, an entry in the changelog saying what was and was
+  not tested, and for SMACLE a git tag `v<version>` on the release commit (Stability Matrix installs and updates
+  from tags). File names stay fixed; no version in a file name (that was the rule until 0.47.1).
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
 - Shell commands sent to the instance: quote every name with `shlex.quote`; file names from websites, links and
@@ -53,7 +54,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 11 November 2026
 
-SMACLE 0.47.1, SMACLE for Stability Matrix 0.9.1.
+SMACLE 0.48.0, SMACLE for Stability Matrix 0.10.0.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -83,6 +84,6 @@ button; a walk-through for a first-time user.
 ## Tests
 
 `tests/` (see `tests/README.md`): `python tests/test_core.py` and `python tests/test_instance_kinds.py`, 28 checks.
-They load the newest `smacle_v*.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
+They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run both
 before every push. Not covered yet: `smacle_sm`, and the security fixes of 0.46.0 (tested by hand scripts so far).

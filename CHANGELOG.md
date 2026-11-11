@@ -5,6 +5,10 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.48.0 - 11 November 2026
+- Fixed file name: the program is now `smacle.py` (was `smacle_v<version>.py`), and each release is a git tag (`v0.48.0`), because Stability Matrix installs and updates packages from tags (request from the Stability Matrix developers). The version stays visible on SMACLE's screen and in `VERSION`. `smacle.bat` only starts `smacle.py` now; it no longer looks for and removes older numbered copies. Older numbered copies next to it are no longer used and can be deleted by hand.
+- Tested: the 28 checks in `tests/`, and starting the script. Not yet run on a real instance; nothing in how SMACLE works with an instance changed.
+
 ## 0.47.1 - 11 November 2026
 - New meaning of the name: SMACLE now stands for "Surely Making Artificially Created Legends Exciting". The old "Stability Matrix Cloud Edition" read like an official Stability Matrix product (feedback from the Stability Matrix developers). Shown in the header of SMACLE's main screen and at the top of the script. Nothing else changed.
 

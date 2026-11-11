@@ -47,7 +47,7 @@ maker's notes from its Civitai page (the lines about settings, and what the exam
 in the console as [SMACLE] lines. Read only: nothing is filled in and the prompt is never touched.
 Needs SMACLE to know the model's Civitai page (model list, or "Identify via Civitai" in SMACLE Generate).
 
-It uses SMACLE's own code: the newest smacle_v*.py in this folder. Standard library only.
+It uses SMACLE's own code: smacle.py in this folder. Standard library only.
 This is a stand-in for the real SMACLE package for Stability Matrix (C#), to learn what works.
 """
 import importlib.util
@@ -60,7 +60,7 @@ import threading
 import time
 from pathlib import Path
 
-VERSION = "0.9.1"
+VERSION = "0.10.0"
 HERE = Path(__file__).resolve().parent
 
 
@@ -69,11 +69,11 @@ def _version_key(path):
 
 
 def load_smacle():
-    """SMACLE itself (newest smacle_v*.py next to this file), as a module; its main() does not run."""
-    found = sorted(HERE.glob("smacle_v*.py"), key=_version_key)
-    if not found:
-        sys.exit("SMACLE for Stability Matrix: no smacle_v*.py found in %s." % HERE)
-    spec = importlib.util.spec_from_file_location("smacle", found[-1])
+    """SMACLE itself (smacle.py next to this file), as a module; its main() does not run."""
+    path = HERE / "smacle.py"
+    if not path.is_file():
+        sys.exit("SMACLE for Stability Matrix: smacle.py was not found in %s." % HERE)
+    spec = importlib.util.spec_from_file_location("smacle", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

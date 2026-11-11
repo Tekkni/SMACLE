@@ -7,7 +7,7 @@ python tests/test_core.py
 python tests/test_instance_kinds.py
 ```
 
-Each script loads the newest `smacle_v*.py` from the repository root as a module, points `HOME` at a new
+Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new
 temporary folder (real settings, keys and tokens are never touched), simulates the instance (its commands run
 in a local bash, or are answered by a fake), prints `PASS` / `FAIL` per check and exits with 1 when one fails.
 No network, no Vast.ai account, no GPU. `test_core.py` needs `setsid` and `pkill` (Linux), for the checks that

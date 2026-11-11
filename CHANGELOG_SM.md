@@ -4,6 +4,11 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (smacle_sm_v<version>.py); it uses SMACLE's
 code (the newest smacle_v*.py in the same folder).
 
+## 0.10.0 - 11 November 2026
+- Fixed file names, as SMACLE 0.48.0: the stand-in is `smacle_sm.py` and loads `smacle.py` from the same folder (no
+  longer the newest numbered copy). `smacle_sm_main.py` (the stand-in for ComfyUI's `main.py` in Stability Matrix)
+  looks for `smacle_sm.py`, so it has to be copied into the package folder again once. Not yet run in Stability Matrix.
+
 ## 0.9.1 - 10 November 2026
 - 0.9.0 confirmed in Stability Matrix: the chosen model now stays (user feedback). The text encoder did the same, and the
   HiresFix upscaler now and then. Same cause in the same function (clipModelsSource and modelUpscalersSource are
