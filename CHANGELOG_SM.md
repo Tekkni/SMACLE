@@ -2,7 +2,7 @@
 
 A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI on a Vast.ai instance,
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
-code (the newest smacle_v*.py in the same folder).
+code (smacle.py in the same folder).
 
 ## 0.10.0 - 11 November 2026
 - Fixed file names, as SMACLE 0.48.0: the stand-in is `smacle_sm.py` and loads `smacle.py` from the same folder (no
