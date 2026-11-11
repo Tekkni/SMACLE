@@ -1,0 +1,206 @@
+"""Settings, model list, Civitai look-ups, remote commands, downloads, logging and tunnels.
+The instance is simulated: its "remote" commands run in a local bash, in a temporary folder."""
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+
+from _helpers import check, finish, fresh_home, load
+
+HOME = fresh_home()
+WORK = HOME / "remote-side"
+WORK.mkdir()
+sm = load()
+
+# --- settings: concurrent read-change-write keeps every change ---
+sm.set_settings(models=[], counter=0)
+
+
+def bump(n):
+    for _ in range(n):
+        with sm.changing_settings() as s:
+            s["counter"] = s.get("counter", 0) + 1
+
+
+def add_models(tag, n):
+    for i in range(n):
+        sm._change_models(lambda ms, i=i: ms.append({"id": "%s%d" % (tag, i), "url": "u%s%d" % (tag, i)}))
+
+
+threads = [threading.Thread(target=bump, args=(50,)) for _ in range(4)] + \
+          [threading.Thread(target=add_models, args=(t, 25)) for t in "abcd"]
+[t.start() for t in threads]
+[t.join() for t in threads]
+s = sm.load_settings()
+check(s["counter"] == 200 and len(s["models"]) == 100,
+      "concurrent changes kept: counter=%s models=%d" % (s["counter"], len(s["models"])))
+check(not sm.SETTINGS_FILE.with_name("settings.json.tmp").exists(), "no temp file left behind")
+
+# --- unreadable settings.json: a copy is kept, then an empty start ---
+sm.SETTINGS_FILE.write_text('{"models": [1, 2')
+r = sm.load_settings()
+bk = sm.SETTINGS_FILE.with_name("settings.unreadable.json")
+check(r == {} and bk.exists() and bk.read_text() == '{"models": [1, 2', "unreadable settings: copy kept")
+bk.unlink()
+sm.save_settings({})
+
+# --- Civitai ids: each entry asked once per session ---
+calls = []
+
+
+def fake_web(url, token=None, **k):
+    calls.append(url)
+    if url.endswith("/111"):
+        return 200, {}, json.dumps({"modelId": 9, "baseModel": "Illustrious", "trainedWords": [" a ", "b"]}).encode()
+    return 404, {}, b"{}"
+
+
+sm._web = fake_web
+sm.set_settings(models=[{"id": "x", "source": "civitai", "url": "https://civitai.com/api/download/models/111"},
+                        {"id": "y", "source": "civitai", "url": "https://civitai.com/api/download/models/222"},
+                        {"id": "z", "source": "civitai", "url": "https://civitai.com/weird"}])
+sm._fill_model_ids()
+sm._fill_model_ids()
+m = {x["id"]: x for x in sm._models()}
+check(len(calls) == 2, "look-ups: %d (expected 2: one per entry with a version, not repeated)" % len(calls))
+check(m["x"].get("model_id") == 9 and m["x"]["triggers"] == ["a", "b"] and "model_id" not in m["y"],
+      "found entry filled, missing one untouched")
+check(not any(sm._needs_ids(x) for x in sm._models()), "state poll will not start new look-ups")
+
+# --- updates: network outside the lock, a change made meanwhile is kept ---
+calls.clear()
+
+
+def web_updates(url, token=None, **k):
+    calls.append(url)
+    if "/models/9" in url:     # while Civitai is being asked, the list changes (another click)
+        sm._change_models(lambda ms: ms.append({"id": "new", "source": "web", "url": "https://x/y.safetensors"}))
+        return 200, {}, json.dumps({"modelVersions": [{"id": 112, "name": "v2"}, {"id": 111}]}).encode()
+    return 404, {}, b"{}"
+
+
+sm._web = web_updates
+msg = sm.ui_models_updates()
+m = {x["id"]: x for x in sm._models()}
+check("new" in m and m["x"].get("update", {}).get("version_id") == 112,
+      "update found and the list change made meanwhile kept (%s)" % msg)
+
+# --- identify: odd file names are quoted, nothing in a name is run ---
+root = WORK / "Data"
+(root / "Models" / "StableDiffusion").mkdir(parents=True)
+name = 'we"ird $(touch PWNED) `x` name.safetensors'
+(root / "Models" / "StableDiffusion" / name).write_bytes(b"hello")
+sm.MODELS_ROOT, sm.SM_DATA = str(root / "Models"), str(root)
+
+
+def local(iid, cmd, timeout=None):
+    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, cwd=str(WORK), timeout=timeout)
+    return r.returncode, r.stdout + r.stderr
+
+
+sm.run_remote = local
+sm._kinds["1"] = "sm"
+sm._tunnel["instance"] = "1"
+seen = {}
+
+
+def web_hash(url, token=None, **k):
+    seen["url"] = url
+    return 404, {}, b"{}"
+
+
+sm._web = web_hash
+sm.ui_identify_model({"model": name})
+check(seen["url"].endswith(hashlib.sha256(b"hello").hexdigest()) and not (WORK / "PWNED").exists(),
+      "identify: right hash, nothing in the name was run")
+
+# --- pkill / pgrep patterns do not hit their own shell ---
+sm.DL_DIR = str(WORK / "workspace" / ".smacle-downloads")
+os.makedirs(sm.DL_DIR)
+(WORK / "workspace" / ".smacle-downloads" / "fetch.py").write_text(sm.FETCH_PY)
+fetch = sm.DL_DIR + "/fetch.py"
+
+
+def fake_download():
+    # the same shape as on the instance: a bash wrapper with the fetch.py path, running python
+    return subprocess.Popen(["setsid", "bash", "-c", "python3 -c 'import time; time.sleep(60)' %s x; true" % fetch])
+
+
+old = subprocess.run(["bash", "-c", "pkill -f '%s'; echo SURVIVED" % fetch], capture_output=True, text=True)
+check("SURVIVED" not in old.stdout, "old pattern kills its own shell (the bug being guarded against)")
+d = fake_download()
+time.sleep(0.5)
+act = sm.instance_activity("1")
+check(act == (True, False), "activity while downloading, no ComfyUI: %r" % (act,))
+new = subprocess.run(["bash", "-c", "pkill -f %s; echo SURVIVED" % sm._not_self(fetch)], capture_output=True, text=True)
+time.sleep(0.5)
+check("SURVIVED" in new.stdout and d.poll() is not None, "new pattern: shell survives, download stopped")
+act = sm.instance_activity("1")
+check(act == (False, False), "idle after the download stopped: %r" % (act,))
+sm._dl["jobs"]["q"] = {"id": "q", "instance": "1", "status": "queued", "done": 0}
+check(sm.instance_activity("1") == (True, False), "a queued download in SMACLE counts as activity")
+sm._dl["jobs"].clear()
+
+# --- Stop all downloads, against the simulated instance ---
+sm._model_target = lambda: "1"
+d = fake_download()
+time.sleep(0.5)
+print("     ", sm.ui_models_stop_all({}))
+time.sleep(0.5)
+check(d.poll() is not None, "Stop all downloads really stops them")
+
+# --- the ComfyUI restart command survives its own pkill ---
+cmd = []
+sm.run_remote = lambda iid, c, timeout=None: (cmd.append(c), local(iid, c.replace("seq 1 20", "seq 1 1")))[1]
+sm.start_comfy = lambda iid: "started"
+print("     ", sm.ui_comfy_restart("1"))
+r = local("1", cmd[0].replace("seq 1 20", "seq 1 1") + "; echo SURVIVED")
+check("SURVIVED" in r[1], "restart command survives its own pkill")
+sm.run_remote = local
+
+# --- token files: removed when the queue is empty, not while new work arrives ---
+remote_log = []
+sm.remote_cmd = lambda iid, script: ["bash", "-c", "cat > /dev/null; echo"]
+sm.run_remote = lambda iid, c, timeout=None: (remote_log.append((iid, c)), (0, ""))[1]
+sm.set_settings(models=[{"id": "a", "source": "civitai", "url": "u1", "filename": "a", "category": "Lora", "size": 1},
+                        {"id": "b", "source": "civitai", "url": "u2", "filename": "b", "category": "Lora", "size": 1}])
+
+
+def one(job, m):
+    time.sleep(0.3)
+    job["status"] = "done"
+
+
+sm._download_one = one
+sm.ui_models_check = lambda: None
+sm.ui_models_download({"ids": ["a"]})
+time.sleep(0.1)
+sm.ui_models_download({"ids": ["b"]})       # arrives while 'a' is busy
+while sm._dl["thread"] is not None:
+    time.sleep(0.05)
+time.sleep(0.2)
+rms = [c for _i, c in remote_log if "civitai.hdr" in c and c.startswith("rm")]
+check(len(rms) == 1 and sm._hdr["on"] == set(), "token files removed once, after the last download (%d)" % len(rms))
+
+# --- terminal.txt: the home folder is shown as ~ ---
+buf, scr = io.StringIO(), io.StringIO()
+tee = sm._Tee(scr, buf)
+tee.write("Brought 2 image(s) home to %s/Pictures/SMACLE\n" % HOME)
+check(str(HOME) not in buf.getvalue() and "~/Pictures/SMACLE" in buf.getvalue() and str(HOME) in scr.getvalue(),
+      "log uses ~, screen keeps the full path")
+
+# --- deleting an instance closes both tunnels ---
+closed = []
+sm.ui_close_tunnel = lambda: closed.append("comfy")
+sm.ui_close_desktop = lambda: closed.append("desktop")
+sm._tunnel["instance"], sm._desktop["instance"] = "7", "7"
+sm.call = lambda *a, **k: {}
+sm.ui_destroy("7", "7")
+check(closed == ["comfy", "desktop"], "delete closes both tunnels: %r" % closed)
+
+shutil.rmtree(HOME, ignore_errors=True)
+finish()

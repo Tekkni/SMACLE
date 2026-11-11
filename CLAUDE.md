@@ -82,6 +82,7 @@ button; a walk-through for a first-time user.
 
 ## Tests
 
-The tests live outside this repository so far (scripts that load the newest `smacle_v*.py` as a module, replace
-`run_remote` by a local shell or a fake, and assert on the result). 28 regression checks pass on 0.47.1. Bringing
-them into the repository as a `tests/` folder is an obvious next step.
+`tests/` (see `tests/README.md`): `python tests/test_core.py` and `python tests/test_instance_kinds.py`, 28 checks.
+They load the newest `smacle_v*.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
+GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run both
+before every push. Not covered yet: `smacle_sm`, and the security fixes of 0.46.0 (tested by hand scripts so far).
