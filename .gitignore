@@ -1,0 +1,13 @@
+# Created while SMACLE runs; never commit these
+terminal.txt
+terminal.old.txt
+disclaimer_accepted.txt
+__pycache__/
+*.pyc
+# A local Stability Matrix used for the Inference experiment
+SM/
+# Keys and settings live in %USERPROFILE%\.smacle, outside the repository; just in case:
+.smacle/
+*.key
+vast_api_key.txt
+settings.json

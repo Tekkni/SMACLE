@@ -1,0 +1,5082 @@
+#!/usr/bin/env python3
+"""
+SMACLE - Stability Matrix Cloud Edition
+
+Works with Stability Matrix's ComfyUI on a GPU you rent on Vast.ai, from your own PC:
+start and stop instances, a private SSH tunnel to ComfyUI, starting ComfyUI there,
+downloading models to the instance (Civitai, Hugging Face, direct links), a basic
+text-to-image screen (SMACLE Generate) and bringing the generated images home.
+Talks directly to the Vast.ai API with your API key. Uses only Python's standard
+library: nothing extra needs to be installed.
+
+Normal use: double-click smacle.bat. SMACLE's screen opens in your browser
+(http://127.0.0.1:8190); keep the small black window open while you use it.
+
+The commands below are for testing (in a terminal, in the folder of smacle.bat):
+    smacle ui              open SMACLE's screen (same as double-clicking)
+    smacle version         show the version number of this script
+    smacle status          show your instances, their status and price
+    smacle stop            stop your running instance (storage costs keep running)
+    smacle start           start your stopped instance
+    smacle stop-all        stop all running instances in one go
+    smacle destroy         delete your instance (asks for confirmation)
+
+  Look-up only, costs nothing:
+    smacle volumes         show your volumes and which machine they are on
+    smacle templates       find your own templates (see TEMPLATE_NAMES)
+    smacle ssh-keys        show the SSH keys on your Vast.ai account
+    smacle billing         show balance and auto top-up / low-balance settings only
+
+  SSH set-up (asks before changing anything on your account):
+    smacle ssh-setup       create SMACLE's own SSH key and add it to your account
+    smacle ssh-attach      attach SMACLE's key to an instance that already existed
+    smacle pubkey          show SMACLE's public key (to paste into the template)
+
+  Working with a running instance:
+    smacle tunnel          open a private tunnel to ComfyUI on the instance
+                           (add --port 8189 to use another port on this PC)
+    smacle shell           open a terminal on the instance (no browser needed)
+    smacle shell 123 ls    run one command on the instance and show the output
+    smacle clean-outputs   delete generated images on the instance (asks first)
+    smacle uv-clean        clean the uv download cache on the instance (asks first)
+
+Everything shown (except inside an interactive 'smacle shell') is also appended
+to terminal.txt next to this script.
+
+With one instance, no number is needed. With several, add the number,
+for example: smacle stop 12345
+
+Renting is done by hand on the Vast.ai website; SMACLE never rents.
+
+API key: paste it on SMACLE's screen the first time. SMACLE keeps it in
+C:\\Users\\<your name>\\.smacle\\vast_api_key.txt, deliberately NOT in the project
+folder, as that folder may be shared. The environment variable VAST_API_KEY works too.
+Never put it in this script itself, and never share it with anyone.
+
+terminal.txt is a log for troubleshooting. It can contain instance numbers, addresses
+and model names: read it before you share it with anyone.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import time
+import builtins
+import contextlib
+import datetime
+import http.server
+import secrets
+import re
+import shlex
+import threading
+import webbrowser
+import sys
+import tarfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+VERSION = "0.47.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
+# Names of your own Vast.ai templates; adjust these to match your account.
+TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
+KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
+OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
+SSH_KEY = Path.home() / ".smacle" / "smacle_ed25519"   # private half; never share it
+SSH_PUB = SSH_KEY.with_name(SSH_KEY.name + ".pub")    # public half; safe to share
+
+_key_cache = None
+
+
+def load_key():
+    """Fetch the API key from the environment or from vast_api_key.txt."""
+    global _key_cache
+    if _key_cache:
+        return _key_cache
+    if OLD_KEY_FILE.exists():
+        # Deliberately not read here, only reported.
+        sys.exit(
+            "Warning: there is a vast_api_key.txt in the project folder, which "
+            "may be shared.\nPlease move it to: %s" % KEY_FILE
+        )
+    key = os.environ.get("VAST_API_KEY", "").strip()
+    if not key and KEY_FILE.is_file():
+        key = KEY_FILE.read_text(encoding="utf-8").strip()
+    if not key:
+        sys.exit(
+            "No API key found.\n"
+            "Create the file %s containing only your key." % KEY_FILE
+        )
+    _key_cache = key
+    return key
+
+
+def call(method, path, payload=None):
+    """Make a call to the Vast.ai API and return the response."""
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(API + path, data=data, method=method)
+    req.add_header("Authorization", "Bearer " + load_key())
+    req.add_header("Content-Type", "application/json")
+    req.add_header("User-Agent", "smacle/" + VERSION)
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8")
+            break
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode("utf-8", "replace")[:500]
+            if err.code == 429 and attempt < 3:
+                # Too many requests (Vast.ai allows about 10 in a short window): wait as asked, retry.
+                try:
+                    wait = float(json.loads(detail).get("retry_after", 2))
+                except (ValueError, AttributeError):
+                    wait = 2
+                time.sleep(min(max(wait, 1), 5))
+                continue
+            if err.code == 429:
+                sys.exit("Vast.ai is busy with too many requests from SMACLE; it will work again in a moment.")
+            sys.exit("Vast.ai returned error %s: %s" % (err.code, detail))
+        except urllib.error.URLError as err:
+            sys.exit("Could not connect to Vast.ai: %s" % err.reason)
+    return json.loads(raw) if raw.strip() else {}
+
+
+_instances_cache = {"at": 0.0, "data": None}
+_instances_lock = threading.Lock()
+INSTANCES_CACHE_SECONDS = 5
+
+
+def forget_instances():
+    """After starting, stopping or deleting: the next look-up asks Vast.ai again."""
+    _instances_cache["at"] = 0.0
+
+
+def get_instances():
+    """All instances; one answer is reused for a few seconds, because the screen, the
+    SSH commands and the background checks all ask, and Vast.ai limits requests."""
+    with _instances_lock:
+        if _instances_cache["data"] is not None and time.time() - _instances_cache["at"] < INSTANCES_CACHE_SECONDS:
+            return list(_instances_cache["data"])
+        data = _fetch_instances()
+        _instances_cache.update(at=time.time(), data=data)
+        return list(data)
+
+
+def _fetch_instances():
+    """Fetch all instances (v1 returns them in pages of at most 25)."""
+    found, token = [], None
+    while True:
+        params = {"limit": 25}
+        if token:
+            params["after_token"] = token
+        data = call("GET", "/v1/instances/?" + urllib.parse.urlencode(params))
+        page = data.get("instances", [])
+        if isinstance(page, dict):
+            page = [page]
+        found.extend(page)
+        token = data.get("next_token")
+        if not token:
+            return found
+
+
+def ssh_address(inst):
+    """(host, port) for SSH, like vast-cli: a direct port 22 mapping first,
+    otherwise Vast.ai's SSH proxy. None if the instance offers no SSH."""
+    mapping = (inst.get("ports") or {}).get("22/tcp")
+    try:
+        if mapping and inst.get("public_ipaddr"):
+            return inst["public_ipaddr"], int(mapping[0]["HostPort"])
+        if inst.get("ssh_host") and inst.get("ssh_port"):
+            port = int(inst["ssh_port"])
+            if "jupyter" in str(inst.get("image_runtype") or ""):
+                port += 1
+            return inst["ssh_host"], port
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
+    return None
+
+
+def describe(inst):
+    """An instance as readable text (ASCII only, works in any terminal)."""
+    status = inst.get("actual_status") or inst.get("cur_state") or "?"
+    gpu = "%sx %s" % (inst.get("num_gpus", 1), inst.get("gpu_name", "?"))
+    price = inst.get("dph_total")
+    price = "$%.3f/hour" % price if isinstance(price, (int, float)) else "?"
+    addr = ssh_address(inst)
+    ssh = "ssh -p %s root@%s" % (addr[1], addr[0]) if addr else "-"
+    label = inst.get("label") or ""
+    lines = [
+        "Instance %s  [%s]  %s" % (inst.get("id"), status, label),
+        "    GPU: %s    Current price: %s (approx., incl. storage)" % (gpu, price),
+        "    SSH: %s" % ssh,
+    ]
+    return "\n".join(lines)
+
+
+def cmd_status():
+    instances = get_instances()
+    if not instances:
+        print("You have no instances.")
+        return
+    for inst in instances:
+        print(describe(inst))
+        print()
+
+
+def set_state(instance_id, state):
+    forget_instances()
+    result = call("PUT", "/v0/instances/%s/" % instance_id, {"state": state})
+    if result.get("success") is False:
+        if result.get("error") == "resources_unavailable":
+            # Seen on 7 Nov 2026: someone else rented the GPU while the instance was stopped.
+            # Calm first line on purpose: people panic first and read afterwards.
+            sys.exit("Nothing is lost: your files are safe on instance %s. It just cannot start "
+                     "right now, because someone else is renting its GPU. Vast.ai has queued the "
+                     "start: it starts by itself as soon as the GPU is free (GPU costs run again "
+                     "from then). In a hurry? Rent another instance on the Vast.ai website "
+                     "(deleting this one also deletes its files)." % instance_id)
+        sys.exit("Vast.ai refused: %s" % (result.get("msg") or result.get("error") or result))
+
+
+def cmd_stop(instance_id):
+    set_state(instance_id, "stopped")
+    print("Instance %s is being stopped. Note: storage keeps costing money." % instance_id)
+
+
+def cmd_start(instance_id):
+    set_state(instance_id, "running")
+    print("Instance %s is being started. This may take a while; check with 'status'." % instance_id)
+
+
+def cmd_stop_all():
+    running = [i for i in get_instances() if is_running(i)]
+    if not running:
+        print("Nothing is running.")
+        return
+    for inst in running:
+        set_state(inst.get("id"), "stopped")
+        print("Stopped: instance %s" % inst.get("id"))
+    print("Note: storage keeps costing money until you delete it.")
+
+
+def cmd_destroy(instance_id):
+    forget_instances()
+    print("This permanently deletes instance %s, including its own disk." % instance_id)
+    answer = input("Type the instance number to confirm: ").strip()
+    if answer != str(instance_id):
+        print("Cancelled, nothing has been deleted.")
+        return
+    call("DELETE", "/v0/instances/%s/" % instance_id)
+    print("Instance %s has been deleted." % instance_id)
+
+
+def gb(value):
+    return ("%.1f" % value).rstrip("0").rstrip(".") if isinstance(value, (int, float)) else "?"
+
+
+def get_volumes():
+    # Without owner/type the API returns an empty list; the official vast-cli
+    # sends exactly these values ("all_volume" = local and network volumes).
+    query = urllib.parse.urlencode({"owner": "me", "type": "all_volume"})
+    data = call("GET", "/v0/volumes?" + query)
+    found = data.get("volumes", [])
+    if isinstance(found, dict):
+        found = [found]
+    return found
+
+
+def cmd_volumes():
+    volumes = get_volumes()
+    if not volumes:
+        print("No volumes found.")
+        return
+    for vol in volumes:
+        users = vol.get("instances") or []
+        print("Volume %s  [%s]" % (vol.get("id"), vol.get("status", "?")))
+        print("    Machine: %s    Size: %s GB    Driver: %s    CUDA max: %s" % (
+            vol.get("machine_id", "?"), gb(vol.get("disk_space")),
+            vol.get("driver_version", "?"), vol.get("cuda_max_good", "?")))
+        print("    Used by instances: %s" % (", ".join(str(u) for u in users) or "none"))
+        print()
+
+
+def cmd_templates():
+    found = []
+    for name in TEMPLATE_NAMES:
+        query = urllib.parse.urlencode({
+            "select_filters": json.dumps({"name": {"eq": name}}),
+            "select_cols": json.dumps(["*"]),
+        })
+        data = call("GET", "/v0/template?" + query)
+        found.extend(data.get("templates") or [])
+    if not found:
+        print("No templates found with the names: %s" % ", ".join(TEMPLATE_NAMES))
+        return
+    # Deliberately only a few fields: a template can contain login credentials.
+    for tpl in found:
+        print("Template %s  \"%s\"" % (tpl.get("id"), tpl.get("name")))
+        print("    hash_id: %s" % tpl.get("hash_id", "?"))
+        print("    image:   %s:%s" % (tpl.get("image", "?"), tpl.get("tag", "")))
+        print()
+
+
+def get_account_keys():
+    """SSH public keys on the Vast.ai account, as a list of dicts."""
+    data = call("GET", "/v0/ssh/")
+    if isinstance(data, list):
+        return data
+    for name in ("ssh_keys", "keys", "results"):
+        if isinstance(data.get(name), list):
+            return data[name]
+    return []
+
+
+def key_body(text):
+    """'ssh-ed25519 AAAA... comment' -> 'ssh-ed25519 AAAA...' for comparing keys."""
+    return " ".join(str(text).split()[:2])
+
+
+def cmd_ssh_keys():
+    keys = get_account_keys()
+    if not keys:
+        print("No SSH keys found on your Vast.ai account.")
+        return
+    mine = key_body(SSH_PUB.read_text(encoding="utf-8")) if SSH_PUB.is_file() else None
+    for k in keys:
+        text = k.get("public_key") or k.get("ssh_key") or k.get("key") or ""
+        parts = str(text).split()
+        short = "%s ...%s %s" % (parts[0], parts[1][-12:], " ".join(parts[2:])) if len(parts) >= 2 else "?"
+        note = "   <- SMACLE's key" if mine and key_body(text) == mine else ""
+        print("Key %s  %s%s" % (k.get("id", "?"), short, note))
+
+
+def cmd_ssh_setup():
+    # 1. Make SMACLE's own key pair, if it does not exist yet.
+    if SSH_KEY.is_file() and SSH_PUB.is_file():
+        print("SMACLE's SSH key already exists: %s" % SSH_PUB)
+    else:
+        if not shutil.which("ssh-keygen"):
+            sys.exit("ssh-keygen was not found. On Windows 11 it is part of the optional "
+                     "feature 'OpenSSH Client'.")
+        SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
+        print("Creating SMACLE's own SSH key in %s ..." % SSH_KEY.parent)
+        result = subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-f", str(SSH_KEY), "-N", "", "-C", "smacle"])
+        if result.returncode != 0 or not SSH_PUB.is_file():
+            sys.exit("Creating the SSH key failed.")
+        print("Done.")
+    public = SSH_PUB.read_text(encoding="utf-8").strip()
+
+    # 2. Add the public half to the Vast.ai account, unless it is already there.
+    if any(key_body(k.get("public_key") or k.get("ssh_key") or k.get("key") or "") == key_body(public)
+           for k in get_account_keys()):
+        print("This key is already on your Vast.ai account. Nothing to do.")
+        return
+    print()
+    print("Next: add the PUBLIC half of this key to your Vast.ai account.")
+    print("New instances will then accept SMACLE automatically.")
+    print("(Instances that already exist need it attached separately.)")
+    answer = input("Type 'yes' to continue: ").strip().lower()
+    if answer != "yes":
+        print("Cancelled, nothing has been changed on your account.")
+        return
+    call("POST", "/v0/ssh/", {"ssh_key": public})
+    print("The key has been added to your Vast.ai account.")
+
+
+def cmd_pubkey():
+    if not SSH_PUB.is_file():
+        sys.exit("SMACLE has no SSH key yet. Run 'smacle ssh-setup' first.")
+    print("SMACLE's PUBLIC key (safe to share; the private half never leaves this PC).")
+    print("Paste this line, quotes included, as the value of SMACLE_PUBKEY in your")
+    print("Vast.ai template (Vast.ai requires quotes around values with spaces):")
+    print()
+    print('"%s"' % SSH_PUB.read_text(encoding="utf-8").strip())
+
+
+def cmd_ssh_attach(instance_id):
+    if not SSH_PUB.is_file():
+        sys.exit("SMACLE has no SSH key yet. Run 'smacle ssh-setup' first.")
+    public = SSH_PUB.read_text(encoding="utf-8").strip()
+    call("POST", "/v0/instances/%s/ssh/" % instance_id, {"ssh_key": public})
+    print("SMACLE's key has been attached to instance %s." % instance_id)
+
+
+COMFY_PORT = 8188  # ComfyUI's port on the instance; also the default on this PC
+READY_TIMEOUT = 180  # seconds to wait for ComfyUI to answer through the tunnel
+
+
+def ssh_target(instance_id):
+    """Check the prerequisites and return the ssh options and user@host for an instance."""
+    if not shutil.which("ssh"):
+        sys.exit("ssh was not found. On Windows 11 it is part of the optional "
+                 "feature 'OpenSSH Client'.")
+    if not SSH_KEY.is_file():
+        sys.exit("SMACLE has no SSH key yet. Run 'smacle ssh-setup' first.")
+    inst = next((i for i in get_instances() if str(i.get("id")) == str(instance_id)), None)
+    if not inst:
+        sys.exit("Instance %s not found. Check the number with 'smacle status'." % instance_id)
+    addr = ssh_address(inst)
+    if not addr:
+        sys.exit("Instance %s has no SSH address (yet). Is it running, and does the image "
+                 "accept SSH? Check 'smacle status'." % instance_id)
+    host, port = addr
+    # A separate known-hosts file per instance: every new instance has a new
+    # host key, which would otherwise trigger a "host key changed" warning.
+    known_hosts = SSH_KEY.parent / ("known_hosts_%s" % instance_id)
+    options = [
+        "-i", str(SSH_KEY), "-p", str(port),
+        "-o", "StrictHostKeyChecking=accept-new",     # trust a new host on first use
+        "-o", "UserKnownHostsFile=%s" % known_hosts,
+        "-o", "ServerAliveInterval=30",               # keep the connection alive
+    ]
+    return options, "root@%s" % host
+
+
+def comfy_answers(local_port):
+    """True when ComfyUI answers on this PC's end of the tunnel."""
+    try:
+        url = "http://127.0.0.1:%d/system_stats" % local_port
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never via a proxy
+        with direct.open(url, timeout=3) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def cmd_tunnel(instance_id, local_port=COMFY_PORT):
+    options, target = ssh_target(instance_id)
+    print("Opening a private tunnel to ComfyUI on instance %s ..." % instance_id)
+    print("ComfyUI must be running on the instance.")
+    print("Press Ctrl+C to close the tunnel.")
+    print()
+    cmd = ["ssh"] + options + [
+        "-N",                                         # tunnel only, no remote shell
+        "-L", "%d:localhost:%d" % (local_port, remote_comfy_port(instance_id)),
+        "-o", "ExitOnForwardFailure=yes",             # stop if the local port is taken
+        target,
+    ]
+    proc = subprocess.Popen(cmd)
+    try:
+        # Wait until ComfyUI answers through the tunnel, then say so in the
+        # same words ComfyUI uses, so Stability Matrix can recognise it later.
+        waited, ready = 0, False
+        while proc.poll() is None and waited < READY_TIMEOUT:
+            if comfy_answers(local_port):
+                ready = True
+                break
+            if waited and waited % 15 == 0:
+                print("Still waiting for ComfyUI to answer (%d s) ..." % waited)
+            time.sleep(1)
+            waited += 1
+        if ready:
+            print("To see the GUI go to: http://127.0.0.1:%d" % local_port)
+            sys.stdout.flush()
+        elif proc.poll() is None:
+            print("The tunnel is open, but ComfyUI did not answer within %d s." % READY_TIMEOUT)
+            print("Is ComfyUI started on the instance? The tunnel stays open meanwhile.")
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        print("\nTunnel closed.")
+        return
+    if proc.returncode not in (0, 130):  # 130 = closed with Ctrl+C
+        print("The tunnel stopped (ssh exit code %s)." % proc.returncode)
+
+
+def cmd_shell(instance_id, command=None):
+    options, target = ssh_target(instance_id)
+    cmd = ["ssh"] + options
+    if command:
+        cmd += [target, command]
+    else:
+        print("Opening a terminal on instance %s. Type 'exit' to leave." % instance_id)
+        cmd += ["-t", target]
+    try:
+        if command:
+            # Captured, so the output also lands in terminal.txt.
+            result = subprocess.run(cmd, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace")
+            print((result.stdout or "") + (result.stderr or ""), end="")
+        else:
+            result = subprocess.run(cmd)   # interactive: not logged
+    except KeyboardInterrupt:
+        return
+    if command and result.returncode not in (0,):
+        print("(the command ended with exit code %s)" % result.returncode)
+
+
+# Locations inside Stability Matrix on the instance.
+SM_DATA = "/workspace/StabilityMatrix/Data"
+OUTPUT_DIRS = [                                   # generated images; 'input' is left alone
+    SM_DATA + "/Images/Text2Img",                 # ComfyUI's output folder links here
+    SM_DATA + "/Images/Inference",                # SM Inference running on the instance
+    SM_DATA + "/Packages/ComfyUI/temp",           # previews and temporary images
+]
+UV_CACHE = SM_DATA + "/Assets/uv/cache"
+UV_EXE = SM_DATA + "/Assets/uv/uv"
+
+
+def _not_self(pattern):
+    """A pattern for pgrep/pkill -f that does not match the remote shell running it: that shell's
+    command line holds the text '[/]workspace/...', which the pattern '[/]workspace/...' does not match."""
+    return shlex.quote("[%s]%s" % (pattern[0], pattern[1:]))
+
+
+def run_remote(instance_id, command, timeout=None):
+    """Run a command on the instance and return (exit code, output). With timeout (seconds):
+    give up after that long and return (124, "timed out")."""
+    options, target = ssh_target(instance_id)
+    try:
+        result = subprocess.run(["ssh"] + options + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", target, command],
+                                capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, "timed out"
+    return result.returncode, (result.stdout or "") + (result.stderr or "")
+
+
+def confirm(question):
+    return input("%s Type 'yes' to continue: " % question).strip().lower() == "yes"
+
+
+def cmd_clean_outputs(instance_id):
+    code, out = run_remote(instance_id, _outputs_count_cmd())
+    lines = out.split()
+    if code != 0 or len(lines) < 2:
+        sys.exit("Could not look at the instance:\n%s" % out.strip())
+    count, megabytes = lines[0], lines[1]
+    if count == "0":
+        print("There are no generated images on instance %s. Nothing to do." % instance_id)
+        return
+    print("On instance %s: %s file(s), about %s MB, in:" % (instance_id, count, megabytes))
+    for d in OUTPUT_DIRS:
+        print("    " + d)
+    print("This permanently deletes them on the instance; files on this PC are not touched.")
+    if not confirm("Delete them?"):
+        print("Cancelled, nothing has been deleted.")
+        return
+    code, out = run_remote(instance_id, _outputs_delete_cmd())
+    print("Done: the generated images on instance %s have been deleted." % instance_id)
+
+
+def cmd_uv_clean(instance_id):
+    code, out = run_remote(instance_id, "du -sk '%s' 2>/dev/null | cut -f1" % UV_CACHE)
+    kilobytes = out.strip() or "0"
+    if code != 0 or not kilobytes.isdigit():
+        sys.exit("Could not look at the instance:\n%s" % out.strip())
+    size = (int(kilobytes) + 512) // 1024  # rounded MB
+    if size < 1:  # an empty folder still takes a few KB
+        print("The uv cache on instance %s is already empty." % instance_id)
+        return
+    print("The uv download cache on instance %s takes about %s MB of paid storage." % (instance_id, size))
+    print("Cleaning it is safe; packages simply download again if they are ever needed.")
+    if not confirm("Clean it?"):
+        print("Cancelled, nothing has been changed.")
+        return
+    code, out = run_remote(instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE))
+    if code != 0:
+        sys.exit("Cleaning failed:\n%s" % out.strip())
+    print("Done: the uv cache on instance %s has been cleaned." % instance_id)
+
+
+def is_running(inst):
+    return (inst.get("actual_status") or inst.get("cur_state")) == "running"
+
+
+def pick_instance(cmd):
+    """No number given: use the only suitable instance, or ask for a number."""
+    instances = get_instances()
+    if cmd == "stop":
+        candidates = [i for i in instances if is_running(i)]
+        none_msg = "Nothing is running."
+    elif cmd == "start":
+        candidates = [i for i in instances if not is_running(i)]
+        none_msg = "There is no stopped instance to start."
+    else:
+        candidates = instances
+        none_msg = "You have no instances."
+    if not candidates:
+        sys.exit(none_msg)
+    if len(candidates) > 1:
+        print("More than one instance fits; please add the number:")
+        for inst in candidates:
+            print("    smacle %s %s" % (cmd, inst.get("id")))
+        sys.exit(1)
+    return str(candidates[0].get("id"))
+
+
+# ---------------------------------------------------------------------------
+# SMACLE's own small screen: a local web page, served only on this PC.
+# Started by double-clicking smacle.bat (or `smacle ui`). End users never
+# need to type commands; the commands above are for testing.
+# ---------------------------------------------------------------------------
+
+
+UI_PORT = 8190                        # the SMACLE screen itself
+TUNNEL_PORT = 8189                    # ComfyUI through the tunnel, next to a local ComfyUI on 8188
+DESKTOP_PORT = 8191                   # the instance's desktop (KasmVNC, port 3000 there) through its own tunnel
+DESKTOP_REMOTE = 3000
+SETTINGS_FILE = Path.home() / ".smacle" / "settings.json"
+LOCK_FILE = Path.home() / ".smacle" / "ui_lock.json"   # version + secret of the running SMACLE
+SESSION_ID = secrets.token_hex(6)       # changes with every start; old browser tabs notice and reload
+UI_TOKEN = secrets.token_urlsafe(24)  # other websites cannot know this, so cannot press buttons
+
+_tunnel = {"proc": None, "instance": None, "ready": False}
+
+
+# The screen, downloads and background look-ups all change settings.json: one at a time,
+# and every change is read, changed and written while holding this lock.
+_settings_lock = threading.RLock()
+
+
+def load_settings():
+    with _settings_lock:
+        for attempt in range(10):
+            try:
+                text = SETTINGS_FILE.read_text(encoding="utf-8")
+                break
+            except FileNotFoundError:
+                return {}
+            except OSError:            # Windows: another program (a virus scanner) has it open for a moment
+                time.sleep(0.1)
+        else:
+            raise UiError("Could not read %s. Close programs that may have it open and try again." % SETTINGS_FILE.name)
+        try:
+            return json.loads(text)
+        except ValueError:
+            # Unreadable: keep a copy before any change overwrites it, so nothing is lost for good.
+            broken = SETTINGS_FILE.with_name("settings.unreadable.json")
+            try:
+                if not broken.exists():
+                    shutil.copyfile(SETTINGS_FILE, broken)
+                    print("settings.json could not be read; a copy is kept as %s." % broken.name)
+            except OSError:
+                pass
+            return {}
+
+
+def save_settings(settings):
+    """Write settings.json in one go: first a temporary file, then swap it in, so a crash
+    or a second writer never leaves half a file behind."""
+    text = json.dumps(settings, indent=2)
+    with _settings_lock:
+        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SETTINGS_FILE.with_name(SETTINGS_FILE.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        for attempt in range(20):
+            try:
+                os.replace(tmp, SETTINGS_FILE)
+                return
+            except PermissionError:    # Windows: another program has the file open for a moment
+                time.sleep(0.1)
+        SETTINGS_FILE.write_text(text, encoding="utf-8")   # last resort
+        tmp.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def changing_settings():
+    """with changing_settings() as settings: ...  Reads, lets you change and saves, with no other
+    change in between. Keep slow work (network, SSH) outside the with-block."""
+    with _settings_lock:
+        settings = load_settings()
+        yield settings
+        save_settings(settings)
+
+
+def set_settings(**values):
+    with changing_settings() as settings:
+        settings.update(values)
+
+
+class UiError(Exception):
+    """A problem to show on screen, in plain language."""
+
+
+def guarded(fn, *args):
+    """Run a SMACLE function; turn its sys.exit() messages into UiError."""
+    try:
+        return fn(*args)
+    except SystemExit as exit_:
+        raise UiError(str(exit_.code) if exit_.code not in (None, 0, 1) else "Something went wrong.")
+
+
+def ui_setup_state():
+    have_key = bool(os.environ.get("VAST_API_KEY", "").strip()) or KEY_FILE.is_file()
+    return {
+        "api_key": have_key,
+        "key_in_project_folder": OLD_KEY_FILE.exists(),
+        "ssh_key": SSH_KEY.is_file() and SSH_PUB.is_file(),
+        "ssh_tools": bool(shutil.which("ssh") and shutil.which("ssh-keygen")),
+    }
+
+
+def ui_save_api_key(key):
+    key = (key or "").strip()
+    if len(key) < 20 or any(c.isspace() for c in key):
+        raise UiError("That does not look like a Vast.ai API key. Copy it again and paste only the key.")
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(key, encoding="utf-8")
+    global _key_cache
+    _key_cache = None
+    try:
+        guarded(get_instances)          # check that the key works
+    except UiError as err:
+        KEY_FILE.unlink(missing_ok=True)
+        raise UiError("Vast.ai did not accept this key, so it was not saved. (%s)" % err)
+    return "The API key works and has been saved on this PC."
+
+
+def ui_ssh_setup():
+    if not (SSH_KEY.is_file() and SSH_PUB.is_file()):
+        if not shutil.which("ssh-keygen"):
+            raise UiError("Windows' 'OpenSSH Client' is missing. Add it under Settings > System > "
+                          "Optional features, then try again.")
+        SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", str(SSH_KEY),
+                                 "-N", "", "-C", "smacle"], capture_output=True)
+        if result.returncode != 0 or not SSH_PUB.is_file():
+            raise UiError("Creating the SSH key failed.")
+    public = SSH_PUB.read_text(encoding="utf-8").strip()
+    keys = guarded(get_account_keys)
+    if any(key_body(k.get("public_key") or k.get("ssh_key") or k.get("key") or "") == key_body(public)
+           for k in keys):
+        return "SMACLE's SSH key is ready and already on your Vast.ai account."
+    guarded(call, "POST", "/v0/ssh/", {"ssh_key": public})
+    return "SMACLE's SSH key has been created and added to your Vast.ai account."
+
+
+def ui_instances():
+    rows = []
+    for inst in guarded(get_instances):
+        price = inst.get("dph_total")
+        rows.append({
+            "id": str(inst.get("id")),
+            "status": inst.get("actual_status") or inst.get("cur_state") or "unknown",
+            "running": is_running(inst),
+            "gpu": "%sx %s" % (inst.get("num_gpus", 1), inst.get("gpu_name", "?")),
+            "price": (("$%.3f/hour" % price) if isinstance(price, (int, float)) else "?")
+                     if is_running(inst) else "stopped: storage costs only",
+            "ssh": bool(ssh_address(inst)),
+            "label": inst.get("label") or "",
+        })
+    return rows
+
+
+# ---- Starting ComfyUI on the instance, without Stability Matrix ----
+# ComfyUI is its own program: SMACLE starts the copy that Stability Matrix installed
+# (its own venv; models via the extra_model_paths.yaml SM wrote; outputs via SM's
+# output link), listening on localhost only. Already running (e.g. started in SM)?
+# Then it is left alone.
+COMFY_LOG = "/workspace/smacle-comfyui.log"
+COMFY_PID = "/workspace/smacle-comfyui.pid"
+COMFY_START = r"""
+if curl -s -m 3 http://127.0.0.1:%(port)d/system_stats >/dev/null 2>&1; then echo ALREADY; exit 0; fi
+C=""
+for d in %(data)s/Packages/*/; do
+  if [ -f "$d/main.py" ] && [ -d "$d/comfy" ] && [ -x "$d/venv/bin/python" ]; then C="${d%%/}"; break; fi
+done
+[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }
+cd "$C" || exit 1
+if [ "${R4L:-0}" = "1" ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then
+  echo "[SMACLE] Installing RES4LYF (extra samplers and schedulers)..." >> /workspace/smacle-res4lyf.log
+  git clone --depth 1 https://github.com/ClownsharkBatwing/RES4LYF "$C/custom_nodes/RES4LYF" >> /workspace/smacle-res4lyf.log 2>&1 && \
+  { "$C/venv/bin/python" -m pip install -q -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1 || \
+    UV_CACHE_DIR=%(data)s/Assets/uv/cache %(data)s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" \
+      -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1; }
+  echo R4LINSTALLED
+fi
+ATTN_FLAG=""
+if [ -n "${ATTN:-}" ]; then
+  if [ -z "${ATTN_MOD:-}" ] || "$C/venv/bin/python" -c "import $ATTN_MOD" 2>/dev/null; then ATTN_FLAG="$ATTN"; else echo NOATTN; fi
+fi
+setsid nohup "$C/venv/bin/python" main.py --listen 127.0.0.1 --port %(port)d --preview-method auto $ATTN_FLAG \
+  > %(log)s 2>&1 < /dev/null &
+echo $! > %(pid)s
+echo "STARTED $C $ATTN_FLAG"
+""" % {"port": COMFY_PORT, "data": SM_DATA, "log": COMFY_LOG, "pid": COMFY_PID}
+
+# Two kinds of instance (source for "vast": github.com/vast-ai/base-image, derivatives/pytorch/derivatives/comfyui):
+#   "sm"   - an image with Stability Matrix: ComfyUI installed by SM, started by SMACLE on port 8188.
+#   "vast" - Vast.ai's own ComfyUI image (vastai/comfyui, the "ComfyUI" template): no Stability Matrix needed;
+#            ComfyUI runs as a supervisor service on 127.0.0.1:18188, log in /var/log/portal/comfyui.log.
+KINDS = {
+    "sm": {"label": "Stability Matrix image", "comfy_port": COMFY_PORT, "log": COMFY_LOG},
+    "vast": {"label": "Vast.ai ComfyUI image", "comfy_port": 18188, "log": "/var/log/portal/comfyui.log",
+             "comfy_dir": "/workspace/ComfyUI", "python": "/venv/main/bin/python"},
+}
+# Vast.ai's image is recognised by its service file alone: /workspace/ComfyUI is only copied there during the
+# first boot (vast_boot.d/36-sync-workspace.sh), so asking for it too gave "unknown" on a very fresh instance.
+KIND_PROBE = ("if [ -f /etc/supervisor/conf.d/comfyui.conf ]; then echo KIND=vast; "
+              "elif [ -d %s ]; then echo KIND=sm; else echo KIND=unknown; fi" % SM_DATA)
+_kinds = {}
+
+
+def instance_kind(instance_id):
+    """"vast" or "sm" (looked at once over SSH, then remembered)."""
+    iid = str(instance_id)
+    if iid not in _kinds:
+        code, out = run_remote(iid, KIND_PROBE, timeout=60)
+        found = re.search(r"KIND=(\w+)", out)
+        if code != 0 or not found:
+            sys.exit("Could not look at instance %s over SSH: %s" % (iid, out.strip()[-200:] or "no answer"))
+        if found.group(1) == "unknown":
+            return "sm"                     # nothing recognised yet (e.g. SM not installed yet): ask again next time
+        _kinds[iid] = found.group(1)
+        print("Instance %s: %s (ComfyUI on its port %d)." % (iid, KINDS[_kinds[iid]]["label"], remote_comfy_port(iid)))
+    return _kinds[iid]
+
+
+def remote_comfy_port(instance_id):
+    return KINDS[instance_kind(instance_id)]["comfy_port"]
+
+
+def comfy_log_path(instance_id):
+    return KINDS[instance_kind(instance_id)]["log"]
+
+
+VAST_COMFY_STATE = r"""
+if curl -s -m 3 http://127.0.0.1:18188/system_stats >/dev/null 2>&1; then echo ALREADY; exit 0; fi
+if [ -f /.provisioning ]; then echo PROVISIONING; exit 0; fi
+supervisorctl start comfyui >/dev/null 2>&1; echo STARTED
+"""
+
+
+def _start_vast_comfy(instance_id):
+    """Vast.ai's ComfyUI image runs ComfyUI as a service; it waits for first-boot provisioning to finish."""
+    code, out = run_remote(instance_id, VAST_COMFY_STATE, timeout=60)
+    word = (out.strip().splitlines() or ["?"])[-1]
+    return {"ALREADY": "already", "PROVISIONING": "provisioning", "STARTED": "started"}.get(word, "failed")
+
+
+# Accepted per installation: the note lives next to the program, not in .smacle, so a new
+# installation shows the disclaimer again even when the user's .smacle folder stayed.
+DISCLAIMER_FILE = Path(__file__).resolve().parent / "disclaimer_accepted.txt"
+
+
+def ui_accept_disclaimer():
+    DISCLAIMER_FILE.write_text("Disclaimer accepted on %s with SMACLE %s.\n"
+                               % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), VERSION), encoding="utf-8")
+    print("Disclaimer accepted.")
+    return None
+
+
+def balance_alert():
+    settings = load_settings()
+    return {"enabled": settings.get("balance_alert_enabled", True), "hours": settings.get("balance_alert_hours", 1)}
+
+
+def ui_save_balance_alert(body):
+    try:
+        hours = float(body.get("hours"))
+    except (TypeError, ValueError):
+        raise UiError("Enter a number of hours.")
+    if not 0.25 <= hours <= 100:
+        raise UiError("Choose between 0.25 and 100 hours.")
+    set_settings(balance_alert_enabled=bool(body.get("enabled")), balance_alert_hours=hours)
+    return ("You get a pop-up when your balance lasts less than %g hours at the current rate." % hours
+            if body.get("enabled") else "Balance pop-up is off.")
+
+
+# key: (label, ComfyUI launch flag, Python module that must be importable, short explanation)
+ATTENTIONS = {
+    "auto": ("ComfyUI's default", "", "", "ComfyUI picks itself; on NVIDIA usually PyTorch attention."),
+    "sage": ("SageAttention", "--use-sage-attention", "sageattention", "Often the fastest on RTX 30/40 cards; needs the sageattention package."),
+    "flash": ("FlashAttention", "--use-flash-attention", "flash_attn", "Fast; needs the flash-attn package built for this PyTorch."),
+    "pytorch": ("PyTorch attention", "--use-pytorch-cross-attention", "", "PyTorch's own built-in attention. Always available."),
+    "xformers": ("xformers", "", "xformers", "Used automatically when the xformers package is installed."),
+    "split": ("Split attention", "--use-split-cross-attention", "", "Uses less VRAM, slower. For tight memory."),
+}
+
+
+def attention_choice():
+    choice = load_settings().get("attention", "auto")
+    return choice if choice in ATTENTIONS else "auto"
+
+
+def ui_save_attention(body):
+    choice = body.get("choice")
+    if choice not in ATTENTIONS:
+        raise UiError("Unknown choice.")
+    set_settings(attention=choice)
+    return "Attention set to %s. It takes effect the next time ComfyUI starts (Restart ComfyUI)." % ATTENTIONS[choice][0]
+
+
+def ui_attention_check():
+    """Which attention packages are installed in ComfyUI's venv on the instance."""
+    iid = _tunnel["instance"] or _model_target()
+    if not iid:
+        raise UiError("Start an instance first.")
+    mods = sorted({m for (_l, _f, m, _e) in ATTENTIONS.values() if m})
+    script = ('C=""; for d in %s/Packages/*/; do [ -f "$d/main.py" ] && [ -x "$d/venv/bin/python" ] && { C="${d%%/}"; break; }; done; '
+              '[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }; for m in %s; do "$C/venv/bin/python" -c "import $m" 2>/dev/null '
+              '&& echo "HAVE $m" || echo "MISS $m"; done') % (SM_DATA, " ".join(mods))
+    code, out = guarded(run_remote, iid, script)
+    if "NOTINSTALLED" in out:
+        raise UiError("ComfyUI is not installed on the instance yet.")
+    have = {line[5:].strip() for line in out.splitlines() if line.startswith("HAVE ")}
+    return {k: (not v[2]) or v[2] in have for k, v in ATTENTIONS.items()}
+
+
+def ui_install_sage():
+    """Install SageAttention 1.0.6 into ComfyUI's venv (pure Triton, no compiling)."""
+    iid = _tunnel["instance"] or _model_target()
+    if not iid:
+        raise UiError("Start an instance first.")
+    script = ('C=""; for d in %s/Packages/*/; do [ -f "$d/main.py" ] && [ -x "$d/venv/bin/python" ] && { C="${d%%/}"; break; }; done; '
+              '[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }; '
+              '"$C/venv/bin/python" -m pip install -q sageattention==1.0.6 2>&1 || '
+              'UV_CACHE_DIR=%s/Assets/uv/cache %s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" sageattention==1.0.6 2>&1; '
+              '"$C/venv/bin/python" -c "import sageattention" && echo SAGEOK') % (SM_DATA, SM_DATA, SM_DATA)
+    code, out = guarded(run_remote, iid, script)
+    if "SAGEOK" not in out:
+        raise UiError("Installing SageAttention failed: %s" % out.strip()[-200:])
+    print("SageAttention 1.0.6 installed on instance %s." % iid)
+    return "SageAttention is installed. Choose it above and press Restart ComfyUI."
+
+
+def res4lyf_wanted():
+    return load_settings().get("res4lyf", True)
+
+
+def ui_save_res4lyf(body):
+    enabled = bool(body.get("enabled"))
+    set_settings(res4lyf=enabled)
+    return ("RES4LYF will be installed when missing, before ComfyUI starts." if enabled
+            else "SMACLE will not install RES4LYF.")
+
+
+def start_comfy(instance_id):
+    """Start ComfyUI on the instance if it is not running. Returns a short status word."""
+    if instance_kind(instance_id) == "vast":
+        return _start_vast_comfy(instance_id)
+    flag, module = ATTENTIONS.get(attention_choice(), ("", ""))[1:3]
+    prefix = "R4L=%d\nATTN=%s\nATTN_MOD=%s\n" % (1 if res4lyf_wanted() else 0, shlex.quote(flag), shlex.quote(module))
+    code, out = run_remote(instance_id, prefix + COMFY_START)
+    if "NOATTN" in out:
+        print("Attention '%s' is not installed on instance %s; ComfyUI started with its default." % (attention_choice(), instance_id))
+    if "R4LINSTALLED" in out:
+        print("RES4LYF installed on instance %s." % instance_id)
+    word = (out.strip().splitlines() or ["?"])[-1]
+    if word == "ALREADY":
+        return "already"
+    if word.startswith("STARTED"):
+        print("ComfyUI started on instance %s (%s)." % (instance_id, word[8:]))
+        return "started"
+    if word == "NOTINSTALLED":
+        return "missing"
+    print("Starting ComfyUI on instance %s failed: %s" % (instance_id, out.strip()[-300:]))
+    return "failed"
+
+
+def _start_comfy_for_tunnel(instance_id):
+    try:
+        _tunnel["comfy"] = start_comfy(instance_id)
+        # Vast.ai's image on its first start: it installs and downloads first; ComfyUI starts after that.
+        for _ in range(80):                                  # up to 20 minutes
+            if _tunnel["comfy"] != "provisioning" or _tunnel["instance"] != instance_id:
+                break
+            time.sleep(15)
+            _tunnel["opened"] = time.time()                  # the 3-minute wait starts after provisioning
+            _tunnel["comfy"] = start_comfy(instance_id)
+    except BaseException as err:     # SystemExit from ssh_target included
+        _tunnel["comfy"] = "failed"
+        print("Starting ComfyUI failed: %s" % err)
+
+
+def ui_comfy_restart(instance_id):
+    """Stop ComfyUI on the instance and start it again (e.g. after installing SageAttention)."""
+    if guarded(instance_kind, instance_id) == "vast":
+        guarded(run_remote, instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true")
+        if _tunnel["instance"] == instance_id:
+            _tunnel.update(ready=False, opened=time.time(), comfy="started")
+        print("ComfyUI restarted on instance %s." % instance_id)
+        return "ComfyUI is restarting on the instance (usually under a minute)."
+    guarded(run_remote, instance_id,
+            "kill $(cat %s 2>/dev/null) 2>/dev/null; pkill -f %s 2>/dev/null; "
+            "for i in $(seq 1 20); do curl -s -m 1 http://127.0.0.1:%d/system_stats >/dev/null || break; sleep 1; done; true"
+            % (COMFY_PID, _not_self("main.py --listen 127.0.0.1 --port %d" % COMFY_PORT), COMFY_PORT))
+    if _tunnel["instance"] == instance_id:
+        _tunnel.update(ready=False, opened=time.time(), comfy="starting")
+    result = guarded(start_comfy, instance_id)
+    if _tunnel["instance"] == instance_id:
+        _tunnel["comfy"] = result
+    print("ComfyUI restarted on instance %s." % instance_id)
+    return "ComfyUI is restarting on the instance (usually under a minute)."
+
+
+def ui_comfy_live_log(instance_id):
+    code, out = guarded(run_remote, instance_id,
+                        "tail -n 120 %s 2>/dev/null || echo '(no log yet)'" % guarded(comfy_log_path, instance_id))
+    return {"log": out.rstrip() or "(the log is empty)"}
+
+
+def ui_comfy_log(instance_id):
+    code, out = guarded(run_remote, instance_id,
+        "f=%s; [ -f $f ] || { echo '(no log yet)'; exit 0; }; "
+        "echo '== Custom nodes =='; grep -E 'IMPORT FAILED|seconds: .*custom_nodes' $f | tail -n 15; "
+        "echo; echo '== Last lines =='; tail -n 40 $f" % guarded(comfy_log_path, instance_id))
+    return {"log": out.strip() or "(the log is empty)"}
+
+
+def ui_tunnel_state():
+    proc = _tunnel["proc"]
+    if proc is not None and proc.poll() is not None:
+        _tunnel.update(proc=None, instance=None, ready=False)
+    if _tunnel["proc"] is not None and not _tunnel["ready"]:
+        _tunnel["ready"] = comfy_answers(TUNNEL_PORT)
+    return {"open": _tunnel["proc"] is not None, "instance": _tunnel["instance"],
+            "ready": _tunnel["ready"], "comfy": _tunnel.get("comfy"),
+            # stop waiting (and asking) after a while; the screen then says so
+            "timeout": bool(_tunnel["proc"] is not None and not _tunnel["ready"]
+                            and time.time() - _tunnel.get("opened", time.time()) > READY_TIMEOUT), "url": "http://127.0.0.1:%d" % TUNNEL_PORT}
+
+
+def ui_open_tunnel(instance_id):
+    ui_close_tunnel()
+    options, target = guarded(ssh_target, instance_id)
+    cmd = ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (TUNNEL_PORT, guarded(remote_comfy_port, instance_id)),
+                               "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
+                               # quiet: otherwise every knock while ComfyUI is still starting
+                               # prints "channel open failed: Connection refused"
+                               "-o", "LogLevel=QUIET", target]
+    _tunnel.update(proc=subprocess.Popen(cmd, stdin=subprocess.DEVNULL), instance=instance_id,
+                   ready=False, comfy="starting", opened=time.time())
+    print("Tunnel to instance %s opened on port %d." % (instance_id, TUNNEL_PORT))
+    threading.Thread(target=_start_comfy_for_tunnel, args=(instance_id,), daemon=True).start()
+    return "Tunnel opening, and ComfyUI is being started on the instance if needed."
+
+
+_desktop = {"proc": None, "instance": None}
+
+
+def _port_answers(port):
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def ui_open_desktop(instance_id):
+    """The instance's desktop (KasmVNC) on this PC through a private SSH tunnel: no public port needed."""
+    proc = _desktop["proc"]
+    if proc is not None and proc.poll() is None and _desktop["instance"] == instance_id and _port_answers(DESKTOP_PORT):
+        return {"url": "http://127.0.0.1:%d" % DESKTOP_PORT}
+    ui_close_desktop()
+    options, target = guarded(ssh_target, instance_id)
+    cmd = ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (DESKTOP_PORT, DESKTOP_REMOTE),
+                               "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes", "-o", "LogLevel=QUIET", target]
+    _desktop.update(proc=subprocess.Popen(cmd, stdin=subprocess.DEVNULL), instance=instance_id)
+    for _ in range(40):                                 # up to 20 s for the tunnel to come up
+        if _desktop["proc"].poll() is not None:
+            break
+        if _port_answers(DESKTOP_PORT):
+            print("Desktop of instance %s opened through the tunnel on port %d." % (instance_id, DESKTOP_PORT))
+            return {"url": "http://127.0.0.1:%d" % DESKTOP_PORT}
+        time.sleep(0.5)
+    ui_close_desktop()
+    raise UiError("The desktop could not be reached. Is the instance fully started? Try again in a minute.")
+
+
+def ui_close_desktop():
+    proc = _desktop["proc"]
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+    _desktop.update(proc=None, instance=None)
+    return "Desktop tunnel closed."
+
+
+def ui_close_tunnel():
+    proc = _tunnel["proc"]
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        print("Tunnel closed.")
+    _tunnel.update(proc=None, instance=None, ready=False, comfy=None)
+    return "Tunnel closed."
+
+
+OUTPUT_PLACEHOLDER = "_output_images_will_be_put_here"   # ComfyUI's empty marker file: not an image
+
+
+def _outputs_count_cmd():
+    """Shell command that prints: number of generated files, their size in MB (placeholder left out)."""
+    dirs = " ".join("'%s'" % d for d in OUTPUT_DIRS)
+    return ("find %s -type f ! -name '%s' -printf '%%s\\n' 2>/dev/null | "
+            "awk '{n++; s+=$1} END {print n+0, int(s/1048576+0.5)}'" % (dirs, OUTPUT_PLACEHOLDER))
+
+
+def _outputs_delete_cmd():
+    dirs = " ".join("'%s'" % d for d in OUTPUT_DIRS)
+    return "find %s -type f ! -name '%s' -delete 2>/dev/null; true" % (dirs, OUTPUT_PLACEHOLDER)
+
+
+def ui_outputs_info(instance_id):
+    code, out = guarded(run_remote, instance_id, _outputs_count_cmd())
+    parts = out.split()
+    if code != 0 or len(parts) < 2:
+        raise UiError("Could not look at the instance. Is it running?")
+    return {"files": int(parts[0]), "mb": int(parts[1]) if parts[0] != "0" else 0}
+
+
+def ui_delete_outputs(instance_id):
+    guarded(run_remote, instance_id, _outputs_delete_cmd())
+    print("Generated images deleted on instance %s." % instance_id)
+    return "The generated images on the instance have been deleted. Files on this PC are untouched."
+
+
+# ---- Bringing generated images home (requirement 2) ----
+# Only these folders are brought home; ComfyUI's temp folder holds previews only.
+FETCH_DIRS = {"Text2Img": SM_DATA + "/Images/Text2Img",      # ComfyUI's own output folder
+              "Inference": SM_DATA + "/Images/Inference"}    # SM Inference on the instance
+FETCH_SETTLE_SECONDS = 10       # skip files younger than this: they may still be written
+FETCH_INTERVAL = 30             # seconds between automatic checks
+_fetch_lock = threading.Lock()
+_fetch_state = {"last": None}
+
+
+def remote_cmd(instance_id, command):
+    """The ssh command line that runs 'command' on the instance (no terminal, binary-safe)."""
+    options, target = ssh_target(instance_id)
+    return ["ssh"] + options + ["-T", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", target, command]
+
+
+def outputs_folder():
+    folder = load_settings().get("outputs_folder")
+    return Path(folder) if folder else Path.home() / "Pictures" / "SMACLE"
+
+
+def _free_name(path):
+    """path, or 'name (2).png', 'name (3).png' ... if a different file already has that name."""
+    n = 2
+    candidate = path
+    while candidate.exists():
+        candidate = path.with_name("%s (%d)%s" % (path.stem, n, path.suffix))
+        n += 1
+    return candidate
+
+
+def fetch_outputs(instance_id, command_for=None):
+    """Copy finished images from the instance to this PC, check every copy, and only
+    then delete those files on the instance. Returns (count, bytes, problems)."""
+    command_for = command_for or (lambda cmd: remote_cmd(instance_id, cmd))
+    with _fetch_lock:
+        # 1. What is there? (size, path) per finished file, NUL-separated.
+        listing = subprocess.run(command_for(
+            "for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' ! -newermt '%d seconds ago' "
+            "-printf '%%s\\t%%p\\0'; done; true"
+            % (" ".join("'%s'" % d for d in FETCH_DIRS.values()), FETCH_SETTLE_SECONDS)),
+            capture_output=True, stdin=subprocess.DEVNULL)
+        if listing.returncode != 0:
+            raise UiError("Could not look at the instance. Is it running?")
+        wanted = {}
+        for entry in listing.stdout.split(b"\0"):
+            if b"\t" in entry:
+                size, path = entry.split(b"\t", 1)
+                wanted[path.decode("utf-8", "replace")] = int(size)
+        if not wanted:
+            return 0, 0, 0
+        # 2. Stream them as one tar archive (paths relative to /), read it on the fly.
+        root = outputs_folder()
+        root.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.Popen(command_for("tar cf - -C / --null -T -"),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        names = b"".join(p.lstrip("/").encode("utf-8") + b"\0" for p in wanted)
+        writer = threading.Thread(target=lambda: (proc.stdin.write(names), proc.stdin.close()), daemon=True)
+        writer.start()
+        verified, total = [], 0
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
+                for member in archive:
+                    if not member.isfile():
+                        continue
+                    remote = "/" + member.name
+                    label = next((k for k, d in FETCH_DIRS.items() if remote.startswith(d + "/")), None)
+                    if wanted.get(remote) != member.size or label is None:
+                        continue                              # changed meanwhile: next round
+                    rel = remote[len(FETCH_DIRS[label]) + 1:]
+                    local = (root / label / rel).resolve()
+                    if root.resolve() not in local.parents:   # never write outside the folder
+                        continue
+                    if local.exists() and local.stat().st_size == member.size:
+                        verified.append(remote)               # already home (an earlier run)
+                        continue
+                    local.parent.mkdir(parents=True, exist_ok=True)
+                    local = _free_name(local)
+                    part = local.with_name(local.name + ".part")
+                    source = archive.extractfile(member)
+                    with open(part, "wb") as out:
+                        shutil.copyfileobj(source, out, 1024 * 1024)
+                    if part.stat().st_size == member.size:
+                        part.replace(local)
+                        verified.append(remote)
+                        total += member.size
+                    else:
+                        part.unlink(missing_ok=True)
+        except tarfile.TarError:
+            pass                                              # whatever was verified still counts
+        finally:
+            proc.stdout.close()
+            proc.wait()
+        # 3. Delete on the instance only what is safely on this PC.
+        if verified:
+            subprocess.run(command_for("xargs -0 rm -f --"),
+                           input=b"".join(v.encode("utf-8") + b"\0" for v in verified),
+                           capture_output=True)
+        return len(verified), total, len(wanted) - len(verified)
+
+
+def ui_fetch_outputs(instance_id, quiet=False):
+    count, size, problems = guarded(fetch_outputs, instance_id)
+    stamp = datetime.datetime.now().strftime("%H:%M")
+    if count or problems or not quiet:
+        _fetch_state["last"] = ("%s: %d image(s) brought home%s" % (stamp, count,
+                                ", %d could not be copied yet and stay on the instance" % problems if problems else ""))
+    if count:
+        print("Brought %d image(s) (%.1f MB) home from instance %s to %s; removed them there."
+              % (count, size / 1048576, instance_id, outputs_folder()))
+    if problems:
+        print("%d image(s) on instance %s could not be copied yet; they stay there." % (problems, instance_id))
+    if not count and not problems:
+        return "There were no new images on the instance."
+    return ("%d image(s) are now in %s and have been removed from the instance." % (count, outputs_folder())
+            + (" %d could not be copied yet and stay on the instance; try again." % problems if problems else ""))
+
+
+def fetch_settings():
+    return load_settings().get("auto_fetch", True)      # on by default: requirement 2
+
+
+def ui_save_auto_fetch(body):
+    enabled = bool(body.get("enabled"))
+    set_settings(auto_fetch=enabled)
+    return ("New images now come home automatically while the tunnel is open."
+            if enabled else "Automatic bringing home is OFF; use the button on the instance.")
+
+
+def ui_open_outputs_folder():
+    folder = outputs_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform.startswith("win"):
+        os.startfile(str(folder))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder)])
+    else:
+        subprocess.Popen(["xdg-open", str(folder)])
+    return "Opened %s." % folder
+
+
+def auto_fetch_loop():
+    """While the tunnel is open and ComfyUI answers, bring new images home every half minute."""
+    while True:
+        time.sleep(FETCH_INTERVAL)
+        try:
+            iid = _tunnel["instance"]
+            if iid and _tunnel["ready"] and fetch_settings():
+                ui_fetch_outputs(iid, quiet=True)
+        except Exception as err:   # never let the watcher die
+            print("Bringing images home failed: %s" % err)
+
+
+def ui_fetch_state():
+    return {"auto": fetch_settings(), "folder": str(outputs_folder()), "last": _fetch_state["last"]}
+
+
+def ui_uv_info(instance_id):
+    code, out = guarded(run_remote, instance_id, "du -sk '%s' 2>/dev/null | cut -f1" % UV_CACHE)
+    kilobytes = out.strip() or "0"
+    if code != 0 or not kilobytes.isdigit():
+        raise UiError("Could not look at the instance. Is it running?")
+    return {"mb": (int(kilobytes) + 512) // 1024}
+
+
+def ui_uv_clean(instance_id):
+    code, out = guarded(run_remote, instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE))
+    if code != 0:
+        raise UiError("Cleaning the cache failed: %s" % out.strip()[:200])
+    print("uv cache cleaned on instance %s." % instance_id)
+    return "The uv cache on the instance has been cleaned."
+
+
+def _close_tunnels_of(instance_id):
+    """ComfyUI tunnel and desktop tunnel of an instance that is being stopped or deleted."""
+    if _tunnel["instance"] == instance_id:
+        ui_close_tunnel()
+    if _desktop["instance"] == instance_id:
+        ui_close_desktop()
+
+
+def ui_set_state(instance_id, state):
+    guarded(set_state, instance_id, state)
+    if state == "stopped":
+        _close_tunnels_of(instance_id)
+    word = "starting" if state == "running" else "stopping"
+    print("Instance %s %s." % (instance_id, word))
+    return "Instance %s is %s. This can take a minute." % (instance_id, word)
+
+
+def ui_destroy(instance_id, confirmation):
+    if str(confirmation).strip() != str(instance_id):
+        raise UiError("The number you typed does not match. Nothing has been deleted.")
+    _close_tunnels_of(instance_id)
+    guarded(call, "DELETE", "/v0/instances/%s/" % instance_id)
+    print("Instance %s deleted." % instance_id)
+    return "Instance %s has been deleted." % instance_id
+
+
+_cost = {"start_credit": None, "started": None}
+
+
+def account_billing():
+    """Balance and billing settings. The reply also contains the API key and
+    personal details, so only these fields are taken; the rest is never shown or logged."""
+    me = guarded(call, "GET", "/v0/users/current")
+    me = me if isinstance(me, dict) else {}
+    credit = me.get("credit")
+    if not isinstance(credit, (int, float)):
+        raise UiError("Vast.ai did not report a balance.")
+    autobill = me.get("autobill_threshold")
+    alert_on = bool(me.get("balance_threshold_enabled"))
+    alert_at = me.get("balance_threshold")
+    return {
+        "credit": float(credit),
+        # Auto top-up is on when a threshold is set (Vast.ai docs: "autobilling threshold").
+        "auto_topup": autobill not in (None, "", 0, "0"),
+        "auto_topup_at": autobill,
+        "alert_on": alert_on,
+        "alert_at": alert_at,
+        "card_saved": bool(me.get("has_billing")),
+    }
+
+
+def ui_costs():
+    billing = account_billing()
+    credit = billing["credit"]
+    if _cost["start_credit"] is None:
+        _cost.update(start_credit=credit, started=time.time())
+    rate = sum(i.get("dph_total") or 0 for i in guarded(get_instances)
+               if is_running(i) and isinstance(i.get("dph_total"), (int, float)))
+    return {
+        "balance": round(credit, 2),
+        "spent": round(max(0.0, _cost["start_credit"] - credit), 3),
+        "minutes": int((time.time() - _cost["started"]) / 60),
+        "rate": round(rate, 3),
+        "hours_left": round(credit / rate, 1) if rate > 0 else None,
+        "auto_topup": billing["auto_topup"],
+        "auto_topup_at": billing["auto_topup_at"],
+        "alert_on": billing["alert_on"],
+        "alert_at": billing["alert_at"],
+        "card_saved": billing["card_saved"],
+    }
+
+
+_idle = {}   # instance id -> {"since": time it became idle, "comfy": bool}
+
+
+def instance_activity(instance_id):
+    """True = a generation is running or queued, or a model is downloading; False = idle (queue
+    empty or ComfyUI not running); None = could not check (e.g. SSH not reachable yet)."""
+    with _dl_lock:
+        queued_here = any(j.get("instance") == instance_id and j["status"] in ("queued", "downloading")
+                          for j in _dl["jobs"].values())
+    try:
+        code, out = run_remote(instance_id,
+            "curl -s -m 5 http://127.0.0.1:%d/queue || echo NOCOMFY; "
+            # also downloads started before SMACLE was restarted
+            "pgrep -f %s >/dev/null 2>&1 && echo SMACLE_DL_BUSY; true"
+            % (remote_comfy_port(instance_id), _not_self(DL_DIR + "/fetch.py")))
+    except SystemExit:
+        return None, False
+    if code != 0:
+        return None, False
+    out = out.strip()
+    downloading = queued_here or out.endswith("SMACLE_DL_BUSY")
+    if out.endswith("SMACLE_DL_BUSY"):
+        out = out[:-len("SMACLE_DL_BUSY")].strip()
+    if out.endswith("NOCOMFY") or not out.startswith("{"):
+        return downloading, False
+    try:
+        queue = json.loads(out)
+    except ValueError:
+        return (True if downloading else None), True
+    busy = len(queue.get("queue_running") or []) + len(queue.get("queue_pending") or [])
+    return busy > 0 or downloading, True
+
+
+def auto_stop_settings():
+    settings = load_settings()
+    minutes = settings.get("auto_stop_minutes", 30)
+    return bool(settings.get("auto_stop_enabled")), int(minutes) if str(minutes).isdigit() else 30
+
+
+def auto_stop_loop():
+    """Runs in the background while SMACLE's window is open."""
+    while True:
+        try:
+            enabled, minutes = auto_stop_settings()
+            if not enabled:
+                _idle.clear()
+            else:
+                running = [i for i in guarded(get_instances) if is_running(i) and ssh_address(i)]
+                seen = set()
+                for inst in running:
+                    iid = str(inst.get("id"))
+                    seen.add(iid)
+                    active, comfy = instance_activity(iid)
+                    if active is None:
+                        continue                      # unknown: never stop on a guess
+                    if active:
+                        _idle.pop(iid, None)
+                        continue
+                    entry = _idle.setdefault(iid, {"since": time.time()})
+                    entry["comfy"] = comfy
+                    if time.time() - entry["since"] >= minutes * 60:
+                        _close_tunnels_of(iid)
+                        guarded(set_state, iid, "stopped")
+                        _idle.pop(iid, None)
+                        print("Auto-stop: instance %s stopped after %d minutes without activity."
+                              % (iid, minutes))
+                for iid in list(_idle):
+                    if iid not in seen:
+                        _idle.pop(iid, None)
+        except Exception as err:   # never let the watcher die; try again next minute
+            print("Auto-stop check failed: %s" % err)
+        time.sleep(60)
+
+
+def ui_auto_stop_state():
+    enabled, minutes = auto_stop_settings()
+    now = time.time()
+    return {"enabled": enabled, "minutes": minutes,
+            "instances": {iid: {"idle_min": int((now - e["since"]) / 60), "comfy": e.get("comfy", False)}
+                          for iid, e in _idle.items()}}
+
+
+def ui_save_auto_stop(body):
+    try:
+        minutes = int(body.get("minutes"))
+    except (TypeError, ValueError):
+        raise UiError("Please enter a number of minutes.")
+    if not 5 <= minutes <= 720:
+        raise UiError("Choose between 5 and 720 minutes.")
+    enabled = bool(body.get("enabled"))
+    set_settings(auto_stop_enabled=enabled, auto_stop_minutes=minutes)
+    _idle.clear()
+    if enabled:
+        return "Automatic stop is ON: idle instances stop after %d minutes (while this window is open)." % minutes
+    return "Automatic stop is OFF."
+
+
+def ui_hide_uv_notice():
+    set_settings(hide_uv_notice=True)
+    return "This notice will not be shown again."
+
+
+# ---- SMACLE Generate: a basic text-to-image screen (talks to ComfyUI through the tunnel) ----
+# Same ideas as Stability Matrix Inference: model, prompt, negative prompt, LoRAs, embeddings,
+# sampler settings, size, seed, batch, live preview, stop. The workflow is built in code per
+# generation (as SM does), so ComfyUI's own template screen never matters.
+GEN_PREFIX = "SMACLE"
+GEN_DEFAULTS = {
+    "model": "", "positive": "masterpiece, best quality, ",
+    "negative": "worst quality, low quality, lowres, bad anatomy, bad hands, extra fingers, "
+                "missing fingers, jpeg artifacts, signature, watermark, username, artist name, blurry",
+    "loras": [], "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 5.5,
+    "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
+    "text_encoder": "", "te_type": "", "vae": "", "ws_save": False,
+}
+_gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
+        "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {},
+        "ws": None, "ws_thread": None,
+        "exec": None,          # (prompt id, node) ComfyUI is running now, from its "executing" messages
+        "ws_saves": {}}        # prompt id -> {"node", "prefix", "graph", "n"} for images sent over the websocket
+_gen_lock = threading.Lock()
+
+
+def comfy_request(path, payload=None, timeout=15, raw=False):
+    """Ask ComfyUI (through the tunnel) and return its JSON answer (or bytes with raw=True)."""
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request("http://127.0.0.1:%d%s" % (TUNNEL_PORT, path), data=data,
+                                 method="POST" if data is not None else "GET")
+    req.add_header("Content-Type", "application/json")
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with direct.open(req, timeout=timeout) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", "replace")
+        try:
+            info = json.loads(detail)
+            detail = (info.get("error") or {}).get("message") or detail
+            for node in (info.get("node_errors") or {}).values():
+                for e in node.get("errors", []):
+                    detail += " (%s: %s)" % (e.get("message"), e.get("details"))
+        except (ValueError, AttributeError):
+            pass
+        raise UiError("ComfyUI refused: %s" % detail[:400])
+    except (urllib.error.URLError, OSError):
+        raise UiError("ComfyUI does not answer. Open the tunnel on the main SMACLE screen first.")
+    return body if raw else (json.loads(body) if body.strip() else {})
+
+
+def _choices(info, node, field):
+    try:
+        spec = info[node]["input"]["required"][field]
+        if isinstance(spec[0], list):
+            return spec[0]
+        return spec[1].get("options", [])      # newer ComfyUI: ["COMBO", {"options": [...]}]
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return []
+
+
+def ui_gen_options():
+    info = {}
+    for node in ("CheckpointLoaderSimple", "LoraLoader", "KSampler", "CLIPLoader", "VAELoader"):
+        try:
+            info.update(comfy_request("/object_info/" + node))
+        except UiError:
+            if node in ("CheckpointLoaderSimple", "KSampler"):
+                raise
+    try:
+        embeddings = comfy_request("/embeddings")
+    except UiError:
+        embeddings = []
+    settings = dict(GEN_DEFAULTS)
+    settings.update(load_settings().get("generate", {}))
+    return {"checkpoints": _choices(info, "CheckpointLoaderSimple", "ckpt_name"),
+            "loras": _choices(info, "LoraLoader", "lora_name"),
+            "samplers": _choices(info, "KSampler", "sampler_name"),
+            "schedulers": _choices(info, "KSampler", "scheduler"),
+            "text_encoders": _choices(info, "CLIPLoader", "clip_name"),
+            "te_types": _choices(info, "CLIPLoader", "type"),
+            # pixel_space is a special ComfyUI entry for models that work without a VAE; not useful here
+            "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
+            "embeddings": embeddings, "settings": settings, "known": known_checkpoints(), "lora_info": known_loras(),
+            "ws_save_available": _has_node("SaveImageWebsocket")}
+
+
+def _has_node(name):
+    """Does ComfyUI on the instance have this node? (/object_info/<node> is empty when it does not.)"""
+    try:
+        return bool(comfy_request("/object_info/" + name).get(name))
+    except (UiError, AttributeError):
+        return False
+
+
+def known_checkpoints():
+    """What SMACLE knows about checkpoint files: from your model list and from earlier look-ups."""
+    known = dict(load_settings().get("model_info", {}))
+    for m in _models():
+        if m.get("category") == "StableDiffusion" and m.get("base"):
+            known[m["filename"]] = {"base": m["base"], "name": m["name"], "page": model_page(m)}
+    return known
+
+
+def ui_identify_model(body):
+    """Unknown checkpoint: fingerprint it on the instance (SHA256) and ask Civitai what it is."""
+    name = body.get("model") or ""
+    iid = _tunnel["instance"] or _model_target()
+    if not name or not iid:
+        raise UiError("Open the tunnel to an instance first.")
+    code, out = guarded(run_remote, iid,
+        "for d in %s/StableDiffusion %s/Packages/*/models/checkpoints; do "
+        "[ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
+        % (MODELS_ROOT, SM_DATA, shlex.quote(name), shlex.quote(name)))
+    digest = out.strip().splitlines()[-1] if out.strip() else ""
+    if len(digest) != 64:
+        raise UiError("Could not find or read that file on the instance.")
+    code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+    if code == 404:
+        info = {"base": None, "name": "not found on Civitai", "page": None}
+    elif code != 200:                         # a passing problem: not remembered, asked again next time
+        raise UiError("Civitai answered with HTTP %d. Try again in a moment." % code)
+    else:
+        data = json.loads(raw)
+        info = {"base": data.get("baseModel"), "name": "%s - %s" % ((data.get("model") or {}).get("name") or "?", data.get("name") or ""),
+                "page": "https://%s/models/%s?modelVersionId=%s" % (civitai_site(), data.get("modelId"), data.get("id"))}
+    with changing_settings() as settings:
+        settings.setdefault("model_info", {})[name] = info
+    print("Models: identified %s as %s (%s)." % (name, info["name"], info["base"] or "unknown base model"))
+    return info
+
+
+SETTING_WORDS = re.compile(r"\b(cfg|steps?|sampler|scheduler|clip ?skip|resolution|size|hi-?res|hires ?fix|denois\w*|"
+                           r"upscal\w*|euler|dpm\+*|karras|res_multistep|er_sde|beta ?57|uni_?pc|lcm|"
+                           r"\d{3,4} ?[x\u00d7] ?\d{3,4})\b", re.I)
+_notes_cache = {}
+
+
+def _html_text(html):
+    """Plain text from Civitai's HTML descriptions, one line per paragraph / list item / line break."""
+    from html.parser import HTMLParser
+
+    class Text(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.parts = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("p", "br", "li", "div", "tr", "h1", "h2", "h3", "h4", "pre", "blockquote"):
+                self.parts.append("\n")
+            if tag == "li":
+                self.parts.append("- ")
+
+        def handle_endtag(self, tag):
+            if tag in ("p", "li", "div", "tr", "h1", "h2", "h3", "h4", "pre", "blockquote"):
+                self.parts.append("\n")
+
+        def handle_data(self, data):
+            self.parts.append(data)
+
+    parser = Text()
+    parser.feed(html or "")
+    lines = [re.sub(r"[ \t\u00a0]+", " ", line).strip() for line in "".join(parser.parts).splitlines()]
+    text, blank = [], False
+    for line in lines:
+        if line or not blank:
+            text.append(line)
+        blank = not line
+    return "\n".join(text).strip()
+
+
+def _example_settings(images):
+    """What the maker's example images were made with: the most common values per setting."""
+    fields = [("sampler", "Sampler"), ("scheduler", "Scheduler"), ("steps", "Steps"), ("cfgScale", "CFG"),
+              ("Size", "Size"), ("Clip skip", "Clip skip"), ("Denoising strength", "Denoise")]
+    metas = [i.get("meta") for i in images or [] if isinstance(i.get("meta"), dict)]
+    found = []
+    for key, label in fields:
+        counts = {}
+        for meta in metas:
+            value = meta.get(key)
+            if value not in (None, ""):
+                counts[str(value)] = counts.get(str(value), 0) + 1
+        if counts:
+            ranked = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
+            found.append([label, ", ".join("%s (%d\u00d7)" % kv if len(counts) > 1 else kv[0] for kv in ranked)])
+    return {"count": len(metas), "settings": found}
+
+
+def ui_maker_notes(body):
+    """The maker's own notes for the chosen checkpoint, from its Civitai page: the lines about settings,
+    what the example images used, and the full description. Shown only; nothing is filled in."""
+    name = body.get("model") or ""
+    page = (known_checkpoints().get(name) or {}).get("page") or ""
+    found = re.search(r"/models/(\d+)\?modelVersionId=(\d+)", page)
+    if not found:
+        raise UiError("SMACLE does not know this model's Civitai page yet: identify it first (under Model).")
+    model_id, version_id = int(found.group(1)), int(found.group(2))
+    if version_id in _notes_cache:
+        return _notes_cache[version_id]
+    host = urllib.parse.urlparse(page).netloc or civitai_site()
+    code, _h, raw = _web("https://%s/api/v1/models/%d" % (host, model_id), token=_token("civitai"))
+    if code != 200:
+        raise UiError("Civitai answered with HTTP %d. Try again in a moment." % code)
+    model = json.loads(raw)
+    version = next((v for v in model.get("modelVersions") or [] if v.get("id") == version_id), None) or {}
+    texts = [("This version", _html_text(version.get("description"))), ("The model", _html_text(model.get("description")))]
+    lines = []
+    for _label, text in texts:
+        for line in text.splitlines():
+            if SETTING_WORDS.search(line) and line not in lines:
+                lines.append(line[:240])
+    notes = {"name": "%s - %s" % (model.get("name") or "?", version.get("name") or ""), "page": page,
+             "lines": lines[:20], "examples": _example_settings(version.get("images")),
+             "texts": [[label, text[:6000]] for label, text in texts if text]}
+    _notes_cache[version_id] = notes
+    return notes
+
+
+def known_loras():
+    """Trigger words and slider flags for LoRAs in your model list, by file name."""
+    info = {}
+    for m in _models():
+        if m.get("category") in ("Lora", "LyCORIS"):
+            text = ("%s %s" % (m.get("name", ""), m.get("filename", ""))).lower()
+            info[m["filename"]] = {"triggers": m.get("triggers") or [], "slider": "slider" in text, "name": m.get("name"),
+                                   "page": model_page(m)}
+    # LoRAs that came another way, looked up on Civitai by fingerprint (ui_identify_lora)
+    for name, found in load_settings().get("lora_lookup", {}).items():
+        text = ("%s %s" % (found.get("name") or "", name)).lower()
+        info.setdefault(name.replace("\\", "/").split("/")[-1],
+                        {"triggers": found.get("triggers") or [], "slider": "slider" in text,
+                         "name": found.get("name"), "page": found.get("page")})
+    return info
+
+
+def ui_identify_lora(body):
+    """A LoRA that is not in your model list: fingerprint it on the instance (SHA256) and ask
+    Civitai what it is, for its page and trigger words. Remembered, so each file is asked once."""
+    name = body.get("lora") or ""
+    iid = _tunnel["instance"] or _model_target()
+    if not name or not iid:
+        raise UiError("Open the tunnel to an instance first.")
+    known = load_settings().get("lora_lookup", {})
+    if name in known:
+        return known[name]
+    code, out = guarded(run_remote, iid,
+        "for d in %s/Lora %s/LyCORIS %s/Packages/*/models/loras; do "
+        "[ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
+        % (MODELS_ROOT, MODELS_ROOT, SM_DATA, shlex.quote(name), shlex.quote(name)))
+    digest = out.strip().splitlines()[-1] if out.strip() else ""
+    if len(digest) != 64:
+        raise UiError("Could not find or read that LoRA on the instance.")
+    code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+    if code == 200:
+        data = json.loads(raw)
+        info = {"name": "%s - %s" % ((data.get("model") or {}).get("name") or "?", data.get("name") or ""),
+                "page": "https://%s/models/%s?modelVersionId=%s" % (civitai_site(), data.get("modelId"), data.get("id")),
+                "base": data.get("baseModel"),
+                "triggers": [w.strip() for w in (data.get("trainedWords") or []) if w and w.strip()]}
+    elif code == 404:
+        info = {"name": "not found on Civitai", "page": None, "base": None, "triggers": []}
+    else:                                     # a passing problem: not remembered, asked again next time
+        raise UiError("Civitai answered with HTTP %d. Try again in a moment." % code)
+    with changing_settings() as settings:
+        settings.setdefault("lora_lookup", {})[name] = info
+    print("Models: looked up LoRA %s: %s." % (name, info["name"]))
+    return info
+
+
+def build_graph(o, seed, prefix):
+    """The ComfyUI workflow (API format) for one text-to-image generation."""
+    g = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": o["model"]}}}
+    model, clip, vae = ["1", 0], ["1", 1], ["1", 2]
+    if o.get("text_encoder"):          # models without a built-in text encoder (Anima, Flux, Z-Image, ...)
+        g["11"] = {"class_type": "CLIPLoader", "inputs": {"clip_name": o["text_encoder"], "type": o.get("te_type") or "stable_diffusion"}}
+        clip = ["11", 0]
+    if o.get("vae"):                   # a separate VAE instead of the checkpoint's own
+        g["12"] = {"class_type": "VAELoader", "inputs": {"vae_name": o["vae"]}}
+        vae = ["12", 0]
+    for n, lora in enumerate(o.get("loras") or [], start=20):
+        w = float(lora.get("weight", 1.0))
+        g[str(n)] = {"class_type": "LoraLoader", "inputs": {"model": model, "clip": clip,
+                     "lora_name": lora["name"], "strength_model": w, "strength_clip": w}}
+        model, clip = [str(n), 0], [str(n), 1]
+    if int(o.get("clip_skip", 1)) > 1 and not o.get("text_encoder"):   # CLIP skip is for CLIP-based models only
+        g["2"] = {"class_type": "CLIPSetLastLayer",
+                  "inputs": {"clip": clip, "stop_at_clip_layer": -int(o["clip_skip"])}}
+        clip = ["2", 0]
+    g["3"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": o.get("positive", "")}}
+    g["4"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": o.get("negative", "")}}
+    g["5"] = {"class_type": "EmptyLatentImage", "inputs": {"width": int(o["width"]), "height": int(o["height"]),
+                                                          "batch_size": int(o.get("batch_size", 1))}}
+    g["6"] = {"class_type": "KSampler", "inputs": {
+        "model": model, "seed": seed, "steps": int(o["steps"]), "cfg": float(o["cfg"]),
+        "sampler_name": o["sampler"], "scheduler": o["scheduler"], "positive": ["3", 0],
+        "negative": ["4", 0], "latent_image": ["5", 0], "denoise": 1.0}}
+    g["7"] = {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": vae}}
+    if o.get("ws_save"):
+        # the image comes back over the websocket, like the previews: nothing is written on the instance
+        g["8"] = {"class_type": "SaveImageWebsocket", "inputs": {"images": ["7", 0]}}
+    else:
+        g["8"] = {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": prefix}}
+    return g
+
+
+def _check_gen_settings(o):
+    if not o.get("model"):
+        raise UiError("Choose a model first.")
+    try:
+        width, height = int(o["width"]), int(o["height"])
+        steps, cfg = int(o["steps"]), float(o["cfg"])
+        size, count = int(o.get("batch_size", 1)), int(o.get("batch_count", 1))
+    except (KeyError, TypeError, ValueError):
+        raise UiError("Width, height, steps, CFG and batch must be numbers.")
+    if not (64 <= width <= 4096 and 64 <= height <= 4096) or width % 8 or height % 8:
+        raise UiError("Width and height must be between 64 and 4096 and divisible by 8.")
+    if not (1 <= steps <= 150) or not (0 < cfg <= 30):
+        raise UiError("Steps must be 1-150 and CFG 0.1-30.")
+    if not (1 <= size <= 8) or not (1 <= count <= 50):
+        raise UiError("Batch size must be 1-8 and batch count 1-50.")
+
+
+def ui_gen_start(o):
+    _check_gen_settings(o)
+    for key, label in (("positive", "<prompt>"), ("negative", "<negative prompt>")):
+        text = (o.get(key) or "").strip()
+        if len(text) >= 3:
+            _prompt_texts[text] = label
+    set_settings(generate={k: o.get(k, v) for k, v in GEN_DEFAULTS.items()})
+    _ensure_ws()
+    fixed = int(o.get("seed", -1))
+    with _gen_lock:
+        _gen.update(error=None, value=0, max=0)
+    ids = []
+    for i in range(int(o.get("batch_count", 1))):
+        seed = (fixed + i) if fixed >= 0 else secrets.randbelow(2 ** 48)
+        prefix = "%s_%s_%d" % (GEN_PREFIX, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), i + 1)
+        graph = build_graph(o, seed, prefix)
+        try:
+            answer = comfy_request("/prompt", {"prompt": graph, "client_id": _gen["cid"]})
+        except UiError as err:
+            print("Generate: %s" % err)
+            raise
+        pid = answer.get("prompt_id")
+        if not pid:
+            raise UiError("ComfyUI did not accept the generation.")
+        with _gen_lock:
+            _gen["ours"].append(pid)
+            _gen["seeds"][pid] = seed
+            if o.get("ws_save"):
+                _gen["ws_saves"][pid] = {"node": "8", "prefix": prefix, "graph": graph, "n": 0}
+                while len(_gen["ws_saves"]) > 200:          # old jobs: finished long ago
+                    del _gen["ws_saves"][next(iter(_gen["ws_saves"]))]
+        ids.append(pid)
+    print("Generate: %d job(s) sent to ComfyUI (model %s)." % (len(ids), o["model"]))
+    return {"queued": len(ids)}
+
+
+def ui_gen_stop():
+    with _gen_lock:
+        pending = list(_gen["ours"])
+    if pending:
+        try:
+            comfy_request("/queue", {"delete": pending})     # waiting jobs: remove
+        except UiError:
+            pass
+    comfy_request("/interrupt", {})                         # the running one: stop
+    with _gen_lock:
+        _gen["ours"].clear()
+        _gen.update(value=0, max=0)
+    print("Generate: stopped.")
+    return "Stopped."
+
+
+_gpu = {"at": 0.0, "info": None, "attention": None, "attention_at": 0.0}
+
+
+def _gpu_info():
+    """GPU name and VRAM from ComfyUI's /system_stats (at most every 3 s)."""
+    if time.time() - _gpu["at"] > 3:
+        _gpu["at"] = time.time()
+        try:
+            dev = (comfy_request("/system_stats", timeout=3).get("devices") or [{}])[0]
+            _gpu["info"] = {"name": re.sub(r"^cuda:\d+\s*", "", dev.get("name") or "").split(" : ")[0]
+                                    .replace("NVIDIA GeForce ", "").replace("NVIDIA ", "").strip(),
+                            "total": dev.get("vram_total") or 0, "free": dev.get("vram_free") or 0}
+        except UiError:
+            _gpu["info"] = None
+    return _gpu["info"]
+
+
+def _attention():
+    """Which attention ComfyUI uses (from its start log on the instance; checked once a minute)."""
+    iid = _tunnel["instance"]
+    if iid and time.time() - _gpu["attention_at"] > 20:
+        _gpu["attention_at"] = time.time()
+        def look():
+            try:
+                code, out = run_remote(iid, "grep -iE 'using [a-z0-9_ -]*attention' %s | grep -viE 'in vae' | grep -oiE 'using [a-z0-9_ -]*attention' | tail -n 1" % comfy_log_path(iid))
+                found = out.strip().splitlines()
+                _gpu["attention"] = (re.sub(r"\s*attention$", "", found[-1][6:].strip(), flags=re.I) or None) \
+                    if found and found[-1].lower().startswith("using ") else None
+            except BaseException:
+                pass
+        threading.Thread(target=look, daemon=True).start()
+    return _gpu["attention"]
+
+
+def ui_gen_status():
+    ready = bool(_tunnel["ready"]) or comfy_answers(TUNNEL_PORT)
+    gpu = _gpu_info() if ready else None
+    attention = _attention() if ready else None
+    with _gen_lock:
+        sp = _gen.get("speed") or {}
+        rate = sp.get("rate") if _gen["ours"] else None
+        eta = round((_gen["max"] - _gen["value"]) / rate) if rate and _gen["max"] else None
+        return {"running": bool(_gen["ours"]), "jobs": len(_gen["ours"]), "value": _gen["value"],
+                "max": _gen["max"], "preview_seq": _gen["preview_seq"], "error": _gen["error"],
+                "results": _gen["results"][-60:], "tunnel_ready": ready, "instance": _tunnel["instance"],
+                "rate": round(rate, 2) if rate else None, "eta": eta,
+                "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
+                "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention}
+
+
+def _collect(pid):
+    """A job finished: copy its images to this PC straight away (the background bringing-home
+    then sees they are already here, and removes them from the instance)."""
+    try:
+        history = comfy_request("/history/%s" % pid).get(pid, {})
+        root = outputs_folder()
+        for node in (history.get("outputs") or {}).values():
+            for img in node.get("images", []):
+                if img.get("type") != "output":
+                    continue
+                query = urllib.parse.urlencode({"filename": img["filename"],
+                                                "subfolder": img.get("subfolder", ""), "type": "output"})
+                data = comfy_request("/view?" + query, raw=True, timeout=120)
+                rel = Path("Text2Img") / (img.get("subfolder") or "") / img["filename"]
+                local = (root / rel).resolve()
+                if root.resolve() not in local.parents:
+                    continue
+                local.parent.mkdir(parents=True, exist_ok=True)
+                if not (local.exists() and local.stat().st_size == len(data)):
+                    local = _free_name(local)
+                    local.write_bytes(data)
+                with _gen_lock:
+                    _gen["results"].append({"path": local.relative_to(root.resolve()).as_posix(),
+                                            "seed": _gen["seeds"].get(pid)})
+    except Exception as err:
+        print("Generate: could not fetch the result: %s" % err)
+        with _gen_lock:
+            _gen["error"] = "Could not fetch the result: %s" % err
+    finally:
+        with _gen_lock:
+            if pid in _gen["ours"]:
+                _gen["ours"].remove(pid)
+            if not _gen["ours"]:
+                _gen.update(value=0, max=0)
+
+
+def _on_ws_text(msg):
+    kind, data = msg.get("type"), msg.get("data") or {}
+    pid = data.get("prompt_id")
+    with _gen_lock:
+        ours = pid in _gen["ours"]
+    if not ours:
+        return
+    if kind == "executing":
+        with _gen_lock:
+            _gen["exec"] = (pid, data.get("node"))
+    if kind == "progress":
+        now, value = time.time(), data.get("value", 0)
+        with _gen_lock:
+            speed = _gen.setdefault("speed", {})
+            if value <= 1 or speed.get("pid") != pid or value < speed.get("last_value", 0):
+                speed.update(pid=pid, start=now, last_time=now, last_value=value, rate=None)
+            elif value > speed["last_value"]:
+                inst = (value - speed["last_value"]) / max(now - speed["last_time"], 1e-6)
+                speed["rate"] = inst if speed.get("rate") is None else 0.6 * speed["rate"] + 0.4 * inst
+                speed.update(last_time=now, last_value=value)
+            _gen.update(value=value, max=data.get("max", 0))
+    elif kind in ("executing", "execution_success") and (kind == "execution_success" or data.get("node") is None):
+        with _gen_lock:
+            if pid in _gen["done"]:
+                return
+            _gen["done"].add(pid)
+            sp = _gen.get("speed") or {}
+            if sp.get("pid") == pid and sp.get("start"):
+                _gen["last_duration"] = round(time.time() - sp["start"], 1)
+        threading.Thread(target=_collect, args=(pid,), daemon=True).start()
+    elif kind in ("execution_error", "execution_interrupted"):
+        with _gen_lock:
+            if kind == "execution_error":
+                _gen["error"] = "ComfyUI: %s" % (data.get("exception_message") or "the generation failed").strip()
+            if pid in _gen["ours"]:
+                _gen["ours"].remove(pid)
+        if kind == "execution_error":
+            print("Generate: ComfyUI reported an error in %s: %s"
+                  % (data.get("node_type") or "a node", (data.get("exception_message") or "no details").strip()))
+
+
+def _on_ws_binary(data):
+    """Live preview frame: 4 bytes event type, then the image (type 1), or metadata + image (type 4)."""
+    if len(data) < 8:
+        return
+    kind = int.from_bytes(data[:4], "big")
+    if kind == 1:
+        image = data[8:]
+    elif kind == 4:
+        meta_len = int.from_bytes(data[4:8], "big")
+        image = data[8 + meta_len:]
+    else:
+        return
+    with _gen_lock:
+        pid, node = _gen.get("exec") or (None, None)
+        job = _gen["ws_saves"].get(pid)
+        final = bool(job) and node == job["node"]
+        _gen["preview"] = bytes(image)
+        _gen["preview_seq"] += 1
+    if final:
+        _save_ws_image(pid, job, bytes(image))
+
+
+def _png_text(data, items):
+    """PNG data with text chunks added after the header (like ComfyUI's own metadata: key "prompt")."""
+    import zlib
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data
+    end = 8 + 12 + int.from_bytes(data[8:12], "big")         # signature + IHDR chunk
+    extra = b""
+    for key, text in items:
+        try:
+            kind, body = b"tEXt", key.encode("latin-1") + b"\0" + text.encode("latin-1")
+        except UnicodeEncodeError:                            # not plain Latin-1: UTF-8 text chunk
+            kind, body = b"iTXt", key.encode("latin-1") + b"\0\0\0\0\0" + text.encode("utf-8")
+        extra += len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
+    return data[:end] + extra + data[end:]
+
+
+def _save_ws_image(pid, job, image):
+    """An image that came over the websocket: save it here (with the workflow inside), like _collect does."""
+    try:
+        with _gen_lock:
+            job["n"] += 1
+            n = job["n"]
+        root = outputs_folder()
+        local = _free_name(root / "Text2Img" / ("%s_%05d_.png" % (job["prefix"], n)))
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(_png_text(image, [("prompt", json.dumps(job["graph"]))]))
+        with _gen_lock:
+            _gen["results"].append({"path": local.relative_to(root).as_posix(), "seed": _gen["seeds"].get(pid)})
+    except Exception as err:
+        print("Generate: could not save the image from the websocket: %s" % err)
+        with _gen_lock:
+            _gen["error"] = "Could not save the image: %s" % err
+
+
+# A minimal WebSocket client (standard library only), just enough to listen to ComfyUI.
+def _ws_open(port, path):
+    import base64, socket
+    sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall(("GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (path, port, key)).encode())
+    head = b""
+    while b"\r\n\r\n" not in head:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise OSError("closed during handshake")
+        head += chunk
+    head, rest = head.split(b"\r\n\r\n", 1)
+    if b" 101 " not in head.split(b"\r\n", 1)[0]:
+        raise OSError("ComfyUI refused the live connection")
+    sock.settimeout(None)
+    return sock, bytearray(rest)
+
+
+def _ws_frames(sock, buf):
+    """Yield (opcode, payload) for every complete message."""
+    def need(n):
+        while len(buf) < n:
+            chunk = sock.recv(65536)
+            if not chunk:
+                raise OSError("connection closed")
+            buf.extend(chunk)
+        out = bytes(buf[:n])
+        del buf[:n]
+        return out
+    message, first_op = bytearray(), None
+    while True:
+        b0, b1 = need(2)
+        fin, op, length = b0 & 0x80, b0 & 0x0F, b1 & 0x7F
+        if length == 126:
+            length = int.from_bytes(need(2), "big")
+        elif length == 127:
+            length = int.from_bytes(need(8), "big")
+        mask = need(4) if b1 & 0x80 else None
+        payload = need(length)
+        if mask:
+            payload = bytes(c ^ mask[i % 4] for i, c in enumerate(payload))
+        if op == 8:
+            raise OSError("closed by ComfyUI")
+        if op == 9:                                   # ping -> pong (client frames are masked)
+            m = os.urandom(4)
+            sock.sendall(bytes([0x8A, 0x80 | len(payload)]) + m +
+                         bytes(c ^ m[i % 4] for i, c in enumerate(payload)))
+            continue
+        if op == 10:
+            continue
+        if op != 0:
+            first_op, message = op, bytearray()
+        message.extend(payload)
+        if fin:
+            yield first_op, bytes(message)
+
+
+def _ws_loop():
+    while True:
+        try:
+            sock, buf = _ws_open(TUNNEL_PORT, "/ws?clientId=" + _gen["cid"])
+            _gen["ws"] = sock
+            for op, payload in _ws_frames(sock, buf):
+                if op == 1:
+                    try:
+                        _on_ws_text(json.loads(payload.decode("utf-8", "replace")))
+                    except ValueError:
+                        pass
+                elif op == 2:
+                    _on_ws_binary(payload)
+        except Exception:
+            pass
+        _gen["ws"] = None
+        time.sleep(2)                                 # tunnel closed or ComfyUI restarting: retry
+
+
+def _ensure_ws():
+    if _gen["ws_thread"] is None or not _gen["ws_thread"].is_alive():
+        _gen["ws_thread"] = threading.Thread(target=_ws_loop, daemon=True)
+        _gen["ws_thread"].start()
+        for _ in range(20):                           # give it a moment, so the first preview is not missed
+            if _gen["ws"] is not None:
+                break
+            time.sleep(0.1)
+
+
+def gen_image_file(rel):
+    """A result image on this PC, only from inside the outputs folder."""
+    root = outputs_folder().resolve()
+    path = (root / rel).resolve()
+    if root not in path.parents or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp") or not path.is_file():
+        return None
+    return path
+
+
+# ---- Models: download models straight to the instance (the click version of download_models.sh) ----
+# Your list lives on this PC (settings.json), so a fresh instance gets your set back in one go.
+# Files land in Stability Matrix's shared folders, which ComfyUI reads via extra_model_paths.yaml.
+MODELS_ROOT = SM_DATA + "/Models"
+MODEL_CATEGORIES = ["StableDiffusion", "Lora", "Embeddings", "VAE", "ESRGAN", "ControlNet",
+                    "TextEncoders", "DiffusionModels", "LyCORIS"]
+CIVITAI_TYPES = {"Checkpoint": "StableDiffusion", "LORA": "Lora", "LoCon": "Lora", "DoRA": "Lora",
+                 "TextualInversion": "Embeddings", "VAE": "VAE", "Upscaler": "ESRGAN",
+                 "Controlnet": "ControlNet"}
+TOKEN_FILES = {"civitai": Path.home() / ".smacle" / "civitai_token.txt",
+               "hf": Path.home() / ".smacle" / "hf_token.txt"}
+DL_DIR = "/workspace/.smacle-downloads"           # progress and exit files of downloads
+_dl = {"jobs": {}, "queue": [], "thread": None, "present": {}, "free": None}
+_dl_lock = threading.Lock()
+
+
+def _token(kind):
+    try:
+        return TOKEN_FILES[kind].read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def ui_save_token(body):
+    kind, value = body.get("kind"), (body.get("value") or "").strip()
+    if kind not in TOKEN_FILES:
+        raise UiError("Unknown token.")
+    path = TOKEN_FILES[kind]
+    if not value:
+        path.unlink(missing_ok=True)
+        return "Token removed from this PC."
+    if any(c.isspace() for c in value) or len(value) < 10:
+        raise UiError("That does not look like a token. Copy it again and paste only the token.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value, encoding="utf-8")
+    return "Token saved on this PC (never in the project folder, never in the log)."
+
+
+def _web(url, method="GET", token="", follow=True):
+    """A request from this PC to Civitai / Hugging Face. Returns (status, headers, body)."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    handlers = [] if follow else [NoRedirect()]
+    req = urllib.request.Request(url, method=method)
+    req.add_header("User-Agent", "smacle/" + VERSION)
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.build_opener(*handlers).open(req, timeout=30) as resp:
+            return resp.status, resp.headers, resp.read() if method == "GET" else b""
+    except urllib.error.HTTPError as err:
+        return err.code, err.headers, b""
+    except urllib.error.URLError as err:
+        raise UiError("Could not reach %s: %s" % (urllib.parse.urlparse(url).netloc, err.reason))
+
+
+def _head_size(url, token=""):
+    """Size and file name of a download without downloading it (follows redirects by hand)."""
+    for _ in range(6):
+        code, headers, _body = _web(url, "HEAD", token, follow=False)
+        size = headers.get("X-Linked-Size") or headers.get("Content-Length") if headers else None
+        name = None
+        disp = headers.get("Content-Disposition", "") if headers else ""
+        if "filename=" in disp:
+            name = disp.split("filename=")[-1].strip().strip('"').split(";")[0].strip('"')
+        if code in (301, 302, 303, 307, 308) and headers.get("Location"):
+            if headers.get("X-Linked-Size"):
+                return int(headers["X-Linked-Size"]), name
+            url = urllib.parse.urljoin(url, headers["Location"])
+            token = ""                                 # never send a token to another host
+            continue
+        if code == 401 or code == 403:
+            raise UiError("Access denied (%d). This model probably needs a token; set it under Tokens." % code)
+        if code >= 400:
+            raise UiError("The link does not work (HTTP %d)." % code)
+        return (int(size) if size and str(size).isdigit() else 0), name
+    return 0, None
+
+
+def _is_site(host, sites):
+    """True when host is exactly one of these sites or a subdomain of one. Never "contains": a host such as
+    civitai.example.org must not be taken for Civitai, because your API key is sent to the site."""
+    host = (host or "").lower().rstrip(".")
+    return any(host == site or host.endswith("." + site) for site in sites)
+
+
+def _safe_filename(name, fallback="model.safetensors"):
+    """A file name (sub-folders allowed) that stays inside its models folder: no "..", no absolute path,
+    no control characters. Names come from websites, links and imported lists, so they are not trusted."""
+    name = "".join(ch for ch in str(name or "") if ch >= " " and ch != "\x7f").replace("\\", "/")
+    parts = [part.strip() for part in name.split("/")]
+    parts = [part for part in parts if part and part not in (".", "..")]
+    if parts and parts[-1].startswith("-"):
+        parts[-1] = "_" + parts[-1][1:]
+    return "/".join(parts) or fallback
+
+
+def resolve_model(link):
+    """Turn a pasted link into a model entry: name, download url, SM folder, file name, size."""
+    link = (link or "").strip()
+    if not link:
+        raise UiError("Paste a link first.")
+    parsed = urllib.parse.urlparse(link if "://" in link else "https://" + link)
+    host = (parsed.hostname or "").lower()
+    if not link.isdigit() and (parsed.scheme != "https" or not host):
+        raise UiError("Use a link that starts with https://")
+    entry = {"id": secrets.token_hex(6), "link": link, "selected": True}
+    civitai = _is_site(host, CIVITAI_SITES)
+    if link.isdigit() or civitai:
+        query = urllib.parse.parse_qs(parsed.query)
+        parts = [p for p in parsed.path.split("/") if p]
+        # civitai.com, or another Civitai domain (e.g. civitai.red): keep using the one in the link
+        base = "https://" + (host if civitai else civitai_site())
+        version = link if link.isdigit() else (query.get("modelVersionId") or [None])[0]
+        if not version and "download" in parts and parts[-1].isdigit():
+            version = parts[-1]
+        if not version and "models" in parts:
+            idx = parts.index("models")
+            if idx + 1 < len(parts) and parts[idx + 1].isdigit():
+                code, _h, body = _web(base + "/api/v1/models/%s" % parts[idx + 1], token=_token("civitai"))
+                if code != 200:
+                    raise UiError("Civitai does not know this model (HTTP %d)." % code)
+                versions = json.loads(body).get("modelVersions") or []
+                if not versions:
+                    raise UiError("This Civitai model has no downloadable version.")
+                version = str(versions[0]["id"])
+        if not version:
+            raise UiError("Could not find a model in that Civitai link. Open the model page and copy its address.")
+        code, _h, body = _web(base + "/api/v1/model-versions/%s" % version, token=_token("civitai"))
+        if code != 200:
+            raise UiError("Civitai does not know version %s (HTTP %d)." % (version, code))
+        info = json.loads(body)
+        files = info.get("files") or []
+        file_id = (query.get("fileId") or [None])[0]       # a specific file of this version (e.g. fp16)
+        main = next((f for f in files if file_id and str(f.get("id")) == file_id), None) or \
+            next((f for f in files if f.get("primary")), files[0] if files else {})
+        model = info.get("model") or {}
+        entry.update(model_id=info.get("modelId"), version_id=int(version), base=info.get("baseModel"), early=_is_early(info),
+                     triggers=[w.strip() for w in (info.get("trainedWords") or []) if w and w.strip()],
+                     source="civitai", url=base + "/api/download/models/%s%s" % (version, "?fileId=" + file_id if file_id else ""),
+                     name="%s - %s" % (model.get("name") or "Civitai model", info.get("name") or version),
+                     category=CIVITAI_TYPES.get(model.get("type"), "StableDiffusion"),
+                     filename=_safe_filename(main.get("name"), "civitai_%s.safetensors" % version),
+                     size=int(float(main.get("sizeKB") or 0) * 1024))
+        return entry
+    if _is_site(host, ["huggingface.co"]):
+        url = link.replace("/blob/", "/resolve/")
+        if "/resolve/" not in url:
+            raise UiError("Use the link of the file itself (it contains /blob/ or /resolve/), not of the repository.")
+        source = "hf"
+    else:
+        url, source = link if "://" in link else "https://" + link, "web"
+    size, name = _head_size(url, _token("hf") if source == "hf" else "")
+    filename = _safe_filename((name or urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])).replace("\\", "/").rsplit("/", 1)[-1])
+    low = filename.lower()
+    category = ("Lora" if "lora" in low else "VAE" if "vae" in low else
+                "ESRGAN" if ("esrgan" in low or low.startswith(("2x", "4x"))) else "StableDiffusion")
+    entry.update(source=source, url=url, name=filename, category=category, filename=filename, size=size)
+    return entry
+
+
+def _models():
+    return load_settings().get("models", [])
+
+
+def _change_models(change):
+    """Change the model list safely: change(models) gets the list as it is on disk right now,
+    changes it in place (no network or SSH inside!) and the result is saved. Returns change's answer."""
+    with changing_settings() as settings:
+        models = settings.setdefault("models", [])
+        return change(models)
+
+
+def _same_download(m):
+    """What a list entry downloads, the same for every Civitai site: civitai.com, .green and .red serve the
+    same files, so the same version (and file) through another site is the same model."""
+    if m.get("source") == "civitai":
+        parsed = urllib.parse.urlparse(m.get("url") or "")
+        return ("civitai", parsed.path, parsed.query)
+    return ("url", m.get("url"))
+
+
+def _append_new(models, entry):
+    """Add entry unless the same download is already listed; True when added."""
+    key = _same_download(entry)
+    if any(_same_download(m) == key for m in models):
+        return False
+    models.append(entry)
+    return True
+
+
+def _drop_twins():
+    """Once at start: entries that are the same download twice (added through two Civitai sites before
+    0.47.0). The first one stays; a twin's tick mark is kept on it."""
+    def change(models):
+        seen, dropped = {}, []
+        for m in list(models):
+            key = _same_download(m)
+            if key in seen:
+                if m.get("selected"):
+                    seen[key]["selected"] = True
+                models.remove(m)
+                dropped.append(m.get("filename") or m.get("name") or "?")
+            else:
+                seen[key] = m
+        return dropped
+    dropped = _change_models(change)
+    if dropped:
+        print("Models: removed %d double entr%s from your list (same model through another Civitai site): %s."
+              % (len(dropped), "y" if len(dropped) == 1 else "ies", ", ".join(dropped)))
+
+
+def _version_of(m):
+    """The Civitai version number of a list entry (0 when unknown)."""
+    if m.get("version_id"):
+        return int(m["version_id"])
+    found = re.search(r"/models/(\d+)", m.get("url") or "")
+    return int(found.group(1)) if found else 0
+
+
+def ui_models_add(body):
+    entry = resolve_model(body.get("link"))
+    if not _change_models(lambda models: _append_new(models, entry)):
+        return "This model is already in your list."
+    print("Models: added %s (%s, %.2f GB) to the list." % (entry["filename"], entry["category"], entry["size"] / 1e9))
+    if entry.get("early"):
+        return ("Added: %s. Note: this version is in Early Access on Civitai (paid downloads for now); "
+                "when the download is refused, SMACLE offers the newest free version." % entry["name"])
+    return "Added: %s" % entry["name"]
+
+
+SCRIPT_DIRS = {"CHECKPOINTS_DIR": "StableDiffusion", "TEXT_ENCODERS_DIR": "TextEncoders", "UPSCALERS_DIR": "ESRGAN",
+               "VAE_DIR": "VAE", "LORA_DIR": "Lora", "LORAS_DIR": "Lora", "EMBEDDINGS_DIR": "Embeddings",
+               "CONTROLNET_DIR": "ControlNet", "DIFFUSION_MODELS_DIR": "DiffusionModels"}
+
+
+def _import_lines(text):
+    """(identifier, category, filename) from any of: a models.conf list, a download-models.sh
+    (download_civitai_url / download_hf lines), or just text with Civitai / Hugging Face links."""
+    text = text.replace("\r\n", "\n").replace("\\\n", " ")  # Windows line ends; join shell line continuations
+    found = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.count("|") >= 3 and "://" not in line.split("|")[0]:
+            source, ident, category, filename = [p.strip() for p in line.split("|")[:4]]
+            found.append((ident, category, filename))
+            continue
+        call = re.match(r'download_\w+\s+"\$\{?(\w+)\}?"\s+"([^"]+)"(?:\s+"([^"]+)")?', line)
+        if call:
+            found.append((call.group(2), SCRIPT_DIRS.get(call.group(1), ""), call.group(3) or ""))
+            continue
+        for url in re.findall(r'https?://(?:[\w.-]*civitai\.\w+|huggingface\.co)/[^\s"\'<>]+', line):
+            found.append((url, "", ""))
+    seen, unique = set(), []
+    for item in found:
+        if item[0] not in seen:
+            seen.add(item[0])
+            unique.append(item)
+    return unique
+
+
+def ui_models_import(body):
+    """Import from a models.conf list, the old download script, or text with links."""
+    added, problems = 0, []
+    text = body.get("text") or ""
+    items = _import_lines(text)
+    print("Models: import of a list (%d characters): %d model link(s) found." % (len(text), len(items)))
+    if not items:
+        raise UiError("No models found in that text. Choose the file again, or paste lines with Civitai or Hugging Face links.")
+    for ident, category, filename in items:
+        try:
+            entry = resolve_model(ident)
+        except UiError as err:
+            problems.append("%s: %s" % (filename, err))
+            continue
+        if category in MODEL_CATEGORIES:
+            entry["category"] = category
+        if filename:
+            entry["filename"] = _safe_filename(filename)
+        if _change_models(lambda models, e=entry: _append_new(models, e)):
+            added += 1
+    print("Models: imported %d model(s) from a list.%s" % (added, (" Problems: " + "; ".join(problems)) if problems else ""))
+    return "%d model(s) imported.%s" % (added, (" Problems: " + "; ".join(problems)) if problems else "")
+
+
+def ui_models_update(body):
+    def change(models):
+        for m in models:
+            if m["id"] == body.get("id"):
+                if body.get("category") in MODEL_CATEGORIES:
+                    m["category"] = body["category"]
+                if "selected" in body:
+                    m["selected"] = bool(body["selected"])
+    _change_models(change)
+    return None
+
+
+def ui_models_updates():
+    """Ask Civitai, per model in the list, whether a newer version exists."""
+    snapshot, found, checked = _models(), 0, 0
+    known_versions = {_version_of(x) for x in snapshot}
+    results = {}                              # model id -> what Civitai said; applied at the end
+    token = _token("civitai")
+    for m in snapshot:
+        version = _version_of(m)
+        if m.get("source") != "civitai" or not version:
+            continue
+        base = "https://" + (urllib.parse.urlparse(m["url"]).netloc or "civitai.com")
+        result = results.setdefault(m["id"], {})
+        model_id = m.get("model_id")
+        if not model_id:
+            code, _h, raw = _web(base + "/api/v1/model-versions/%s" % version, token=token)
+            if code != 200:
+                continue
+            model_id = json.loads(raw).get("modelId")
+            result.update(model_id=model_id, version_id=version)
+        code, _h, raw = _web(base + "/api/v1/models/%s" % model_id, token=token)
+        if code != 200:
+            continue
+        checked += 1
+        versions = json.loads(raw).get("modelVersions") or []
+        newest = versions[0] if versions else None
+        if newest and newest.get("id") and int(newest["id"]) != version and int(newest["id"]) not in known_versions:
+            result["update"] = {"version_id": newest["id"], "name": newest.get("name") or str(newest["id"]),
+                                "link": base + "/models/%s?modelVersionId=%s" % (model_id, newest["id"])}
+            found += 1
+        else:
+            result["update"] = None
+
+    def apply(models):
+        for m in models:
+            result = results.get(m["id"]) or {}
+            m.update({k: v for k, v in result.items() if k != "update"})
+            if result.get("update"):
+                m["update"] = result["update"]
+            elif "update" in result:
+                m.pop("update", None)
+    _change_models(apply)
+    print("Models: checked %d Civitai model(s) for updates, %d newer version(s) found." % (checked, found))
+    return ("%d newer version(s) found; see the list." % found) if found else \
+        "Checked %d Civitai model(s): all are the newest version." % checked
+
+
+def ui_models_take_update(body):
+    """Add the newer version to the list (ticked, same folder); the old one stays, unticked."""
+    listed = next((m for m in _models() if m["id"] == body.get("id") and m.get("update")), None)
+    if not listed:
+        raise UiError("No update for this model.")
+    new = resolve_model(listed["update"]["link"])
+
+    def apply(models):
+        old = next((m for m in models if m["id"] == listed["id"]), None)
+        if old is not None:
+            new["category"] = old["category"]
+            old["selected"] = False
+            old.pop("update", None)
+            models.insert(models.index(old) + 1, new)
+        return old
+    old = _change_models(apply)
+    if old is None:
+        raise UiError("That model is no longer in your list.")
+    print("Models: added the newer version %s next to %s." % (new["filename"], old["filename"]))
+    return "Newer version added and ticked: %s. The old one stays in your list (unticked)." % new["filename"]
+
+
+def models_export_text():
+    """Your list in models.conf format (source|link|folder|file name), ready to import again."""
+    lines = ["# SMACLE model list, exported %s" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+             "# Import it under Models > Import models: your exported list, your old download script, or links.",
+             "# Lines starting with # are ignored. Format: source|link|folder|file name", ""]
+    for m in _models():
+        if not m.get("selected", True):
+            lines.append("# (not ticked)")
+        lines.append("%s|%s|%s|%s" % (m.get("source", "web"), m.get("link") or m["url"], m["category"], m["filename"]))
+    return "\n".join(lines) + "\n"
+
+
+MODEL_EXTENSIONS = ("safetensors", "ckpt", "pt", "pth", "bin", "gguf", "sft")
+
+
+def ui_models_inventory(body):
+    """All model files on the instance, matched against your list (for the check before deleting)."""
+    iid = str(body.get("id"))
+    names = " -o ".join("-iname '*.%s'" % e for e in MODEL_EXTENSIONS)
+    code, out = guarded(run_remote, iid, "cd %s 2>/dev/null && find . -type f \\( %s \\) -printf '%%s\\t%%P\\n' 2>/dev/null; true"
+                        % (MODELS_ROOT, names))
+    files = []
+    for line in out.splitlines():
+        if "\t" not in line or "/" not in line:
+            continue
+        size, rel = line.split("\t", 1)
+        category, filename = rel.split("/", 1)
+        if size.isdigit():
+            files.append({"category": category, "filename": filename, "size": int(size)})
+    listed = {(m["category"], m["filename"]): m for m in _models()}
+    known, unknown = [], []
+    for f in files:
+        m = listed.get((f["category"], f["filename"]))
+        (known if m else unknown).append(dict(f, id=m["id"], name=m["name"], selected=m.get("selected", True)) if m else f)
+    return {"known": known, "unknown": unknown}
+
+
+def ui_models_keep(body):
+    """Tick or untick models for the next instance."""
+    keep, ids = set(body.get("keep") or []), set(body.get("ids") or [])
+
+    def change(models):
+        for m in models:
+            if m["id"] in ids:
+                m["selected"] = m["id"] in keep
+    _change_models(change)
+    return None
+
+
+def ui_models_adopt(body):
+    """Files on the instance that are not in your list: fingerprint them (SHA256) and ask Civitai
+    what they are; found ones are added to your list (ticked), so a new instance gets them too."""
+    iid = str(body.get("id"))
+    wanted = body.get("files") or []
+    if not wanted:
+        return {"added": [], "unknown": []}
+    paths = " ".join(shlex.quote("%s/%s/%s" % (MODELS_ROOT, f["category"], f["filename"])) for f in wanted)
+    code, out = guarded(run_remote, iid, "sha256sum %s 2>/dev/null; true" % paths)
+    digests = {}
+    for line in out.splitlines():
+        if len(line) > 66 and line[64:66] == "  ":
+            digests[line[66:].strip()] = line[:64]
+    entries, unknown = [], []
+    for f in wanted:
+        digest = digests.get("%s/%s/%s" % (MODELS_ROOT, f["category"], f["filename"]))
+        info = None
+        if digest:
+            code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+            if code == 200:
+                info = json.loads(raw)
+        if not info or not info.get("id"):
+            unknown.append(f["filename"])
+            continue
+        entry = {"id": secrets.token_hex(6), "link": "https://%s/models/%s?modelVersionId=%s" % (civitai_site(), info.get("modelId"), info["id"]),
+                 "selected": True, "source": "civitai", "url": "https://%s/api/download/models/%s" % (civitai_site(), info["id"]),
+                 "name": "%s - %s" % ((info.get("model") or {}).get("name") or "?", info.get("name") or ""),
+                 "category": f["category"], "filename": f["filename"], "size": f["size"],
+                 "model_id": info.get("modelId"), "version_id": info["id"], "base": info.get("baseModel")}
+        entries.append(entry)
+    added = _change_models(lambda models: [e["filename"] for e in entries if _append_new(models, e)])
+    print("Models: before deleting instance %s, added %d file(s) found on Civitai to the list; %d not found."
+          % (iid, len(added), len(unknown)))
+    return {"added": added, "unknown": unknown}
+
+
+def ui_models_remove(body):
+    def change(models):
+        models[:] = [m for m in models if m["id"] != body.get("id")]
+    _change_models(change)
+    return "Removed from your list (files on the instance are not touched)."
+
+
+def _model_target():
+    """The instance downloads go to: the tunnel's instance, else the only running one with SSH."""
+    if _tunnel["instance"]:
+        return _tunnel["instance"]
+    running = [i for i in guarded(get_instances) if is_running(i) and ssh_address(i)]
+    return str(running[0]["id"]) if len(running) == 1 else None
+
+
+def _remote_path(m):
+    category = m["category"] if m.get("category") in MODEL_CATEGORIES else _safe_filename(m.get("category"), "StableDiffusion")
+    return "%s/%s/%s" % (MODELS_ROOT, category, _safe_filename(m.get("filename")))
+
+
+def ui_models_check():
+    """Which models are on the instance, and how much disk is free there (one SSH call)."""
+    iid = _model_target()
+    if not iid:
+        raise UiError("Start an instance first (or open its tunnel, when several are running).")
+    models = _models()
+    checks = "".join("[ -s %s ] && echo HAVE%s; " % (shlex.quote(_remote_path(m)), m["id"]) for m in models)
+    code, out = guarded(run_remote, iid, checks + "echo FREE$(df -B1 --output=avail /workspace | tail -1)")
+    if code != 0 and "FREE" not in out:
+        raise UiError("Could not look at the instance. Is it running?")
+    with _dl_lock:
+        _dl["present"] = {iid: {line[4:].strip() for line in out.splitlines() if line.startswith("HAVE")}}
+        free = [line[4:].strip() for line in out.splitlines() if line.startswith("FREE")]
+        _dl["free"] = int(free[0]) if free and free[0].isdigit() else None
+    return None
+
+
+def model_page(m):
+    """The web page of a model, to check that it is the right one."""
+    if m.get("source") == "civitai":
+        base = "https://" + (urllib.parse.urlparse(m["url"]).netloc or "civitai.com")
+        if m.get("model_id"):
+            return base + "/models/%s?modelVersionId=%s" % (m["model_id"], m.get("version_id") or "")
+        return None
+    if m.get("source") == "hf":
+        return m["url"].replace("/resolve/", "/blob/")
+    return m.get("url")
+
+
+_ids_filling = {"busy": False, "tried": set()}   # tried: asked once this session (also when Civitai said no)
+
+
+def _needs_ids(m):
+    return (m.get("source") == "civitai" and m["id"] not in _ids_filling["tried"]
+            and (not m.get("model_id") or "base" not in m or "triggers" not in m))
+
+
+def _fill_model_ids():
+    """Older Civitai entries do not know their model id, base model or trigger words yet; look each
+    one up once per session, in the background (a removed model is not asked again and again)."""
+    try:
+        found = {}
+        for m in [m for m in _models() if _needs_ids(m)]:
+            _ids_filling["tried"].add(m["id"])
+            version = _version_of(m)
+            if not version:
+                continue
+            base = "https://" + (urllib.parse.urlparse(m["url"]).netloc or "civitai.com")
+            try:
+                code, _h, raw = _web(base + "/api/v1/model-versions/%s" % version, token=_token("civitai"))
+                info = json.loads(raw) if code == 200 else None
+            except (UiError, ValueError):
+                info = None
+            if info:
+                found[m["id"]] = {"model_id": info.get("modelId"), "version_id": version, "base": info.get("baseModel"),
+                                  "triggers": [w.strip() for w in (info.get("trainedWords") or []) if w and w.strip()]}
+        if found:
+            def apply(models):
+                for m in models:
+                    m.update(found.get(m["id"]) or {})
+            _change_models(apply)
+    except Exception as err:
+        print("Models: looking up model pages failed: %s" % err)
+    finally:
+        _ids_filling["busy"] = False
+
+
+def ui_models_state():
+    if not _ids_filling["busy"] and any(_needs_ids(m) for m in _models()):
+        _ids_filling["busy"] = True
+        threading.Thread(target=_fill_model_ids, daemon=True).start()
+    iid = None
+    try:
+        iid = _model_target()
+    except UiError:
+        pass
+    inst = None
+    if iid:
+        inst = next((i for i in guarded(get_instances) if str(i.get("id")) == iid), None)
+    with _dl_lock:
+        present = _dl["present"].get(iid, set()) if iid else set()
+        rows = []
+        for m in _models():
+            job = _dl["jobs"].get(m["id"])
+            status = ("present" if m["id"] in present else "-")
+            if job and job["instance"] == iid and job["status"] not in ("done", "cancelled"):
+                status = job["status"]
+            rows.append(dict(m, status=status, page=model_page(m), alts=(job or {}).get("alts"), stopping=bool(job and job.get("cancel")), speed=(job or {}).get("speed"), done=job["done"] if job else 0,
+                             error=job.get("error") if job else None))
+        return {"tokens": {k: bool(_token(k)) for k in TOKEN_FILES}, "models": rows, "instance": iid,
+                "categories": MODEL_CATEGORIES, "free": _dl["free"],
+                "storage_cost": (inst or {}).get("storage_cost"), "down_cost": (inst or {}).get("inet_down_cost"),
+                "busy": any(j["status"] in ("queued", "downloading") for j in _dl["jobs"].values())}
+
+
+_hdr = {"lock": threading.Lock(), "on": set()}   # instances that have token header files right now
+
+
+def _upload_token_headers(iid):
+    """Put the tokens on the instance as header files (readable by root only), sent over SSH's
+    input, so they never appear on a command line or in a log."""
+    script, payload = "umask 077; mkdir -p /root/.smacle; ", b""
+    for kind in ("civitai", "hf"):
+        tok = _token(kind)
+        target = "/root/.smacle/" + kind + ".hdr"
+        if tok:
+            script += "IFS= read -r L; printf '%s\\n' \"$L\" > " + target + "; "
+            payload += ("Authorization: Bearer " + tok + "\n").encode()
+        else:
+            script += "rm -f " + target + "; "
+    try:
+        subprocess.run(remote_cmd(iid, script), input=payload, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise UiError("The instance did not answer within a minute. Try again.")
+    _hdr["on"].add(iid)
+
+
+def _remove_token_headers():
+    """All downloads are done: take the tokens off the instance(s) again."""
+    with _hdr["lock"]:
+        with _dl_lock:
+            if _dl["queue"] or _dl["thread"] is not None:
+                return                        # new downloads came in meanwhile; they need the tokens
+            instances = list(_hdr["on"])
+            _hdr["on"].clear()
+        for iid in instances:
+            try:
+                run_remote(iid, "rm -f /root/.smacle/civitai.hdr /root/.smacle/hf.hdr", timeout=60)
+            except (Exception, SystemExit):   # stopped or deleted meanwhile
+                pass
+
+
+# A small downloader that runs on the instance: one file over several connections at once
+# (DL_CONNECTIONS). Python standard library only; falls back to one connection when the server
+# does not allow ranges. Writes its progress to <id>.prog.
+FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\nif total and n > 1:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def fresh_url():\n        # Storage links from Civitai are signed and expire; ask the site for a new one.\n        try:\n            r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n            u = r.geturl(); r.close(); return u\n        except Exception:\n            return final\n    def part(a, b):\n        pos, last, where = a, None, final\n        for attempt in range(8):\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    f.seek(pos)\n                    while True:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b:\n                    return\n            except Exception as e:\n                last = e\n            time.sleep(2)\n            where = fresh_url()\n        errors.append(str(last or "incomplete range"))\n    threads = [threading.Thread(target=part, args=(i * size, min(total, (i + 1) * size) - 1)) for i in range(n) if i * size < total]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    stop[0] = True\n    if errors or os.path.getsize(out) != total:\n        print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nelse:\n    with urllib.request.urlopen(req(final), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
+DL_CONNECTIONS = 4             # the tested setting: a Civitai download reached 17.6 MB/s; other values are untested
+
+
+def _stop_download_cmd(jid, part):
+    """Stop one download on the instance (its whole process group) and remove its files."""
+    return ("P=$(cat %s/%s.pid 2>/dev/null); [ -n \"$P\" ] && kill -- -$P 2>/dev/null; kill $P 2>/dev/null; "
+            "sleep 1; rm -f %s %s/%s.*" % (DL_DIR, jid, shlex.quote(part), DL_DIR, jid))
+
+
+def _download_one(job, m):
+    iid, jid = job["instance"], job["id"]
+    target, part = _remote_path(m), _remote_path(m) + ".part"
+    hdr = {"civitai": "/root/.smacle/civitai.hdr", "hf": "/root/.smacle/hf.hdr"}.get(m["source"])
+    header = ("$( [ -s %s ] && echo -H @%s )" % (hdr, hdr)) if hdr else ""
+    py = ('PY=$(command -v python3 || ls %s/Packages/*/venv/bin/python 2>/dev/null | head -n1); ' % SM_DATA)
+    fetch = ('if [ -n "$PY" ]; then "$PY" %s/fetch.py %s %s %s %d %s/%s.prog; '
+             'else curl -L --fail -sS --http1.1 --retry 8 --retry-all-errors --retry-delay 3 %s -C - -o %s %s; fi'
+             % (DL_DIR, shlex.quote(m["url"]), shlex.quote(part), hdr or "-", DL_CONNECTIONS, DL_DIR, jid,
+                header, shlex.quote(part), shlex.quote(m["url"])))
+    inner = ("%s{ %s; } > %s/%s.log 2>&1; c=$?; [ $c -eq 0 ] && mv -f %s %s; echo $c > %s/%s.exit"
+             % (py, fetch, DL_DIR, jid, shlex.quote(part), shlex.quote(target), DL_DIR, jid))
+    start = ("mkdir -p %s %s; cat > %s/fetch.py <<'SMACLE_FETCH_EOF'\n%sSMACLE_FETCH_EOF\n"
+             "if [ -s %s ]; then echo ALREADY; exit 0; fi; rm -f %s/%s.exit %s/%s.prog; "
+             % (shlex.quote(os.path.dirname(target)), DL_DIR, DL_DIR, FETCH_PY, shlex.quote(target), DL_DIR, jid, DL_DIR, jid) +
+             "setsid nohup bash -c %s > /dev/null 2>&1 < /dev/null & echo $! > %s/%s.pid; echo STARTED"
+             % (shlex.quote(inner), DL_DIR, jid))
+    code, out = run_remote(iid, start, timeout=120)     # starting takes a second; never wait for ever
+    if code == 124:
+        # No answer, but the download may well be running (seen on 10 Nov 2026: the file arrived, the answer never did).
+        code, out = run_remote(iid, "[ -f %s/%s.pid ] && echo STARTED" % (DL_DIR, jid), timeout=60)
+        if "STARTED" in out:
+            print("Models: starting %s gave no answer, but it is running on instance %s." % (m["filename"], iid))
+    last_t, last_b = time.time(), 0
+    if "ALREADY" in out:
+        job.update(status="done", done=m["size"])
+        return
+    if "STARTED" not in out:
+        job.update(status="failed", error="Could not start the download: %s" % (out.strip()[-200:] or "no answer from the instance"))
+        print("Models: could not start the download of %s on instance %s: %s" % (m["filename"], iid, out.strip()[-200:] or "no answer"))
+        return
+    job["status"] = "downloading"
+    print("Models: downloading %s to instance %s." % (m["filename"], iid))
+    while True:
+        # check for a cancel first: "Stop all" may have come while this download was still starting
+        if job.get("cancel"):
+            run_remote(iid, _stop_download_cmd(jid, part), timeout=60)
+            job.update(status="cancelled", done=0, error=None)
+            print("Models: download of %s cancelled." % m["filename"])
+            return
+        time.sleep(3)
+        if job.get("cancel"):
+            continue
+        code, out = run_remote(iid, "if [ -f %s/%s.prog ]; then sed 's/^/PROG/' %s/%s.prog; echo; else stat -c SIZE%%s %s 2>/dev/null; fi; "
+                                    "cat %s/%s.exit 2>/dev/null | sed 's/^/EXIT/'; "
+                                    "tail -c 300 %s/%s.log 2>/dev/null | sed 's/^/LOG/'"
+                               % (DL_DIR, jid, DL_DIR, jid, shlex.quote(part), DL_DIR, jid, DL_DIR, jid), timeout=60)
+        prog = [l[4:].split() for l in out.splitlines() if l.startswith("PROG")]
+        size = [l[4:] for l in out.splitlines() if l.startswith("SIZE")]
+        if prog and prog[0] and prog[0][0].isdigit():
+            job["done"] = int(prog[0][0])
+        elif size and size[0].isdigit():
+            job["done"] = int(size[0])
+        now = time.time()
+        job["speed"] = max(0, job["done"] - last_b) / max(now - last_t, 0.1)
+        last_t, last_b = now, job["done"]
+        exit_ = [l[4:].strip() for l in out.splitlines() if l.startswith("EXIT")]
+        if exit_:
+            if exit_[0] == "0":
+                job.update(status="done", done=m["size"] or job["done"])
+                print("Models: %s is on instance %s." % (m["filename"], iid))
+            else:
+                log = " ".join(l[3:] for l in out.splitlines() if l.startswith("LOG")).strip()
+                hint = ""
+                refused = "401" in log or "403" in log
+                if refused and m["source"] == "civitai":
+                    retry = _civitai_refusal(m, job)
+                    if retry:
+                        return _download_one(job, retry)
+                    hint = " " + job.get("why", "Civitai refused the download.")
+                elif refused:
+                    hint = " This model needs a token: set your Hugging Face token under Tokens."
+                job.update(status="failed", error=("Download failed (%s).%s" % (log[-160:] or "curl %s" % exit_[0], hint)))
+                print("Models: downloading %s failed: %s" % (m["filename"], job["error"]))
+            return
+
+
+def _is_early(v):
+    return (v.get("availability") or "").lower().startswith("early") or bool(v.get("earlyAccessEndsAt"))
+
+
+def _downloadable_versions(host, model_id, skip_version, prefer_base=None, limit=8):
+    """Versions of a Civitai model that you may download, same base model first.
+    Civitai's data does not always say a version is Early Access, so each candidate's download
+    address is asked directly (HEAD, no download): a redirect means allowed, 401/403 means not."""
+    if not model_id:
+        return []
+    try:
+        code, _h, raw = _web("https://%s/api/v1/models/%s" % (host, model_id), token=_token("civitai"))
+        versions = json.loads(raw).get("modelVersions") or [] if code == 200 else []
+    except (UiError, ValueError):
+        return []
+    candidates = [v for v in versions if v.get("id") and int(v["id"]) != int(skip_version) and not _is_early(v)]
+    candidates.sort(key=lambda v: 0 if prefer_base and v.get("baseModel") == prefer_base else 1)   # stable: newest first within
+    found = []
+    for v in candidates[:limit]:
+        try:
+            code, _h, _b = _web("https://%s/api/download/models/%s" % (host, v["id"]), "HEAD", _token("civitai"), follow=False)
+        except UiError:
+            code = 0
+        if code in (200, 301, 302, 303, 307, 308):
+            found.append({"version_id": v["id"], "name": v.get("name") or str(v["id"]), "base": v.get("baseModel") or "",
+                          "link": "https://%s/models/%s?modelVersionId=%s" % (host, model_id, v["id"])})
+    return found
+
+
+def _free_alternative(host, model_id, skip_version, prefer_base=None):
+    alts = _downloadable_versions(host, model_id, skip_version, prefer_base)
+    return alts[0] if alts else None
+
+
+def ui_models_take_alt(body):
+    """Add the free alternative found for an Early Access version (same folder, ticked); the early one is unticked."""
+    job = _dl["jobs"].get(body.get("id")) or {}
+    alts = job.get("alts") or []
+    alt = next((a for a in alts if str(a["version_id"]) == str(body.get("version"))), alts[0] if alts else None)
+    if not alt or not any(m["id"] == body.get("id") for m in _models()):
+        raise UiError("No free alternative known for this model.")
+    new = resolve_model(alt["link"])
+
+    def apply(models):
+        old = next((m for m in models if m["id"] == body.get("id")), None)
+        if old is not None:
+            new["category"] = old["category"]
+            old["selected"] = False
+            if not any(x["url"] == new["url"] for x in models):
+                models.insert(models.index(old) + 1, new)
+        return old is not None
+    if not _change_models(apply):
+        raise UiError("That model is no longer in your list.")
+    job.pop("alts", None)
+    print("Models: added the free version %s instead of the Early Access one." % new["filename"])
+    return "Free version added and ticked: %s. Press Download selected to instance." % new["filename"]
+
+
+def _civitai_refusal(m, job):
+    """Civitai said 401/403. Find out why; return an entry to retry with (via civitai.red), or None."""
+    host = urllib.parse.urlparse(m["url"]).netloc or "civitai.com"
+    version = m.get("version_id") or int(re.search(r"/models/(\d+)", m["url"]).group(1))
+    token = _token("civitai")
+    if not token:
+        job["why"] = "This model needs your Civitai API key: set it under Tokens."
+        return None
+    try:
+        code, _h, raw = _web("https://%s/api/v1/model-versions/%s" % (host, version), token=token)
+        info = json.loads(raw) if code == 200 else {}
+    except (UiError, ValueError):
+        info = {}
+    ends = info.get("earlyAccessEndsAt") or (info.get("earlyAccessConfig") or {}).get("timeframe")
+    if (info.get("availability") or "").lower().startswith("early") or info.get("earlyAccessEndsAt"):
+        alts = _downloadable_versions(host, info.get("modelId") or m.get("model_id"), version, info.get("baseModel") or m.get("base"))
+        job["why"] = ("This version is in Early Access on Civitai%s: the maker only allows paid downloads for now." %
+                      ((" until %s" % str(ends)[:10]) if ends else ""))
+        if alts:
+            job["alts"] = alts
+            job["why"] += " Choose a version you can download below."
+        else:
+            job["why"] += " There is no free version of this model yet."
+        return None
+    if host != "civitai.red" and not job.get("tried_red"):
+        job["tried_red"] = True
+        print("Models: %s refused %s; trying civitai.red." % (host, m["filename"]))
+        retry = dict(m, url=m["url"].replace("://%s/" % host, "://civitai.red/"))
+        def remember(models):                 # remember the working domain for next time
+            for x in models:
+                if x["id"] == m["id"]:
+                    x["url"] = retry["url"]
+        _change_models(remember)
+        return retry
+    alts = _downloadable_versions(host, info.get("modelId") or m.get("model_id"), version, info.get("baseModel") or m.get("base"))
+    if alts:
+        job["alts"] = alts
+        job["why"] = ("Civitai does not let you download this version (most likely Early Access, paid for now). "
+                      "Choose a version you can download below; the ones for the same base model come first.")
+    else:
+        job["why"] = ("Civitai refused it even with your API key, and no other version of this model can be downloaded "
+                      "either. Open the model page: it may be Early Access or restricted by the maker.")
+    return None
+
+
+def ui_models_stop_all(body):
+    """Stop every download running on the instance, also ones started before SMACLE was restarted."""
+    iid = _model_target()
+    if not iid:
+        raise UiError("Start an instance first.")
+    with _dl_lock:
+        _dl["queue"].clear()
+        for job in _dl["jobs"].values():
+            if job["status"] in ("queued", "downloading"):
+                job["cancel"] = True
+                if job["status"] == "queued":
+                    job["status"] = "cancelled"
+    guarded(run_remote, iid, "pkill -f %s 2>/dev/null; pkill -f %s 2>/dev/null; sleep 1; "
+                             "find %s -name '*.part' -delete 2>/dev/null; rm -f %s/*.exit %s/*.prog %s/*.pid; true"
+                             % (_not_self(DL_DIR + "/fetch.py"), _not_self("curl -L --fail -sS"),
+                                MODELS_ROOT, DL_DIR, DL_DIR, DL_DIR))
+    print("Models: stopped all downloads on instance %s." % iid)
+    return "All downloads on the instance are stopped and their partial files removed."
+
+
+def ui_models_cancel(body):
+    with _dl_lock:
+        job = _dl["jobs"].get(body.get("id"))
+        if not job or job["status"] not in ("queued", "downloading"):
+            raise UiError("That model is not being downloaded.")
+        job["cancel"] = True                # also stops a download that is starting right now
+        if job["status"] == "queued" and job["id"] in _dl["queue"]:
+            _dl["queue"].remove(job["id"])
+            job.update(status="cancelled")
+            return "Removed from the download queue."
+        m = next((x for x in _models() if x["id"] == job["id"]), None)
+    if m is not None:
+        # stop it on the instance straight away, without waiting for the progress check
+        guarded(run_remote, job["instance"], _stop_download_cmd(job["id"], _remote_path(m) + ".part"))
+    print("Models: cancelling the download of %s." % (m["filename"] if m else job["id"]))
+    return "Download stopped; the partial file on the instance is removed."
+
+
+def _dl_worker():
+    while True:
+        with _dl_lock:
+            if not _dl["queue"]:
+                _dl["thread"] = None
+                break
+            jid = _dl["queue"].pop(0)
+            job = _dl["jobs"][jid]
+        m = next((x for x in _models() if x["id"] == jid), None)
+        if m is None:
+            job["status"] = "failed"
+            continue
+        try:
+            _download_one(job, m)
+        except BaseException as err:   # SystemExit from ssh_target included
+            job.update(status="failed", error=str(err))
+        try:
+            ui_models_check()
+        except Exception:
+            pass
+    _remove_token_headers()
+
+
+def ui_models_download(body):
+    iid = _model_target()
+    if not iid:
+        raise UiError("Start an instance first (or open its tunnel, when several are running).")
+    wanted = [m for m in _models() if m["id"] in set(body.get("ids") or [])]
+    if not wanted:
+        raise UiError("Tick the models you want first.")
+    with _hdr["lock"]:              # so the clean-up after the last download cannot remove them in between
+        guarded(_upload_token_headers, iid)
+        with _dl_lock:
+            for m in wanted:
+                job = _dl["jobs"].get(m["id"])
+                if job and job["status"] in ("queued", "downloading"):
+                    continue
+                _dl["jobs"][m["id"]] = {"id": m["id"], "instance": iid, "status": "queued", "done": 0}
+                _dl["queue"].append(m["id"])
+            if _dl["thread"] is None:
+                _dl["thread"] = threading.Thread(target=_dl_worker, daemon=True)
+                _dl["thread"].start()
+    return "%d download(s) started on instance %s. You can keep working meanwhile." % (len(wanted), iid)
+
+
+def ui_models_delete_remote(body):
+    iid = _model_target()
+    m = next((x for x in _models() if x["id"] == body.get("id")), None)
+    if not iid or not m:
+        raise UiError("Nothing to delete.")
+    guarded(run_remote, iid, "rm -f %s %s" % (shlex.quote(_remote_path(m)), shlex.quote(_remote_path(m) + ".part")))
+    print("Models: deleted %s from instance %s." % (m["filename"], iid))
+    ui_models_check()
+    return "Deleted from the instance (it stays in your list)."
+
+
+CIVITAI_SITES = ["civitai.com", "civitai.green", "civitai.red"]
+
+
+def civitai_site():
+    """Which Civitai site SMACLE browses and downloads from (your choice; links you paste keep their own)."""
+    site = load_settings().get("civitai_site", "civitai.com")
+    return site if site in CIVITAI_SITES else "civitai.com"
+
+
+def ui_save_civitai_site(body):
+    site = body.get("site")
+    if site not in CIVITAI_SITES:
+        raise UiError("Unknown Civitai site.")
+    set_settings(civitai_site=site)
+    _base_models["list"] = None
+    return "SMACLE now uses %s for browsing and downloads." % site
+
+
+_base_models = {"list": None}
+POPULAR_BASES = ["Illustrious", "NoobAI", "Pony", "SDXL 1.0", "SD 1.5", "Anima", "ZImageTurbo", "Flux.1 D", "Qwen"]
+
+
+TYPE_LABELS = {"Checkpoint": "Checkpoints", "LORA": "LoRAs", "LoCon": "LoCon / LyCORIS", "DoRA": "DoRA",
+               "TextualInversion": "Embeddings (Textual Inversion)", "VAE": "VAE", "Upscaler": "Upscalers",
+               "Controlnet": "ControlNet"}
+
+
+def ui_civitai_bases():
+    """Civitai's own lists (GET /api/v1/enums): base models (popular first) and model types."""
+    if _base_models["list"] is None:
+        names, types = [], []
+        try:
+            code, _h, raw = _web("https://%s/api/v1/enums" % civitai_site())
+            if code == 200:
+                data = json.loads(raw)
+                names, types = data.get("BaseModel") or [], data.get("ModelType") or []
+        except (UiError, ValueError):
+            pass
+        if not names:
+            return {"popular": ["Illustrious", "Pony", "SDXL 1.0", "SD 1.5", "Flux.1 D"], "other": [], "site": civitai_site(),
+                    "types": [[k, v] for k, v in TYPE_LABELS.items()]}
+        _base_models["list"], _base_models["types"] = names, types
+    names = _base_models["list"]
+    types = _base_models.get("types") or list(TYPE_LABELS)
+    popular = [n for n in POPULAR_BASES if n in names]
+    # only types SMACLE can put in a model folder, with readable names, in Civitai's exact spelling
+    return {"popular": popular, "other": sorted(n for n in names if n not in popular), "site": civitai_site(),
+            "types": [[t, TYPE_LABELS[t]] for t in TYPE_LABELS if t in types] or [[k, v] for k, v in TYPE_LABELS.items()]}
+
+
+def ui_civitai_browse(body):
+    """Civitai favourites (needs the token) or a search, for the mini browser in Generate."""
+    params = {"limit": 20, "primaryFileOnly": "true"}
+    token = _token("civitai")
+    if body.get("mode") == "favorites":
+        if not token:
+            raise UiError("Save your Civitai API key first.")
+        params["favorites"] = "true"
+    else:
+        if (body.get("query") or "").strip():
+            params["query"] = body["query"].strip()
+        else:
+            params["sort"] = "Most Downloaded"
+            params["period"] = "AllTime"      # "Month" means "only models from this month" (checked on the site)
+    if body.get("types"):
+        params["types"] = body["types"]
+    if body.get("base"):
+        params["baseModels"] = body["base"]
+    if body.get("cursor"):
+        params["cursor"] = body["cursor"]
+    code, _h, raw = _web("https://%s/api/v1/models?" % civitai_site() + urllib.parse.urlencode(params), token=token)
+    if code == 401:
+        raise UiError("Civitai did not accept your API key. Check it and save it again.")
+    if code != 200:
+        raise UiError("Civitai answered with HTTP %d. Try again in a moment." % code)
+    data = json.loads(raw)
+    items = []
+    for model in data.get("items") or []:
+        version = (model.get("modelVersions") or [{}])[0]
+        if not version.get("id"):
+            continue
+        files = version.get("files") or []
+        main = next((f for f in files if f.get("primary")), files[0] if files else {})
+        image = next((i for i in version.get("images") or [] if i.get("type", "image") == "image"), None)
+        thumb = None
+        if image and image.get("url"):
+            thumb = image["url"].replace("/original=true/", "/width=96/")
+            if "/width=" in thumb:
+                thumb = thumb.split("/width=")[0] + "/width=96/" + thumb.split("/width=")[1].split("/", 1)[-1]
+        items.append({"version": version["id"], "name": model.get("name") or "?",
+                      "page": "https://%s/models/%s?modelVersionId=%s" % (civitai_site(), model.get("id"), version["id"]),
+                      "gettable": (model.get("type") or "") in CIVITAI_TYPES,
+                      "version_name": version.get("name") or "", "type": model.get("type") or "",
+                      "base": version.get("baseModel") or "", "size": int(float(main.get("sizeKB") or 0) * 1024),
+                      "thumb": thumb, "nsfw": bool(model.get("nsfw")) or ((image or {}).get("nsfwLevel") or 1) > 1})
+    return {"items": items, "next": (data.get("metadata") or {}).get("nextCursor")}
+
+
+def ui_models_get(body):
+    """From the mini browser: add a Civitai version to the list and download it straight away.
+    An Early Access version is swapped for the newest free one, and the message says so."""
+    entry = resolve_model(str(body.get("version") or ""))
+    swapped = None
+    if entry.get("early"):
+        alt = _free_alternative(civitai_site(), entry.get("model_id"), entry.get("version_id"), entry.get("base"))
+        if not alt:
+            raise UiError("This version is in Early Access (paid downloads only for now) and there is no free version yet.")
+        entry, swapped = resolve_model(alt["link"]), alt["name"]
+    def add(models):
+        listed = next((m for m in models if m["url"] == entry["url"]), None)
+        if listed is None:
+            models.append(entry)
+        return listed
+    existing = _change_models(add)
+    if existing is None:
+        existing = entry
+        print("Models: added %s (%s, %.2f GB) to the list." % (entry["filename"], entry["category"], entry["size"] / 1e9))
+    if not _model_target():
+        return "Added to your list. Start an instance to download it."
+    ui_models_download({"ids": [existing["id"]]})
+    if swapped:
+        return "The newest version is Early Access (paid for now), so SMACLE takes the newest free one: %s." % existing["filename"]
+    return "Downloading %s to the instance." % existing["filename"]
+
+
+UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
+    "save-key": lambda b: ui_save_api_key(b.get("key")),
+    "ssh-setup": lambda b: ui_ssh_setup(),
+    "start": lambda b: ui_set_state(b["id"], "running"),
+    "stop": lambda b: ui_set_state(b["id"], "stopped"),
+    "destroy": lambda b: ui_destroy(b["id"], b.get("confirm")),
+    "attach-key": lambda b: (guarded(cmd_ssh_attach, b["id"]), "SMACLE's key is now attached to this instance.")[1],
+    "tunnel-open": lambda b: ui_open_tunnel(b["id"]),
+    "tunnel-close": lambda b: ui_close_tunnel(),
+    "outputs-info": lambda b: ui_outputs_info(b["id"]),
+    "outputs-delete": lambda b: ui_delete_outputs(b["id"]),
+    "uv-info": lambda b: ui_uv_info(b["id"]),
+    "uv-clean": lambda b: ui_uv_clean(b["id"]),
+    "hide-uv-notice": lambda b: ui_hide_uv_notice(),
+    "shutdown": lambda b: ui_shutdown(),
+    "auto-stop": lambda b: ui_save_auto_stop(b),
+    "outputs-fetch": lambda b: ui_fetch_outputs(b["id"]),
+    "auto-fetch": lambda b: ui_save_auto_fetch(b),
+    "open-outputs-folder": lambda b: ui_open_outputs_folder(),
+    "comfy-log": lambda b: ui_comfy_log(b["id"]),
+    "comfy-restart": lambda b: ui_comfy_restart(b["id"]),
+    "comfy-live-log": lambda b: ui_comfy_live_log(b["id"]),
+    "desktop-open": lambda b: ui_open_desktop(b["id"]),
+    "gen-start": lambda b: ui_gen_start(b),
+    "gen-stop": lambda b: ui_gen_stop(),
+    "save-token": lambda b: ui_save_token(b),
+    "models-add": lambda b: ui_models_add(b),
+    "models-import": lambda b: ui_models_import(b),
+    "models-update": lambda b: ui_models_update(b),
+    "models-remove": lambda b: ui_models_remove(b),
+    "models-check": lambda b: ui_models_check(),
+    "models-updates": lambda b: ui_models_updates(),
+    "models-take-update": lambda b: ui_models_take_update(b),
+    "models-take-alt": lambda b: ui_models_take_alt(b),
+    "models-cancel": lambda b: ui_models_cancel(b),
+    "models-stop-all": lambda b: ui_models_stop_all(b),
+    "models-inventory": lambda b: ui_models_inventory(b),
+    "models-keep": lambda b: ui_models_keep(b),
+    "models-adopt": lambda b: ui_models_adopt(b),
+    "models-download": lambda b: ui_models_download(b),
+    "models-delete-remote": lambda b: ui_models_delete_remote(b),
+    "civitai-browse": lambda b: ui_civitai_browse(b),
+    "civitai-bases": lambda b: ui_civitai_bases(),
+    "civitai-site": lambda b: ui_save_civitai_site(b),
+    "identify-model": lambda b: ui_identify_model(b),
+    "maker-notes": lambda b: ui_maker_notes(b),
+    "identify-lora": lambda b: ui_identify_lora(b),
+    "res4lyf": lambda b: ui_save_res4lyf(b),
+    "attention": lambda b: ui_save_attention(b),
+    "attention-check": lambda b: ui_attention_check(),
+    "install-sage": lambda b: ui_install_sage(),
+    "balance-alert": lambda b: ui_save_balance_alert(b),
+    "accept-disclaimer": lambda b: ui_accept_disclaimer(),
+    "models-get": lambda b: ui_models_get(b),
+}
+
+_server = {"obj": None}
+
+
+def ui_shutdown():
+    """Asked to stop, by a newer SMACLE that wants to take over."""
+    print("A newer SMACLE is taking over; this one stops.")
+    ui_close_tunnel()
+    ui_close_desktop()
+    if _server["obj"] is not None:
+        threading.Thread(target=_server["obj"].shutdown, daemon=True).start()
+    return "stopping"
+
+
+def _read_lock():
+    try:
+        return json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _smacle_answers():
+    """True if a SMACLE screen really answers on the port (not just a stale lock file)."""
+    try:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open("http://127.0.0.1:%d/api/state" % UI_PORT, timeout=3) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def _bind_with_wait(seconds, message):
+    """Retry binding while the port is still held; print the message once."""
+    print(message)
+    for _ in range(seconds * 2):
+        time.sleep(0.5)
+        try:
+            return _ExclusiveServer(("127.0.0.1", UI_PORT), UiHandler)
+        except OSError:
+            continue
+    return None
+
+
+def _ask_old_smacle_to_stop(lock):
+    req = urllib.request.Request("http://127.0.0.1:%d/api/shutdown" % UI_PORT, data=b"{}", method="POST")
+    req.add_header("X-Smacle-Token", lock.get("token", ""))
+    req.add_header("Content-Type", "application/json")
+    try:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open(req, timeout=5) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+class UiHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # keep the window and terminal.txt quiet
+
+    def _local_only(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def _send(self, code, body, kind="application/json"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Smacle-Session", SESSION_ID)
+        self.send_header("X-Frame-Options", "DENY")                       # no other page may show SMACLE in a frame
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self._local_only():
+            return self._send(403, "{}")
+        if self.path == "/":
+            return self._send(200, UI_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
+        if self.path == "/api/state":
+            return self._json(lambda: {
+                "setup": ui_setup_state(),
+                "tunnel": ui_tunnel_state(),
+                "hide_uv_notice": bool(load_settings().get("hide_uv_notice")),
+                "auto_stop": ui_auto_stop_state(),
+                "fetch": ui_fetch_state(),
+                "res4lyf": res4lyf_wanted(),
+                "attention": attention_choice(),
+                "attentions": {k: [v[0], v[3], bool(v[2])] for k, v in ATTENTIONS.items()},
+                "balance_alert": balance_alert(),
+                "civitai_site": civitai_site(),
+                "disclaimer_accepted": DISCLAIMER_FILE.is_file(),
+            })
+        if self.path == "/api/instances":
+            return self._json(ui_instances)
+        if self.path == "/api/costs":
+            return self._json(ui_costs)
+        if self.path == "/generate":
+            return self._send(200, GEN_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
+        route, _, query = self.path.partition("?")
+        if route == "/api/models":
+            return self._json(ui_models_state)
+        if route == "/api/models/export":
+            data = models_export_text().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="smacle-models.conf"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Smacle-Session", SESSION_ID)
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if route == "/api/gen/options":
+            return self._json(ui_gen_options)
+        if route == "/api/gen/status":
+            return self._json(ui_gen_status)
+        if route == "/api/gen/preview":
+            image = _gen["preview"]
+            return self._send(200, image, "image/jpeg") if image else self._send(404, "{}")
+        if route == "/api/gen/image":
+            path = gen_image_file(urllib.parse.parse_qs(query).get("path", [""])[0])
+            if path is None:
+                return self._send(404, "{}")
+            kind = {".png": "image/png", ".webp": "image/webp"}.get(path.suffix.lower(), "image/jpeg")
+            return self._send(200, path.read_bytes(), kind)
+        return self._send(404, "{}")
+
+    def do_POST(self):
+        if not self._local_only() or self.headers.get("X-Smacle-Token") != UI_TOKEN:
+            return self._send(403, json.dumps({"error": "Not allowed."}))
+        name = self.path[len("/api/"):] if self.path.startswith("/api/") else ""
+        if name not in UI_ACTIONS:
+            return self._send(404, "{}")
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            body = {}
+        return self._json(lambda: UI_ACTIONS[name](body))
+
+    def _json(self, fn):
+        try:
+            result = fn()
+            payload = {"ok": True, "result": result}
+            code = 200
+        except UiError as err:
+            payload, code = {"ok": False, "error": str(err)}, 200
+        except Exception as err:  # unexpected: still answer in plain language
+            payload, code = {"ok": False, "error": "Unexpected problem: %s" % err}, 200
+        return self._send(code, json.dumps(payload))
+
+
+class _ExclusiveServer(http.server.ThreadingHTTPServer):
+    """Only one SMACLE may own the port.
+    Windows: Python's default sets SO_REUSEADDR, which there lets several servers
+    share a port (an old SMACLE kept answering), so it is switched off; Windows'
+    default then refuses a second listener. SO_EXCLUSIVEADDRUSE is deliberately
+    not used: it blocks a restart until old connections have fully closed.
+    Linux/macOS: SO_REUSEADDR never allows two listeners there and lets a restart
+    reuse the port straight away, so it stays on."""
+    allow_reuse_address = not sys.platform.startswith("win")
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # The browser closing a connection halfway (refresh, closed tab) is harmless:
+        # keep it out of the window and terminal.txt. Anything else is still shown.
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def cmd_ui():
+    url = "http://127.0.0.1:%d" % UI_PORT
+    try:
+        server = _ExclusiveServer(("127.0.0.1", UI_PORT), UiHandler)
+    except OSError:
+        lock = _read_lock()
+        old = lock.get("version")
+        server = None
+        if not _smacle_answers():
+            # Nothing answers: the port is only still held for a moment (for
+            # example right after closing SMACLE's window), or by another program.
+            server = _bind_with_wait(30, "Waiting for the port to become free ...")
+            if server is None:
+                print("Port %d is in use by another program. Close it, then start SMACLE again." % UI_PORT)
+                time.sleep(8)
+                return
+        elif old and old != VERSION and _ask_old_smacle_to_stop(lock):
+            server = _bind_with_wait(30, "Asked the older SMACLE %s to stop; waiting for it ..." % old)
+            if server is not None:
+                print("Replaced SMACLE %s with %s." % (old, VERSION))
+        if server is None:
+            if old == VERSION:
+                print("SMACLE %s is already running in another window. Opening its screen." % VERSION)
+            else:
+                print("Another SMACLE is already running and could not be replaced automatically.")
+                print("Close all SMACLE windows, then start again.")
+            webbrowser.open(url)
+            time.sleep(3)
+            return
+    _server["obj"] = server
+    try:
+        LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LOCK_FILE.write_text(json.dumps({"version": VERSION, "token": UI_TOKEN, "pid": os.getpid()}),
+                             encoding="utf-8")
+    except OSError:
+        pass
+    threading.Thread(target=auto_stop_loop, daemon=True).start()
+    threading.Thread(target=auto_fetch_loop, daemon=True).start()
+    print("SMACLE is running. Its screen is open in your browser: %s" % url)
+    try:
+        _drop_twins()
+    except Exception as err:
+        print("Models: could not check the list for double entries (%s)." % err)
+    print("Keep this window open while you use SMACLE; close it to stop SMACLE.")
+    threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        ui_close_tunnel()
+        ui_close_desktop()
+        server.server_close()
+        if _read_lock().get("token") == UI_TOKEN:   # only remove our own lock
+            try:
+                LOCK_FILE.unlink()
+            except OSError:
+                pass
+
+
+DISCLAIMER_HTML = """<b>Disclaimer.</b> SMACLE is provided "as is", without warranty of any kind. You, the end user,
+    are solely responsible for your actions, your input and your output, including all costs on your
+    Vast.ai account and anything you generate. The authors accept no liability of any kind.
+    Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent
+    tool and is not affiliated with or endorsed by Vast.ai."""
+
+
+GEN_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE Generate</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1400px; margin:0 auto; padding:14px 16px 40px; }
+  footer { color:var(--muted); font-size:12px; margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:14px; margin:0 0 8px; }
+  .grid { display:grid; grid-template-columns: 340px 1fr; gap:14px; align-items:start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .row > label { flex:0 0 92px; color:var(--muted); font-size:13px; }
+  .grow { flex:1 1 120px; min-width:0; }
+  select, input, textarea { font:inherit; padding:5px 8px; border-radius:7px; border:1px solid var(--line);
+                            background:var(--bg); color:var(--ink); min-width:0; }
+  textarea { width:100%; resize:vertical; }
+  input.num { width:80px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:5px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:8px 22px; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); font-size:12px; } .bad { color:var(--bad); } .ok { color:var(--ok); }
+  .lora { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .lora select { flex:1 1 auto; } .lora input { width:64px; }
+  .bar { height:6px; background:var(--line); border-radius:99px; overflow:hidden; margin:8px 0; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .stage { display:flex; justify-content:center; align-items:center; min-height:420px; position:relative; background:var(--bg);
+           border-radius:8px; border:1px solid var(--line); overflow:hidden; }
+  .stage img { max-width:100%; max-height:72vh; display:block; }
+  .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .thumbs img { height:84px; border-radius:6px; border:2px solid transparent; cursor:pointer; }
+  .thumbs img.sel { border-color:var(--accent); }
+  #strip { font-size:13px; color:var(--muted); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
+  #strip b { color:var(--ink); font-weight:600; }
+  #strip .bad b, #strip .bad { color:var(--bad); }
+  #msg { display:none; }
+  a { color:var(--accent); }
+  .ticker { font:12px ui-monospace, Consolas, monospace; color:var(--muted); margin-top:6px; white-space:nowrap;
+            overflow:hidden; text-overflow:ellipsis; }
+  .ticker b { color:var(--ink); font-weight:600; }
+  #logdrawer { position:fixed; left:0; right:0; bottom:0; height:38vh; background:var(--card); border-top:2px solid var(--accent);
+               z-index:5; display:none; flex-direction:column; }
+  #logdrawer pre { flex:1; margin:0; padding:8px 14px; overflow:auto; font:12px ui-monospace, Consolas, monospace; white-space:pre-wrap; }
+  /* Fit to the window: no page scrolling; the image scales, the settings column scrolls on its own. */
+  @media (min-width: 901px) {
+    html, body { height:100%; overflow:hidden; }
+    main { height:100vh; display:flex; flex-direction:column; padding-bottom:12px; }
+    main > header, #msg, #notready, #stripcard { flex:0 0 auto; }
+    #stripcard { margin:0; padding:8px 12px; }
+    .grid { flex:1 1 auto; min-height:0; grid-template-rows:100%; margin-bottom:10px; }
+    .left { height:100%; overflow-y:auto; padding-right:4px; }
+    .left .card:last-child { margin-bottom:0; }
+    .right { height:100%; min-height:0; display:flex; flex-direction:column; }
+    .right .card { flex:0 0 auto; }
+    .right .stagecard { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; margin-bottom:0; }
+    .stage { flex:1 1 auto; min-height:120px; }
+    .stagecard > :not(.stage) { flex:0 0 auto; }   /* only the image shrinks; the lines under it keep their height */
+    .right .stagecard { overflow-y:auto; }          /* a very low window: scroll inside the card rather than hide things */
+    .stage img { max-height:100%; object-fit:contain; }
+    .thumbs { flex-wrap:nowrap; overflow-x:auto; flex:0 0 auto; }
+    .thumbs img { height:64px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SMACLE Generate</h1>
+    <span class="muted">text to image on your cloud GPU &middot; version __VERSION__</span>
+    <span class="grow"></span>
+    <button onclick="toggleLog()" id="log-btn">ComfyUI log</button>
+    <button onclick="restartComfy()" title="Stop and start ComfyUI on the instance">Restart ComfyUI</button>
+    <a href="/" target="_blank">Main SMACLE screen</a>
+  </header>
+  <div id="msg" class="card"></div>
+  <div id="notready" class="card" style="display:none">
+    <b>ComfyUI is not reachable yet.</b> On the main SMACLE screen, press <b>Open tunnel to ComfyUI</b> on your
+    instance and wait until its link appears; this screen then fills itself.
+  </div>
+
+  <div class="grid" id="app" style="display:none">
+    <div class="left">
+      <section class="card">
+        <h2>Model</h2>
+        <div class="row"><select id="model" class="grow" onchange="modelInfo()"></select>
+          <button title="Reload the lists of models, LoRAs and embeddings from the instance" onclick="reloadLists()">&#8635;</button></div>
+        <div class="row"><label>CLIP skip</label><select id="clip_skip"><option value="1">1</option><option value="2">2</option></select>
+          <span class="muted grow">Pony's model card asks for 2; check your model's page</span></div>
+        <div id="model-info" class="muted" style="margin-top:2px"></div>
+        <div class="row" style="margin-top:6px"><label>Text encoder</label><select id="text_encoder" class="grow" onchange="teTypeRow()"></select></div>
+        <div class="row" id="te-type-row"><label>Encoder type</label><select id="te_type" class="grow"></select></div>
+        <div class="row"><label>VAE</label><select id="vae" class="grow"></select></div>
+        <div class="muted">"From the checkpoint" works for most SD 1.5 / SDXL / Illustrious / Pony models. Anima, Flux,
+          Z-Image and the like need their own text encoder (and often VAE).</div>
+      </section>
+      <section class="card">
+        <h2>LoRAs</h2>
+        <div id="loras"></div>
+        <button onclick="addLora()">+ Add LoRA</button>
+        <div class="muted" style="margin-top:6px">Weight 1 = full strength; 0.5-0.8 is often nicer. Trigger words go in the prompt.</div>
+      </section>
+      <section class="card">
+        <h2>Sampler</h2>
+        <div class="row"><label>Sampler</label><select id="sampler" class="grow"></select></div>
+        <div class="row"><label>Scheduler</label><select id="scheduler" class="grow"></select></div>
+        <div class="row"><label>Steps</label><input id="steps" class="num" inputmode="numeric">
+          <label style="flex-basis:auto">CFG</label><input id="cfg" class="num" inputmode="decimal"></div>
+        <button onclick="showPresets()">Suggested settings</button>
+        <button onclick="showNotes()" title="What the maker writes on the model's Civitai page about settings">Maker's notes</button>
+        <div id="presets" style="display:none; margin-top:8px"></div>
+        <div id="notes" style="display:none; margin-top:8px"></div>
+      </section>
+      <section class="card">
+        <h2>Size</h2>
+        <div class="row"><select id="preset" class="grow" onchange="pickPreset()"></select></div>
+        <div class="row"><input id="width" class="num" inputmode="numeric" title="Width"><span>&times;</span>
+          <input id="height" class="num" inputmode="numeric" title="Height">
+          <button title="Swap width and height" onclick="swapSize()">&#8646;</button>
+          <span class="muted">width &times; height</span></div>
+      </section>
+      <section class="card">
+        <h2>Seed and batch</h2>
+        <div class="row"><label>Seed</label><input id="seed" inputmode="numeric" style="width:120px">
+          <button onclick="document.getElementById('seed').value=-1" title="Random">&#127922; Random</button></div>
+        <div class="row"><label>Batch size</label><input id="batch_size" class="num" inputmode="numeric">
+          <span class="muted">images at once</span></div>
+        <div class="row"><label>Batch count</label><input id="batch_count" class="num" inputmode="numeric">
+          <span class="muted">runs after each other</span></div>
+        <div class="muted">Seed -1 = a new random seed each time.</div>
+        <label class="row muted" style="margin-top:8px; gap:6px" id="ws-save-row"
+          title="ComfyUI sends the finished image back like a preview; it is never saved on the instance. The workflow is written into the image here.">
+          <input type="checkbox" id="ws_save"> Send images straight here (nothing saved on the instance)</label>
+      </section>
+      <section class="card" id="getmodels">
+        <h2>Get models from Civitai</h2>
+        <div id="gm-key" style="display:none">
+          <p class="muted" style="margin:0 0 6px">Many models (and your favourites) need your Civitai API key.
+            On civitai.com: click your round profile picture top right &rsaquo; <b>Account settings</b>
+            (gear icon) &rsaquo; scroll down to <b>API Keys</b> &rsaquo; <b>+ Add API key</b>, give it a name, copy the key.</p>
+          <div class="row"><input id="gm-key-in" type="password" class="grow" placeholder="Paste your Civitai API key">
+            <button onclick="gmSaveKey()">Save</button></div>
+        </div>
+        <div class="row">
+          <button id="gm-tab-fav" onclick="gmMode('favorites')">My favourites</button>
+          <button id="gm-tab-search" onclick="gmMode('search')">Search</button>
+        </div>
+        <div class="row" id="gm-search" style="display:none">
+          <input id="gm-q" class="grow" placeholder="Search Civitai" onkeydown="if(event.key==='Enter')gmLoad()">
+          <select id="gm-type"><option value="">All</option><option value="Checkpoint">Checkpoints</option>
+            <option value="LORA">LoRAs</option><option value="TextualInversion">Embeddings (Textual Inversion)</option></select>
+          <button onclick="gmLoad()">Go</button>
+        </div>
+        <div class="row">
+          <span class="muted" style="width:40px">Site</span>
+          <select id="gm-site" class="grow" onchange="gmSaveSite()" title="Which Civitai site SMACLE browses and downloads from">
+            <option value="civitai.com">civitai.com</option><option value="civitai.green">civitai.green</option>
+            <option value="civitai.red">civitai.red</option></select>
+        </div>
+        <div class="row" id="gm-base-row">
+          <select id="gm-base" class="grow" onchange="gmSaveBase(); gmLoad()" title="Only models for this base model"><option value="">All base models</option></select>
+        </div>
+        <div id="gm-dl"></div>
+        <div id="gm-list" class="muted"></div>
+        <button id="gm-more" style="display:none; margin-top:6px" onclick="gmLoad(true)">More</button>
+        <div class="muted" style="margin-top:6px">Favourites = the models you bookmarked on Civitai. Downloads go to your
+          instance and appear in the lists above when they are done.</div>
+      </section>
+    </div>
+
+    <div class="right">
+      <section class="card">
+        <h2>Prompt</h2>
+        <textarea id="positive" rows="3" onfocus="lastBox=this"></textarea>
+        <h2 style="margin-top:10px">Negative prompt</h2>
+        <textarea id="negative" rows="2" onfocus="lastBox=this"></textarea>
+        <div class="row" style="margin-top:8px">
+          <select id="emb" class="grow"></select>
+          <button onclick="insertEmbedding()">Insert embedding</button>
+          <select id="lora-ins" class="grow"></select>
+          <button onclick="insertLora()" title="Adds the LoRA to the LoRA list and its trigger words (if the maker gives any) to the prompt">Insert LoRA</button>
+          <span class="grow"></span>
+          <button class="danger" id="stop" onclick="stopGen()" disabled>Stop</button>
+          <button class="primary" id="go" onclick="generate()">Generate</button>
+        </div>
+        <div class="bar"><div id="bar"></div></div>
+        <div class="muted" id="status">Ready.</div>
+      </section>
+      <section class="card stagecard">
+        <div class="stage" id="stage"><span class="muted">Your image appears here, with a live preview while it is made.</span></div>
+        <div class="row" style="margin-top:8px">
+          <span class="muted grow" id="info"></span>
+          <button onclick="reuseSeed()" id="reuse" disabled>Use this seed</button>
+          <button onclick="act('open-outputs-folder')">Open folder</button>
+        </div>
+        <div id="ticker" class="ticker"></div>
+        <div class="thumbs" id="thumbs"></div>
+      </section>
+    </div>
+  </div>
+  <section class="card" id="stripcard" style="display:none"><div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+    <div id="strip" style="flex:1 1 auto"></div>
+    <span class="muted" style="display:flex; gap:6px; align-items:center; white-space:nowrap" title="A pop-up when your balance would last less than this, at the current rate">
+      <input type="checkbox" id="ba-on" onchange="saveBalanceAlert()"> &#9200; Warn me below
+      <input id="ba-h" type="text" inputmode="decimal" style="width:48px" onchange="saveBalanceAlert()"> hours of balance</span>
+  </div></section>
+  <footer>__DISCLAIMER__</footer>
+</main>
+<div id="logdrawer"><div class="row" style="padding:6px 14px; margin:0; border-bottom:1px solid var(--line)">
+  <b class="grow">ComfyUI log on the instance (live)</b>
+  <label class="row muted" style="gap:4px"><input type="checkbox" id="log-follow" checked> follow</label>
+  <button onclick="toggleLog()">Close</button></div><pre id="logtext">Loading…</pre></div>
+<script>
+const TOKEN = "__TOKEN__";
+// A tab left open from an earlier SMACLE start talks to the new SMACLE with an old key, so its
+// buttons would fail. As soon as it notices the restart, it reloads itself.
+const SESSION = "__SESSION__";
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await _fetch(...args);
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  return r;
+};
+const PRESETS = [["1024 x 1024 (SDXL square)",1024,1024],["832 x 1216 (SDXL portrait)",832,1216],
+  ["896 x 1152 (SDXL portrait)",896,1152],["768 x 1344 (SDXL tall)",768,1344],["1216 x 832 (SDXL landscape)",1216,832],
+  ["1152 x 896 (SDXL landscape)",1152,896],["1344 x 768 (SDXL wide)",1344,768],["512 x 512 (SD 1.5)",512,512],
+  ["512 x 768 (SD 1.5 portrait)",512,768],["768 x 512 (SD 1.5 landscape)",768,512]];
+let opts = null, lastBox = null, selected = null, shownSeq = 0, seenResults = 0, pollTimer = null;
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function say(text, kind) {
+  const m = document.getElementById("msg");
+  m.innerHTML = '<span class="' + (kind || "") + '">' + esc(text) + "</span>"; m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 9000);
+}
+async function get(path) { const r = await fetch(path); const j = await r.json(); if (!j.ok) throw new Error(j.error); return j.result; }
+async function act(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!j.ok) { say(j.error, "bad"); throw new Error(j.error); }
+  if (typeof j.result === "string") say(j.result, "ok");
+  return j.result;
+}
+function fill(id, list, value) {
+  const el = document.getElementById(id);
+  el.innerHTML = list.map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (value !== undefined && list.includes(value)) el.value = value;
+}
+function loraInfo(name) {
+  const base = (name || "").split(/[\\/]/).pop();
+  const k = (opts.lora_info || {})[base] || {};
+  return { triggers: k.triggers || [], slider: k.slider || /slider/i.test(name || ""), page: k.page || "", name: k.name || "",
+           known: base in (opts.lora_info || {}) };
+}
+// A LoRA SMACLE knows nothing about: look it up on Civitai by fingerprint (once per file), quietly.
+const loraLookups = new Set();
+async function lookUpLora(name) {
+  const base = (name || "").split(/[\\/]/).pop();
+  if (!name || loraLookups.has(base)) return;
+  loraLookups.add(base);
+  let found = null;
+  try {
+    const r = await fetch("/api/identify-lora", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify({ lora: name }) });
+    const j = await r.json();
+    if (j.ok) found = j.result;
+  } catch (e) {}
+  if (!found) loraLookups.delete(base);       // e.g. no tunnel yet: try again after the lists are reloaded
+  opts.lora_info = opts.lora_info || {};
+  opts.lora_info[base] = found ? { triggers: found.triggers || [], slider: /slider/i.test(name + " " + (found.name || "")),
+                                   name: found.name, page: found.page, notfound: !found.page }
+                               : { triggers: [], failed: true };
+  document.querySelectorAll("#loras .lora").forEach(el => { if (el._draw) el._draw(el.querySelector("input.w").value); });
+}
+function addLora(name, weight) {
+  if (!opts.loras.length) { say("There are no LoRAs on the instance.", "bad"); return; }
+  const d = document.createElement("div"); d.className = "lora"; d.style.flexWrap = "wrap";
+  const sel = document.createElement("select");
+  sel.innerHTML = opts.loras.map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (name && opts.loras.includes(name)) sel.value = name;
+  d.appendChild(sel);
+  const rest = document.createElement("span"); rest.style.cssText = "display:contents";
+  d.appendChild(rest);
+  const draw = (w) => {
+    const info = loraInfo(sel.value);
+    const val = w !== undefined ? w : (info.slider ? 0 : 1);
+    rest.innerHTML = (info.slider
+      ? '<input type="range" min="-3" max="3" step="0.05" value="' + Math.max(-3, Math.min(3, val)) + '" style="flex:1 1 90px" title="Slider LoRA: -3 to +3 (type a bigger number in the box if the LoRA supports it)">'
+      : "") +
+      '<input type="text" inputmode="decimal" class="w" value="' + val + '" title="Weight" style="width:56px">' +
+      (info.page ? '<a href="' + esc(info.page) + '" target="_blank" title="' + esc(info.name || "Model page") +
+        '" style="white-space:nowrap">model page &#8599;</a>'
+        : !info.known ? '<span class="muted" style="font-size:12px; white-space:nowrap">finding page…</span>'
+        : (opts.lora_info[sel.value.split(/[\\/]/).pop()] || {}).notfound
+          ? '<span class="muted" style="font-size:12px; white-space:nowrap" title="SMACLE fingerprinted this file; Civitai does not know it">not on Civitai</span>' : "") +
+      '<button title="Remove" onclick="this.closest(\'.lora\').remove()">&times;</button>' +
+      (info.triggers.length ? '<div class="muted" style="flex-basis:100%; font-size:12px">Trigger: ' + esc(info.triggers.join(", ")) +
+        ' <a href="#" onclick="addTriggers(' + esc(JSON.stringify(info.triggers)) + '); return false">insert</a></div>' : "") +
+      (info.slider ? '<div class="muted" style="flex-basis:100%; font-size:12px">Slider LoRA: 0 = no effect, negative and positive push opposite ways.</div>' : "");
+    const range = rest.querySelector("input[type=range]"), box = rest.querySelector("input.w");
+    if (range) { range.oninput = () => box.value = range.value; box.oninput = () => { const n = parseFloat(box.value); if (!isNaN(n)) range.value = Math.max(-3, Math.min(3, n)); }; }
+    if (!info.known) lookUpLora(sel.value);
+  };
+  d._draw = draw;
+  sel.onchange = () => draw();
+  draw(weight);
+  document.getElementById("loras").appendChild(d);
+}
+function addTriggers(words) {
+  const box = document.getElementById("positive");
+  const missing = words.filter(w => !box.value.toLowerCase().includes(w.toLowerCase()));
+  if (!missing.length) { say("The trigger words are already in the prompt.", "ok"); return; }
+  box.value = box.value.replace(/[\s,]*$/, "") + (box.value.trim() ? ", " : "") + missing.join(", ");
+  say("Trigger words added: " + missing.join(", "), "ok");
+}
+function insertLora() {
+  const name = document.getElementById("lora-ins").value; if (!name) return;
+  addLora(name);
+  const info = loraInfo(name);
+  if (info.triggers.length) addTriggers(info.triggers);
+  else say("LoRA added. Its maker gives no trigger words" + (info.slider ? " (slider LoRA: set its strength with the slider)." : "."), "ok");
+}
+function pickPreset() {
+  const p = PRESETS[document.getElementById("preset").selectedIndex - 1];
+  if (p) { document.getElementById("width").value = p[1]; document.getElementById("height").value = p[2]; }
+}
+function swapSize() { const a = document.getElementById("width"), b = document.getElementById("height"); [a.value, b.value] = [b.value, a.value]; }
+function insertEmbedding() {
+  const name = document.getElementById("emb").value; if (!name) return;
+  const box = lastBox || document.getElementById("negative");
+  const add = "embedding:" + name;
+  box.value = box.value.replace(/\s*$/, "") + (box.value.trim() ? ", " : "") + add;
+  box.focus();
+}
+function settings() {
+  const v = id => document.getElementById(id).value;
+  return { model: v("model"), text_encoder: v("text_encoder"), te_type: v("te_type"), vae: v("vae"), clip_skip: +v("clip_skip"), sampler: v("sampler"), scheduler: v("scheduler"),
+    steps: v("steps"), cfg: v("cfg"), width: v("width"), height: v("height"), seed: v("seed") || -1,
+    batch_size: v("batch_size"), batch_count: v("batch_count"), positive: v("positive"), negative: v("negative"),
+    ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
+    loras: [...document.querySelectorAll("#loras .lora")].map(d => ({ name: d.querySelector("select").value,
+      weight: parseFloat(d.querySelector("input.w").value) || 0 })) };
+}
+async function load() {
+  try { opts = await get("/api/gen/options"); }
+  catch (e) { document.getElementById("notready").style.display = "block"; setTimeout(load, 4000); return; }
+  document.getElementById("notready").style.display = "none";
+  document.getElementById("app").style.display = "grid";
+  const s = opts.settings;
+  fill("model", opts.checkpoints, s.model); fill("sampler", opts.samplers, s.sampler); fill("scheduler", opts.schedulers, s.scheduler);
+  fillOpt("text_encoder", opts.text_encoders, s.text_encoder);
+  fill("te_type", opts.te_types, s.te_type);
+  { const w = document.getElementById("ws_save"); w.checked = !!s.ws_save; w.disabled = !opts.ws_save_available;
+    document.getElementById("ws-save-row").style.opacity = opts.ws_save_available ? 1 : 0.5;
+    if (!opts.ws_save_available) w.parentNode.title = "This ComfyUI does not have the SaveImageWebsocket node."; }
+  fillOpt("vae", opts.vaes, s.vae);
+  teTypeRow();
+  modelInfo();
+  fill("emb", opts.embeddings);
+  if (!opts.embeddings.length) document.getElementById("emb").innerHTML = '<option value="">(no embeddings on the instance)</option>';
+  fill("lora-ins", opts.loras);
+  if (!opts.loras.length) document.getElementById("lora-ins").innerHTML = '<option value="">(no LoRAs on the instance)</option>';
+  document.getElementById("preset").innerHTML = '<option>Choose a size…</option>' + PRESETS.map(p => "<option>" + p[0] + "</option>").join("");
+  for (const k of ["clip_skip","steps","cfg","width","height","seed","batch_size","batch_count","positive","negative"])
+    document.getElementById(k).value = s[k];
+  document.getElementById("loras").innerHTML = "";
+  (s.loras || []).forEach(l => addLora(l.name, l.weight));
+  poll();
+}
+async function reloadLists(quiet) {
+  if (!opts) return;
+  const cur = settings();
+  try { opts = await get("/api/gen/options"); } catch (e) { say(e.message, "bad"); return; }
+  fill("model", opts.checkpoints, cur.model);
+  fill("sampler", opts.samplers, cur.sampler); fill("scheduler", opts.schedulers, cur.scheduler);
+  fillOpt("text_encoder", opts.text_encoders, cur.text_encoder); fill("te_type", opts.te_types, cur.te_type);
+  fillOpt("vae", opts.vaes, cur.vae); teTypeRow(); modelInfo();
+  fill("emb", opts.embeddings);
+  if (!opts.embeddings.length) document.getElementById("emb").innerHTML = '<option value="">(no embeddings on the instance)</option>';
+  fill("lora-ins", opts.loras);
+  document.getElementById("loras").innerHTML = "";
+  cur.loras.forEach(l => addLora(l.name, l.weight));
+  if (!quiet) say("Lists reloaded from the instance.", "ok");
+}
+// Starting points per base model. Where a model card gives settings, the text says so and links it;
+// the others are plain starting points, not official advice. Your model's own page always comes first.
+const PONY_CARD = "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL";
+const NOOB_CARD = "https://huggingface.co/Laxhar/noobai-XL-0.77";
+const ANIMA_CARD = "https://huggingface.co/circlestone-labs/Anima";
+const PRESETS_BY_BASE = {
+  "Illustrious": [
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 5.5, clip: 2,
+      why: "A starting point, not an official recommendation: check your model's page for the maker's own settings." },
+    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 28, cfg: 5, clip: 2,
+      why: "Not ancestral: no fresh noise every step, so the image settles as steps go up (Euler a keeps changing)." }],
+  "NoobAI": [
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 28, cfg: 5, clip: 2, src: NOOB_CARD,
+      why: "NoobAI-XL's model card (v0.77): Euler a, 25-30 steps, CFG 5-6. NoobAI also has V-prediction versions; check your model's page." }],
+  "Pony": [
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 7, clip: 2, src: PONY_CARD,
+      why: "Pony's model card: Euler a, 25 steps, CLIP skip 2, about 1024 px, score tags (score_9, score_8_up, …). The card gives no CFG; 7 is a guess." }],
+  "SDXL 1.0": [
+    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 30, cfg: 7, clip: 1,
+      why: "A starting point, not an official recommendation: check your model's page." },
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 6, clip: 1,
+      why: "Ancestral: fresh noise every step, so the image keeps changing when you change the number of steps." }],
+  "SD 1.5": [
+    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 25, cfg: 7, clip: 1,
+      why: "A starting point, not an official recommendation: check your model's page, also for CLIP skip." }],
+  "Anima": [
+    { name: "er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 35, cfg: 4.5, clip: 1, src: ANIMA_CARD,
+      why: "Anima's model card: er_sde is 'a reasonable default', 30-50 steps, CFG 4-5 (it names no scheduler). " +
+           "Its negative prompt: worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration." },
+    { name: "er_sde, beta57", sampler: "er_sde", scheduler: "beta57", steps: 35, cfg: 4.5, clip: 1, r4l: true, src: ANIMA_CARD,
+      why: "Anima's model card suggests the beta57 scheduler (from RES4LYF) for a more realistic or painterly look and better textures." },
+    { name: "res_multistep, beta57", sampler: "res_multistep", scheduler: "beta57", steps: 35, cfg: 4.5, clip: 1, r4l: true,
+      why: "Not from the model card: a combination from the community (res_multistep with RES4LYF's beta57)." },
+    { name: "Turbo: er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 10, cfg: 1, clip: 1, src: ANIMA_CARD,
+      why: "Only for Anima Turbo. Its model card: CFG 1 and 8-12 steps." }],
+};
+const NEEDS_OWN_FLOW = ["Anima", "Flux", "ZImage", "Qwen", "Wan", "HiDream", "Chroma", "Lumina", "SD 3"];
+function baseKey(base) {
+  if (!base) return null;
+  if (PRESETS_BY_BASE[base]) return base;
+  for (const k of Object.keys(PRESETS_BY_BASE)) if (base.startsWith(k)) return k;
+  if (/^SDXL/.test(base)) return "SDXL 1.0";
+  if (/^SD 1/.test(base)) return "SD 1.5";
+  return null;
+}
+function fillOpt(id, list, value) {
+  const el = document.getElementById(id);
+  el.innerHTML = '<option value="">From the checkpoint</option>' + (list || []).map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (value && (list || []).includes(value)) el.value = value;
+}
+function teTypeRow() {
+  document.getElementById("te-type-row").style.display = document.getElementById("text_encoder").value ? "flex" : "none";
+}
+// For models that need their own text encoder: pick likely files and encoder type, if nothing is chosen yet.
+function suggestParts(base) {
+  if (!base) return;
+  const pick = (list, res) => { for (const re of res) { const f = (list || []).find(x => re.test(x)); if (f) return f; } return ""; };
+  const te = document.getElementById("text_encoder"), tt = document.getElementById("te_type"), va = document.getElementById("vae");
+  let rules = null;
+  if (/^Anima/i.test(base)) rules = { te: [/anima/i, /qwen.?3/i, /qwen/i], type: [/anima/i, /cosmos/i, /qwen/i], vae: [/qwen.?image/i, /wan/i, /anima/i] };
+  else if (/^Flux/i.test(base)) rules = { te: [/t5xxl/i, /t5/i], type: [/^flux$/i], vae: [/^ae\./i, /flux/i] };
+  else if (/^ZImage|^Z-Image/i.test(base)) rules = { te: [/qwen.?3/i, /qwen/i], type: [/lumina/i, /qwen/i], vae: [/^ae\./i, /flux/i] };
+  else if (/^Qwen/i.test(base)) rules = { te: [/qwen.?2\.?5/i, /qwen/i], type: [/qwen.?image/i, /qwen/i], vae: [/qwen.?image/i] };
+  if (!rules) return;
+  let changed = false;
+  if (!te.value) { const f = pick(opts.text_encoders, rules.te); if (f) { te.value = f; changed = true; } }
+  if (te.value) { const t = pick(opts.te_types, rules.type); if (t) tt.value = t; }
+  if (!va.value) { const f = pick(opts.vaes, rules.vae); if (f) { va.value = f; changed = true; } }
+  teTypeRow();
+  if (changed) say("Text encoder / VAE suggested for " + base + "; check them under Model.", "ok");
+}
+function modelInfo() {
+  const name = document.getElementById("model").value, el = document.getElementById("model-info");
+  const k = (opts.known || {})[name];
+  document.getElementById("presets").style.display = "none";
+  document.getElementById("notes").style.display = "none";
+  if (!k) {
+    el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
+    return;
+  }
+  const own = k.base && NEEDS_OWN_FLOW.some(x => k.base.startsWith(x));
+  if (own) suggestParts(k.base);
+  el.innerHTML = "Base model: <b>" + esc(k.base || "unknown") + "</b>" +
+    (k.page ? ' &middot; <a href="' + esc(k.page) + '" target="_blank">' + esc(k.name) + " &#8599;</a>" : " &middot; " + esc(k.name || "")) +
+    (own ? '<br><span class="warn">This type needs its own text encoder (and often VAE): choose them below.</span>' : "");
+}
+async function identify() {
+  const el = document.getElementById("model-info");
+  el.textContent = "Fingerprinting the file on the instance and asking Civitai… (big files take a little while)";
+  try {
+    const info = await act("identify-model", { model: document.getElementById("model").value });
+    opts.known = opts.known || {}; opts.known[document.getElementById("model").value] = info;
+  } catch (e) {}
+  modelInfo();
+}
+async function showNotes() {
+  const box = document.getElementById("notes");
+  if (box.style.display === "block") { box.style.display = "none"; return; }       // the button opens and closes
+  document.getElementById("presets").style.display = "none";                       // one panel at a time
+  box.style.display = "block";
+  box.innerHTML = '<span class="muted">Reading the model page on Civitai…</span>';
+  let n;
+  try {
+    const r = await fetch("/api/maker-notes", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN },
+      body: JSON.stringify({ model: document.getElementById("model").value }) });
+    const j = await r.json();
+    if (!j.ok) { box.innerHTML = '<span class="muted">' + esc(j.error) + "</span>"; return; }
+    n = j.result;
+  } catch (e) { box.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; return; }
+  const ex = n.examples;
+  box.innerHTML =
+    '<div class="muted" style="margin-bottom:4px">From <a href="' + esc(n.page) + '" target="_blank">' + esc(n.name) + " &#8599;</a>. Shown only; nothing is filled in.</div>" +
+    (n.lines.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>About settings, in the maker\'s words</b>' +
+       n.lines.map(l => '<div style="font-size:13px; margin-top:3px">' + esc(l) + "</div>").join("") + "</div>"
+     : '<div class="muted" style="border-top:1px solid var(--line); padding:6px 0">The description does not seem to mention settings.</div>') +
+    (ex.settings.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>Used for the ' + ex.count + ' example image(s)</b>' +
+       ex.settings.map(s => '<div style="font-size:13px; margin-top:3px"><span class="muted" style="display:inline-block; width:72px">' + esc(s[0]) + "</span>" + esc(s[1]) + "</div>").join("") + "</div>" : "") +
+    n.texts.map(t => '<details style="border-top:1px solid var(--line); padding:6px 0"><summary style="cursor:pointer">' + esc(t[0]) +
+       ': full text</summary><div style="white-space:pre-wrap; font-size:13px; margin-top:4px; max-height:320px; overflow:auto">' + esc(t[1]) + "</div></details>").join("");
+}
+function showPresets() {
+  const box = document.getElementById("presets");
+  if (box.style.display === "block") { box.style.display = "none"; return; }   // the button opens and closes
+  document.getElementById("notes").style.display = "none";                     // one panel at a time
+  const k = (opts.known || {})[document.getElementById("model").value];
+  const key = baseKey(k && k.base);
+  const list = key ? PRESETS_BY_BASE[key] : null;
+  if (!list) {
+    box.innerHTML = '<span class="muted">' + (k ? "No suggested settings known for " + esc(k.base || "this model") + ". Check your model's page."
+      : "First let SMACLE find out what this model is (see under Model).") + "</span>";
+  } else {
+    box.innerHTML = '<div class="muted" style="margin-bottom:4px">For <b>' + esc(key) + "</b>:</div>" + list.map((p, i) => {
+      const missing = !opts.samplers.includes(p.sampler) || !opts.schedulers.includes(p.scheduler);
+      return '<div style="border-top:1px solid var(--line); padding:6px 0">' +
+        "<b>" + esc(p.name) + "</b> &middot; " + p.steps + " steps &middot; CFG " + p.cfg + " &middot; CLIP skip " + p.clip +
+        '<div class="muted">' + esc(p.why) + (p.src ? ' <a href="' + esc(p.src) + '" target="_blank">model card &#8599;</a>' : "") + "</div>" +
+        (missing ? '<div class="warn" style="font-size:12px">Not available on this ComfyUI' + (p.r4l ? " (needs RES4LYF; switch it on in the main screen and restart ComfyUI)." : ".") + "</div>"
+                 : '<button style="margin-top:4px" onclick="usePreset(\'' + key + '\',' + i + ')">Use this</button>') + "</div>";
+    }).join("");
+  }
+  box.style.display = "block";
+}
+function usePreset(key, i) {
+  const p = PRESETS_BY_BASE[key][i];
+  const has = (id, v) => [...document.getElementById(id).options].some(o => o.value === v);
+  if (!has("sampler", p.sampler) || !has("scheduler", p.scheduler)) {
+    say("This ComfyUI does not offer " + p.sampler + " / " + p.scheduler + ". Press the reload button next to the model list; " +
+        (p.r4l ? "if it is still missing, RES4LYF did not load (see Show ComfyUI log on the main screen)." : ""), "bad");
+    return;
+  }
+  document.getElementById("sampler").value = p.sampler; document.getElementById("scheduler").value = p.scheduler;
+  document.getElementById("steps").value = p.steps; document.getElementById("cfg").value = p.cfg;
+  document.getElementById("clip_skip").value = p.clip;
+  say("Suggested settings applied: " + p.name + ".", "ok");
+  document.getElementById("presets").style.display = "none";
+}
+let lastStatus = null, logTimer = null;
+function toggleLog() {
+  const d = document.getElementById("logdrawer");
+  const open = d.style.display !== "flex";
+  d.style.display = open ? "flex" : "none";
+  clearTimeout(logTimer);
+  if (open) pullLog();
+}
+async function pullLog() {
+  const d = document.getElementById("logdrawer");
+  if (d.style.display !== "flex") return;
+  if (lastStatus && lastStatus.instance) {
+    try {
+      const r = await act("comfy-live-log", { id: lastStatus.instance });
+      const pre = document.getElementById("logtext");
+      pre.textContent = r.log;
+      if (document.getElementById("log-follow").checked) pre.scrollTop = pre.scrollHeight;
+    } catch (e) {}
+  } else document.getElementById("logtext").textContent = "No tunnel open: start it on the main SMACLE screen.";
+  logTimer = setTimeout(pullLog, 2000);
+}
+async function restartComfy() {
+  if (!lastStatus || !lastStatus.instance) { say("Open the tunnel on the main SMACLE screen first.", "bad"); return; }
+  if (!confirm("Restart ComfyUI on the instance? A running generation stops.")) return;
+  try { await act("comfy-restart", { id: lastStatus.instance }); } catch (e) { return; }
+  if (document.getElementById("logdrawer").style.display !== "flex") toggleLog();
+}
+function fmtTime(sec) { return sec >= 60 ? Math.floor(sec / 60) + "m " + (sec % 60) + "s" : sec + "s"; }
+function drawTicker(st) {
+  const parts = [];
+  if (st.gpu && st.gpu.name) parts.push("<b>" + esc(st.gpu.name) + "</b>");
+  if (st.gpu && st.gpu.total) parts.push("VRAM " + ((st.gpu.total - st.gpu.free) / 1073741824).toFixed(1) + "/" + (st.gpu.total / 1073741824).toFixed(0) + " GB");
+  if (st.running) {
+    parts.push("<b>" + (st.rate ? st.rate.toFixed(2) + " it/s" : "… it/s") + "</b>");
+    if (st.max) parts.push("step " + st.value + "/" + st.max);
+    if (st.eta !== null && st.eta !== undefined) parts.push("ETA " + fmtTime(st.eta));
+    if (st.elapsed !== null && st.elapsed !== undefined) parts.push("elapsed " + fmtTime(st.elapsed));
+  } else if (st.last_duration) parts.push("last image " + st.last_duration + " s");
+  parts.push("attention: <b>" + esc(st.attention || "unknown") + "</b>");
+  document.getElementById("ticker").innerHTML = parts.join(" &middot; ");
+}
+async function generate() {
+  try { await act("gen-start", settings()); } catch (e) { return; }
+  document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
+  document.getElementById("status").textContent = "Sent to ComfyUI…";
+  poll();
+}
+async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
+function show(r) {
+  selected = r;
+  document.getElementById("stage").innerHTML = '<img src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">';
+  document.getElementById("info").textContent = r.path + (r.seed !== null && r.seed !== undefined ? "  ·  seed " + r.seed : "");
+  document.getElementById("reuse").disabled = r.seed === null || r.seed === undefined;
+  document.querySelectorAll("#thumbs img").forEach(i => i.classList.toggle("sel", i.dataset.path === r.path));
+}
+function reuseSeed() { if (selected && selected.seed !== null) document.getElementById("seed").value = selected.seed; }
+async function poll() {
+  clearTimeout(pollTimer);
+  let st;
+  try { st = await get("/api/gen/status"); } catch (e) { pollTimer = setTimeout(poll, 2000); return; }
+  if (st.preview_seq !== shownSeq && st.running) {
+    shownSeq = st.preview_seq;
+    document.getElementById("stage").innerHTML = '<img src="/api/gen/preview?seq=' + shownSeq + '">';
+  }
+  if (st.results.length !== seenResults) {
+    const t = document.getElementById("thumbs");
+    t.innerHTML = st.results.slice().reverse().map(r => '<img loading="lazy" data-path="' + esc(r.path) +
+      '" src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">').join("");
+    t.querySelectorAll("img").forEach((img, i) => img.onclick = () => show(st.results[st.results.length - 1 - i]));
+    if (st.results.length > seenResults) show(st.results[st.results.length - 1]);
+    seenResults = st.results.length;
+  }
+  const pct = st.max ? Math.round(100 * st.value / st.max) : 0;
+  document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";
+  document.getElementById("status").innerHTML = st.error ? '<span class="bad">' + esc(st.error) + "</span>"
+    : st.running ? "Generating" + (st.max ? ": step " + st.value + " of " + st.max : "…") + (st.jobs > 1 ? " · " + st.jobs + " runs to go" : "")
+    : (st.tunnel_ready ? "Ready. Images are saved on this PC in your SMACLE folder." : "The tunnel is closed; open it on the main SMACLE screen.");
+  document.getElementById("go").disabled = st.running || !st.tunnel_ready;
+  document.getElementById("stop").disabled = !st.running;
+  lastStatus = st; drawTicker(st);
+  pollTimer = setTimeout(poll, st.running ? 400 : 2500);
+}
+// ---- Get models from Civitai (mini browser) ----
+let gm = { mode: "favorites", next: null, items: [], hasKey: false, wasBusy: false, timer: null };
+function gmSize(b) { return b ? (b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : ""; }
+async function gmState() {
+  let s; try { s = await get("/api/models"); } catch (e) { return; }
+  gm.hasKey = s.tokens.civitai;
+  document.getElementById("gm-key").style.display = gm.hasKey ? "none" : "block";
+  const active = s.models.filter(m => m.status === "downloading" || m.status === "queued" || (m.status === "failed" && m.error));
+  document.getElementById("gm-dl").innerHTML = active.map(m =>
+    '<div class="muted" style="margin:4px 0">' + (m.status === "failed" ? '<span class="bad">' + esc(m.filename) + ": " + esc(m.error) + "</span>"
+      : esc(m.filename) + ": " + (m.status === "queued" ? "waiting" : (m.size ? Math.round(100 * m.done / m.size) + "%" : gmSize(m.done)) +
+        (m.speed ? " · " + (m.speed / 1048576).toFixed(1) + " MB/s" : ""))) + "</div>").join("");
+  if (gm.wasBusy && !s.busy) reloadLists(true);
+  gm.wasBusy = s.busy;
+  clearTimeout(gm.timer);
+  gm.timer = setTimeout(gmState, s.busy ? 3000 : 20000);
+}
+function gmMode(mode) {
+  gm.mode = mode;
+  document.getElementById("gm-search").style.display = mode === "search" ? "flex" : "none";
+  document.getElementById("gm-tab-fav").className = mode === "favorites" ? "primary" : "";
+  document.getElementById("gm-tab-search").className = mode === "search" ? "primary" : "";
+  document.getElementById("gm-tab-fav").style.padding = document.getElementById("gm-tab-search").style.padding = "5px 12px";
+  gmLoad();
+}
+async function gmLoad(more) {
+  const list = document.getElementById("gm-list");
+  if (gm.mode === "favorites" && !gm.hasKey) { list.textContent = "Save your API key above to see your favourites."; return; }
+  if (!more) { gm.items = []; gm.next = null; list.textContent = "Loading…"; }
+  let r;
+  try {
+    const body = { mode: gm.mode, query: document.getElementById("gm-q").value, types: document.getElementById("gm-type").value,
+                   base: document.getElementById("gm-base").value };
+    if (more) body.cursor = gm.next;
+    const resp = await fetch("/api/civitai-browse", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body) });
+    const j = await resp.json(); if (!j.ok) throw new Error(j.error); r = j.result;
+  } catch (e) { list.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; return; }
+  gm.items = gm.items.concat(r.items); gm.next = r.next;
+  document.getElementById("gm-more").style.display = r.next ? "inline-block" : "none";
+  if (!gm.items.length) { list.textContent = gm.mode === "favorites" ? "No favourites yet: bookmark models on Civitai." : "Nothing found."; return; }
+  list.className = "";
+  list.innerHTML = gm.items.map((it, i) =>
+    '<div style="display:flex; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line)">' +
+      (it.thumb ? '<img src="' + esc(it.thumb) + '" style="width:44px; height:56px; object-fit:cover; border-radius:5px;' +
+        (it.nsfw ? ' filter:blur(8px); cursor:pointer" title="Click to show" onclick="this.style.filter=\'none\'"' : '"') + ">"
+        : '<div style="width:44px; height:56px; border-radius:5px; background:var(--line)"></div>') +
+      '<div style="flex:1; min-width:0"><div style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="' +
+        esc(it.name) + '"><a href="' + esc(it.page) + '" target="_blank">' + esc(it.name) + '</a></div><div class="muted">' + esc([it.type, it.base, gmSize(it.size)].filter(Boolean).join(" · ")) + "</div></div>" +
+      (it.gettable ? '<button onclick="gmGet(' + i + ', this)">Get</button>'
+                     : '<span class="muted" title="Not a model (for example a workflow); open its page instead" style="font-size:11px">not a model</span>') + "</div>").join("");
+}
+async function gmGet(i, btn) {
+  const it = gm.items[i];
+  if (!confirm("Download " + it.name + " (" + (gmSize(it.size) || "size unknown") + ") to your instance?\n\n" +
+               "It takes up paid storage for as long as the instance exists.")) return;
+  btn.disabled = true;
+  try { await act("models-get", { version: it.version }); btn.textContent = "✓"; } catch (e) { btn.disabled = false; }
+  gmState();
+}
+async function gmSaveKey() {
+  const box = document.getElementById("gm-key-in");
+  try { await act("save-token", { kind: "civitai", value: box.value }); box.value = ""; } catch (e) { return; }
+  await gmState(); gmMode("favorites");
+}
+async function gmSaveSite() {
+  try { await act("civitai-site", { site: document.getElementById("gm-site").value }); } catch (e) { return; }
+  await gmBases(); gmLoad();
+}
+function gmSaveBase() { try { localStorage.setItem("smacle-base", document.getElementById("gm-base").value); } catch (e) {} }
+async function gmBases() {
+  let b; try { b = await act("civitai-bases"); } catch (e) { return; }
+  const el = document.getElementById("gm-base");
+  const opt = n => '<option value="' + esc(n) + '">' + esc(n) + "</option>";
+  el.innerHTML = '<option value="">All base models</option>' +
+    (b.popular.length ? '<optgroup label="Popular">' + b.popular.map(opt).join("") + "</optgroup>" : "") +
+    (b.other.length ? '<optgroup label="All others">' + b.other.map(opt).join("") + "</optgroup>" : "");
+  if (b.types && b.types.length) {
+    const t = document.getElementById("gm-type"), cur = t.value;
+    t.innerHTML = '<option value="">All</option>' + b.types.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + "</option>").join("");
+    t.value = cur;
+  }
+  if (b.site) document.getElementById("gm-site").value = b.site;
+  let saved = ""; try { saved = localStorage.getItem("smacle-base") || ""; } catch (e) {}
+  if (saved && [...el.options].some(o => o.value === saved)) el.value = saved;
+}
+gmState().then(gmBases).then(() => gmMode(gm.hasKey ? "favorites" : "search"));
+// Compact status, the essentials of the main screen.
+let stripState = {}, stripCosts = null;
+async function strip() {
+  try {
+    const [st, rows] = await Promise.all([get("/api/state"), get("/api/instances")]);
+    stripState = { st, rows };
+  } catch (e) { return; }
+  drawStrip();
+}
+async function stripCost() {
+  try { stripCosts = await get("/api/costs"); drawStrip(); balanceCheck(stripCosts, stripState.st && stripState.st.balance_alert); } catch (e) {}
+}
+async function saveBalanceAlert() {
+  try { await act("balance-alert", { enabled: document.getElementById("ba-on").checked, hours: document.getElementById("ba-h").value }); } catch (e) {}
+  strip().then(stripCost);
+}
+// Balance pop-up: once when the balance would last less than the chosen hours (again after it recovered).
+function balanceCheck(c, ba) {
+  if (!c || !ba || !ba.enabled || c.hours_left === null || c.hours_left === undefined) return;
+  let shown = false;
+  try { shown = sessionStorage.getItem("smacle-balance-alert") === "1"; } catch (e) {}
+  if (c.hours_left >= ba.hours) { try { sessionStorage.removeItem("smacle-balance-alert"); } catch (e) {} return; }
+  if (shown || document.getElementById("balance-pop")) return;
+  try { sessionStorage.setItem("smacle-balance-alert", "1"); } catch (e) {}
+  const d = document.createElement("div");
+  d.id = "balance-pop";
+  d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center";
+  d.innerHTML = '<div style="background:var(--card); color:var(--ink); border:2px solid var(--bad); border-radius:12px; padding:20px 24px; max-width:460px">' +
+    '<h2 style="margin:0 0 8px; color:var(--bad)">Your balance is running low</h2>' +
+    "<p>At the current rate ($" + c.rate.toFixed(3) + "/hour) your balance of <b>$" + c.balance.toFixed(2) + "</b> lasts about <b>" + c.hours_left + " hours</b>.</p>" +
+    (c.auto_topup ? "<p>Auto top-up is on, so Vast.ai will charge your card.</p>"
+                  : "<p><b>Auto top-up is OFF.</b> When the balance reaches zero, Vast.ai stops your instances, also in the middle of a generation.</p>") +
+    '<p class="muted">Top up on the Vast.ai website (Billing). You can change or switch off this warning at the bottom of SMACLE Generate.</p>' +
+    '<div style="text-align:right"><button class="primary" onclick="document.getElementById(\'balance-pop\').remove()">OK</button></div></div>';
+  document.body.appendChild(d);
+}
+
+function drawStrip() {
+  const { st, rows } = stripState; if (!st) return;
+  const on = document.getElementById("ba-on"), hrs = document.getElementById("ba-h");
+  if (st.balance_alert && document.activeElement !== on && document.activeElement !== hrs) {
+    on.checked = st.balance_alert.enabled; hrs.value = st.balance_alert.hours;
+  }
+  const parts = [];
+  const t = st.tunnel;
+  const inst = rows.find(r => r.id === t.instance) || rows.find(r => r.running);
+  if (inst) parts.push("<span><b>" + esc(inst.gpu) + "</b> &middot; " + esc(inst.id) + " &middot; " + esc(inst.status) +
+                       " &middot; " + esc(inst.price) + "</span>");
+  else parts.push('<span class="bad">No running instance</span>');
+  parts.push("<span>Tunnel: <b>" + (t.open ? (t.ready ? "open" : "starting") : "closed") + "</b></span>");
+  const c = stripCosts;
+  if (c) {
+    parts.push("<span>Session: <b>$" + c.spent.toFixed(3) + "</b> &middot; balance <b>$" + c.balance.toFixed(2) + "</b>" +
+               (c.hours_left !== null ? " (about " + c.hours_left + " h)" : "") + "</span>");
+    parts.push(c.auto_topup ? "<span>Auto top-up: <b>on</b></span>"
+                            : '<span class="bad">Auto top-up: <b>OFF</b></span>');
+  }
+  const a = st.auto_stop;
+  if (!a.enabled) parts.push("<span>Auto-stop: <b>off</b></span>");
+  else {
+    const e = inst && a.instances[inst.id];
+    parts.push("<span>Auto-stop: <b>" + (e ? "idle " + e.idle_min + " of " + a.minutes + " min" : "on, " + a.minutes + " min") + "</b></span>");
+  }
+  if (st.fetch && st.fetch.last) parts.push("<span>Images: " + esc(st.fetch.last) + "</span>");
+  document.getElementById("strip").innerHTML = parts.join("");
+  document.getElementById("stripcard").style.display = "block";
+}
+load();
+strip().then(stripCost);
+setInterval(strip, 15000);
+setInterval(stripCost, 60000);
+</script>
+</body>
+</html>
+"""
+
+
+UI_PAGE = r"""<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:22px; margin:4px 0 2px; } h2 { font-size:16px; margin:0 0 10px; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px;
+          padding:16px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 220px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=password], input[type=text] { font:inherit; padding:6px 10px; border-radius:7px;
+           border:1px solid var(--line); background:var(--bg); color:var(--ink); width:100%; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .muted { color:var(--muted); font-size:13px; }
+  .inst { border-top:1px solid var(--line); padding:12px 0; }
+  .inst:first-of-type { border-top:none; padding-top:0; }
+  .pill { font-size:12px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); }
+  .notice { border-color:var(--warn); }
+  footer { color:var(--muted); font-size:12px; margin-top:24px; border-top:1px solid var(--line); padding-top:12px; }
+  #msg { position:sticky; top:0; z-index:2; display:none; }
+  /* Fold-out sections look and behave like buttons (the little arrows were not seen as clickable). */
+  details > summary { cursor:pointer; list-style:none; display:inline-flex; align-items:center; gap:8px;
+                      padding:6px 12px; border:1px solid var(--line); border-radius:7px; background:var(--card);
+                      color:var(--ink); font-size:14px; user-select:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary::before { content:"\25B8"; color:var(--accent); font-size:15px; }
+  details[open] > summary::before { content:"\25BE"; }
+  details > summary:hover { border-color:var(--accent); }
+  details > summary .hint { color:var(--muted); font-size:12px; }
+  details[open] > summary .hint { display:none; }
+  textarea { background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:6px 8px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE</h1>
+  <p class="sub">Stability Matrix Cloud Edition &middot; version __VERSION__ &middot; renting is done on the Vast.ai website</p>
+  <div id="msg" class="card"></div>
+
+  <section class="card" id="costs" style="display:none">
+    <div class="row"><h2 class="grow" style="margin:0">Costs</h2>
+      <span id="cost-text" class="muted"></span></div>
+    <div id="topup" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>Set-up</h2>
+    <div id="setup-body" class="muted">Checking…</div>
+  </section>
+
+  <section class="card notice" id="uv-notice" style="display:none">
+    <h2>Disk space you pay for</h2>
+    <p>A fresh ComfyUI install leaves a download cache of roughly <b>23 GB</b> on the instance.
+       That is paid storage for as long as the instance exists. Cleaning it is safe:
+       anything needed is simply downloaded again.</p>
+    <p class="muted">Good to know: Stability Matrix's own <i>Purge automatically</i> setting only cleans the
+       cache on the machine where that Stability Matrix runs. If it runs on the instance, switching it on
+       there helps. Stability Matrix on your own PC cannot clean the instance's cache; that is what
+       SMACLE's button is for.</p>
+    <div class="row">
+      <span class="muted">Each instance below has a <b>Clean download cache</b> button.</span>
+      <span class="grow"></span>
+      <button onclick="act('hide-uv-notice').then(refresh)">Don't show this again</button>
+    </div>
+  </section>
+
+  <section class="card" id="autostop">
+    <h2>Automatic stop</h2>
+    <div class="row">
+      <label class="row" style="gap:6px"><input type="checkbox" id="as-on" onchange="autoStopWarning()"> Stop instances after</label>
+      <input id="as-min" type="text" inputmode="numeric" style="width:70px">
+      <span>minutes without activity</span>
+      <span class="grow"></span>
+      <button onclick="saveAutoStop()">Save</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue. Checked every minute,
+      only while this SMACLE window is open. Stopping ends GPU costs; storage keeps costing until the instance is deleted.
+      Long work in the KasmVNC desktop without generating counts as idle.
+      <b>Note:</b> while an instance is stopped, someone else may rent its GPU. Starting it again
+      then has to wait until that GPU is free (Vast.ai queues the start).</p>
+    <div id="as-warn" class="bad" style="display:none; margin-top:10px; padding:10px 12px;
+         border:2px solid var(--bad); border-radius:8px; font-size:16px">
+      <b>CAREFUL: you can lose your instance for the time being!</b><br>
+      Once it is stopped, anyone can rent its GPU. You then cannot start it again until that GPU is
+      free, which can take hours. Your files stay on its disk, but you cannot use the instance meanwhile.
+      <div class="muted" style="font-size:13px; margin-top:6px">Not gone for good, though: Vast.ai starts it
+        again by itself once the GPU is free, and nothing on it is lost.</div>
+    </div>
+  </section>
+
+  <section class="card" id="extras">
+    <h2>ComfyUI extras</h2>
+    <label class="row" style="gap:6px"><input type="checkbox" id="r4l-on" onchange="act('res4lyf',{enabled:this.checked})">
+      Install <b>RES4LYF</b> on the instance when it is missing (extra samplers and schedulers such as res_multistep and beta57)</label>
+    <p class="muted" style="margin:6px 0 0">Checked just before SMACLE starts ComfyUI; the first time adds a minute or so.
+      Use "Restart ComfyUI" to install it on a ComfyUI that is already running.</p>
+    <div class="row" style="margin-top:12px">
+      <span style="width:90px"><b>Attention</b></span>
+      <select id="attn" class="grow" onchange="saveAttention()"></select>
+      <button onclick="checkAttention()">Check instance</button>
+    </div>
+    <div class="muted" id="attn-info" style="margin-top:4px"></div>
+    <p class="muted" style="margin:4px 0 0">Applies when SMACLE starts ComfyUI; press <b>Restart ComfyUI</b> after changing it.
+      The ticker under the preview in SMACLE Generate shows which one is really in use.</p>
+  </section>
+
+  <section class="card" id="images">
+    <h2>Your images</h2>
+    <div class="row">
+      <label class="row" style="gap:6px"><input type="checkbox" id="af-on" onchange="saveAutoFetch()">
+        Bring new images home automatically while the tunnel is open</label>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Every half minute, finished images are copied to this PC, each copy is checked,
+      and only then are they removed from the instance (less paid storage). Previews in ComfyUI are not affected.</p>
+    <div class="row" style="margin-top:8px">
+      <span class="grow">Saved in: <b id="af-folder">…</b></span>
+      <button onclick="act('open-outputs-folder')">Open folder</button>
+    </div>
+    <div class="muted" id="af-last" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card">
+    <div class="row"><h2 class="grow">Your instances</h2>
+      <button onclick="refresh()">Refresh</button></div>
+    <div id="instances" class="muted">Loading…</div>
+    <pre id="comfylog" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
+  </section>
+
+  <section class="card" id="models">
+    <h2>Models</h2>
+    <p class="muted" style="margin:0 0 8px">Paste the link of a model on Civitai or Hugging Face. SMACLE looks up its size first;
+      you choose what goes to the instance. Your list stays on this PC, so a new instance gets your set back in one go.</p>
+    <div class="row">
+      <input class="grow" id="m-link" type="text" placeholder="https://civitai.com/models/… or https://huggingface.co/…/blob/…">
+      <button class="primary" onclick="addModel()">Look up and add</button>
+    </div>
+    <details id="m-details" style="margin-top:10px">
+      <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
+      <div id="m-list" style="margin-top:8px" class="muted">Loading…</div>
+    </details>
+    <div class="row" style="margin-top:8px">
+      <span class="grow muted" id="m-sum"></span>
+      <button onclick="say('Asking Civitai…','ok'); act('models-updates').then(loadModels)">Check for updates</button>
+      <button onclick="act('models-check').then(loadModels)">Check instance</button>
+      <a href="/api/models/export" download><button>Export list</button></a>
+      <button title="Stops every download on the instance, also ones from before a SMACLE restart"
+        onclick="if(confirm('Stop all downloads on the instance and remove their partial files?')) act('models-stop-all').then(loadModels)">Stop all downloads</button>
+      <button class="primary" id="m-go" onclick="downloadModels()">Download selected to instance</button>
+    </div>
+    <details style="margin-top:10px">
+      <summary>Tokens for Civitai and Hugging Face <span class="hint">(click to open)</span></summary>
+      <div class="row" style="margin-top:8px">
+        <span style="width:120px">Civitai: <b id="tok-civitai"></b></span>
+        <input class="grow" id="tok-civitai-in" type="password" placeholder="Paste your Civitai API key (Civitai: Account settings > API Keys)">
+        <button onclick="saveTok('civitai')">Save</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span style="width:120px">Hugging Face: <b id="tok-hf"></b></span>
+        <input class="grow" id="tok-hf-in" type="password" placeholder="Paste a Hugging Face read token (Settings > Access Tokens)">
+        <button onclick="saveTok('hf')">Save</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span style="width:120px">Civitai site:</span>
+        <select id="civ-site" class="grow" onchange="act('civitai-site',{site:this.value})">
+          <option value="civitai.com">civitai.com</option><option value="civitai.green">civitai.green</option>
+          <option value="civitai.red">civitai.red</option></select>
+      </div>
+      <p class="muted">Civitai: many models need a key. Hugging Face: only for gated models. Stored only on this PC. For a download SMACLE hands it to the instance over the private SSH connection;
+        it never appears in a command or in terminal.txt. Save an empty field to remove a token.</p>
+    </details>
+    <details style="margin-top:6px">
+      <summary>Import models: your exported list, your old download script, or links <span class="hint">(click to open)</span></summary>
+      <p class="muted" style="margin:8px 0 6px">Choose the file: a list you exported with <b>Export list</b> (<b>smacle-models.conf</b>), your old <b>download-models.sh</b> or a <b>models.conf</b>,
+        or paste text that contains Civitai or Hugging Face links. SMACLE picks out the models and looks each one up.
+        Extras such as custom nodes are skipped.</p>
+      <div class="row"><input type="file" id="m-file" onchange="readImportFile(this.files[0])"></div>
+      <textarea id="m-import" rows="4" style="width:100%; margin-top:8px; font:12px monospace"
+        placeholder="…or drag the file onto this box, or paste its text here"
+        ondragover="event.preventDefault()" ondrop="event.preventDefault(); readImportFile(event.dataTransfer.files[0])"></textarea>
+      <button onclick="importModels()">Import</button>
+      <div id="m-import-result" style="margin-top:6px"></div>
+    </details>
+  </section>
+
+  <footer>__DISCLAIMER__</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+// A tab left open from an earlier SMACLE start talks to the new SMACLE with an old key, so its
+// buttons would fail. As soon as it notices the restart, it reloads itself.
+const SESSION = "__SESSION__";
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await _fetch(...args);
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  return r;
+};
+let state = {};
+
+function say(text, kind) {
+  const m = document.getElementById("msg");
+  m.innerHTML = '<span class="' + (kind || "") + '">' + esc(text) + "</span>";
+  m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 9000);
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function get(path) {
+  const r = await fetch(path); const j = await r.json();
+  if (!j.ok) throw new Error(j.error); return j.result;
+}
+async function act(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN },
+    body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!j.ok) { say(j.error, "bad"); throw new Error(j.error); }
+  if (typeof j.result === "string") say(j.result, "ok");
+  return j.result;
+}
+
+function renderSetup(s) {
+  const el = document.getElementById("setup-body");
+  let h = "";
+  if (s.key_in_project_folder)
+    h += '<p class="bad">There is a vast_api_key.txt in the project folder, which may be shared. Move or delete it first.</p>';
+  h += '<div class="row" style="margin-bottom:10px"><span class="grow">Vast.ai API key: ' +
+       (s.api_key ? '<b class="ok">set</b>' : '<b class="warn">not set yet</b>') + "</span></div>";
+  if (!s.api_key) {
+    h += '<p class="muted">Create an API key on the Vast.ai website, copy it and paste it here. It is stored only on this PC, never in the project folder.</p>' +
+         '<div class="row"><input class="grow" id="key" type="password" placeholder="Paste your Vast.ai API key">' +
+         '<button class="primary" onclick="saveKey()">Save key</button></div>';
+  }
+  h += '<div class="row" style="margin-top:10px"><span class="grow">SMACLE\'s SSH key (for the private tunnel): ' +
+       (s.ssh_key ? '<b class="ok">ready</b>' : '<b class="warn">not created yet</b>') + "</span>" +
+       (s.api_key ? '<button onclick="act(\'ssh-setup\').then(refresh)">' + (s.ssh_key ? "Check on Vast.ai" : "Create and register") + "</button>" : "") +
+       "</div>";
+  if (!s.ssh_tools)
+    h += '<p class="bad">Windows\' OpenSSH Client is missing: Settings &rsaquo; System &rsaquo; Optional features &rsaquo; add "OpenSSH Client".</p>';
+  el.className = ""; el.innerHTML = h;
+}
+function renderFetch(f) {
+  const on = document.getElementById("af-on");
+  if (document.activeElement !== on) on.checked = f.auto;
+  document.getElementById("af-folder").textContent = f.folder;
+  document.getElementById("af-last").textContent = f.last ? "Last: " + f.last : "";
+}
+async function saveAutoFetch() {
+  await act("auto-fetch", { enabled: document.getElementById("af-on").checked }); refresh();
+}
+function renderAutoStop(a) {
+  const on = document.getElementById("as-on"), mins = document.getElementById("as-min");
+  if (document.activeElement !== mins && document.activeElement !== on) {
+    on.checked = a.enabled; mins.value = a.minutes;
+    autoStopWarning();
+  }
+}
+function autoStopWarning() {
+  document.getElementById("as-warn").style.display =
+    document.getElementById("as-on").checked ? "block" : "none";
+}
+async function saveAutoStop() {
+  const on = document.getElementById("as-on").checked;
+  if (on && !(state.auto_stop && state.auto_stop.enabled) && !confirm(
+      "ARE YOU SURE?\n\n" +
+      "Once stopped, anyone can rent its GPU. Starting again then waits until it is free, " +
+      "which can take hours. Your files stay safe.\n\n" +
+      "Switch automatic stop ON?")) return;
+  await act("auto-stop", { enabled: on, minutes: document.getElementById("as-min").value });
+  refresh();
+}
+async function saveKey() {
+  const v = document.getElementById("key").value;
+  await act("save-key", { key: v }); refresh();
+}
+
+function idleText(id) {
+  const a = state.auto_stop, e = a.instances[id];
+  if (!e) return "Auto-stop: active (or not checked yet).";
+  return "Auto-stop: idle for " + e.idle_min + " min" + (e.comfy ? "" : " (ComfyUI not running)") +
+         ", stops at " + a.minutes + " min.";
+}
+function waitText(t, id) {
+  const c = t.comfy;
+  if (c === "missing")
+    return '<span class="bad">ComfyUI was not found on this instance. If the instance has only just started, wait a minute, ' +
+           'then close and reopen the tunnel. On a Stability Matrix image: install ComfyUI once with Stability Matrix ' +
+           'in the instance\'s desktop (Vast.ai: the instance\'s port 3000 link).</span> ';
+  if (t.timeout)
+    return '<span class="bad">ComfyUI did not answer within 3 minutes.</span> <button onclick="comfyLog(\'' + id + '\')">Show ComfyUI log</button> ' +
+           '<button onclick="act(\'tunnel-open\',{id:\'' + id + '\'}).then(refresh)">Try again</button> ';
+  if (c === "provisioning")
+    return '<span class="muted">The instance is still setting itself up (first start: installing and downloading, ' +
+           'can take several minutes). ComfyUI starts by itself after that; SMACLE keeps checking.</span> ';
+  if (c === "failed")
+    return '<span class="bad">Starting ComfyUI failed.</span> <button onclick="comfyLog(\'' + id + '\')">Show ComfyUI log</button> ';
+  const what = c === "started" ? "ComfyUI is starting on the instance (usually under a minute)…"
+             : c === "already" ? "ComfyUI is running; connecting…" : "Checking ComfyUI on the instance…";
+  return '<span class="muted">' + what + '</span> ' +
+         (c === "started" ? '<button onclick="comfyLog(\'' + id + '\')">Show ComfyUI log</button> ' : "");
+}
+async function comfyLog(id) {
+  const r = await act("comfy-log", { id });
+  const box = document.getElementById("comfylog");
+  box.textContent = r.log; box.style.display = "block";
+}
+function renderInstances(rows, t) {
+  const el = document.getElementById("instances");
+  if (!rows.length) { el.className = "muted"; el.textContent = "You have no instances. Rent one on the Vast.ai website, then press Refresh."; return; }
+  el.className = "";
+  el.innerHTML = rows.map(i => {
+    const tunnelHere = t.open && t.instance === i.id;
+    let tunnel = "";
+    if (i.running && i.ssh) {
+      tunnel = tunnelHere
+        ? (t.ready ? '<a href="/generate" target="_blank"><button class="primary">Open SMACLE Generate</button></a> ' +
+                    '<span class="muted">or ComfyUI itself:</span> <a href="' + t.url + '" target="_blank">' + t.url + '</a> ' : waitText(t, i.id)) +
+          '<button onclick="act(\'tunnel-close\').then(refresh)">Close tunnel</button>' +
+          '<button onclick="comfyLog(\'' + i.id + '\')">Show ComfyUI log</button>' +
+          '<button title="Stop and start ComfyUI on the instance, e.g. after installing a Python package" onclick="act(\'comfy-restart\',{id:\'' + i.id + '\'}).then(refresh)">Restart ComfyUI</button>'
+        : '<button class="primary" onclick="act(\'tunnel-open\',{id:\'' + i.id + '\'}).then(refresh)">Open tunnel to ComfyUI</button>';
+    } else if (i.running) {
+      tunnel = '<span class="muted">No SSH on this instance yet (still starting, or the template lacks SMACLE\'s SSH set-up).</span>';
+    }
+    return '<div class="inst">' +
+      '<div class="row"><b class="grow">' + esc(i.gpu) + ' &middot; instance ' + esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + '</b>' +
+      '<span class="pill ' + (i.running ? "ok" : "muted") + '">' + esc(i.status) + '</span><span class="muted">' + esc(i.price) + '</span></div>' +
+      '<div class="row" style="margin-top:8px">' + tunnel + '</div>' +
+      (i.running && state.auto_stop && state.auto_stop.enabled
+        ? '<div class="muted" style="margin-top:6px">' + idleText(i.id) + '</div>' : "") +
+      '<div class="row" style="margin-top:8px">' +
+        (i.running ? '<button onclick="act(\'stop\',{id:\'' + i.id + '\'}).then(refresh)">Stop</button>'
+                   : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start</button>') +
+        (i.running && i.ssh ? '<button onclick="openDesktop(\'' + i.id + '\')" title="The instance\'s own desktop (KasmVNC), through the private tunnel">Open instance desktop</button>' +
+                              '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
+                              '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' +
+                              '<button onclick="uv(\'' + i.id + '\')">Clean download cache</button>' : "") +
+        '<span class="grow"></span><button class="danger" onclick="destroy(\'' + i.id + '\')">Delete instance</button>' +
+      '</div></div>';
+  }).join("");
+}
+
+async function openDesktop(id) {
+  // Open the tab straight away (browsers block tabs opened later), then point it at the desktop.
+  const tab = window.open("", "_blank");
+  if (tab) tab.document.write('<body style="font:16px system-ui;background:#151514;color:#ededea;padding:40px">Opening the instance desktop…</body>');
+  say("Opening the instance desktop…", "ok");
+  try {
+    const r = await act("desktop-open", { id });
+    if (tab) tab.location = r.url; else window.open(r.url, "_blank");
+  } catch (e) { if (tab) tab.close(); }
+}
+async function fetchHome(id) {
+  say("Bringing images home…", "ok");
+  await act("outputs-fetch", { id }); refresh();
+}
+async function outputs(id) {
+  const info = await act("outputs-info", { id });
+  if (!info.files) { say("There are no generated images on this instance.", "ok"); return; }
+  if (confirm(info.files + " generated file(s), about " + info.mb + " MB, are on the instance.\n\nDelete them there WITHOUT bringing them home first? Images that are not on this PC yet are lost. Files on this PC are not touched."))
+    await act("outputs-delete", { id });
+}
+async function uv(id) {
+  const info = await act("uv-info", { id });
+  if (info.mb < 1) { say("The download cache on this instance is already empty.", "ok"); return; }
+  if (confirm("The download cache takes about " + info.mb + " MB of paid storage.\n\nClean it now? Anything needed is simply downloaded again."))
+    await act("uv-clean", { id });
+}
+async function destroy(id) {
+  // First: what is on the instance, and what should a next instance get back?
+  const box = document.createElement("div");
+  box.id = "destroy-pop";
+  box.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center";
+  box.innerHTML = '<div class="card" style="max-width:680px; width:94%; max-height:86vh; overflow:auto; margin:0">' +
+    "<h2>Delete instance " + esc(id) + "</h2><p class=\"muted\">Looking at the models on the instance…</p></div>";
+  document.body.appendChild(box);
+  let inv = { known: [], unknown: [] };
+  try { inv = await act("models-inventory", { id }); } catch (e) { /* instance not reachable: still allow deleting */ }
+  const row = (f, i, kind, checked) => '<label class="row" style="margin:2px 0; gap:6px"><input type="checkbox" data-kind="' + kind +
+    '" data-i="' + i + '"' + (checked ? " checked" : "") + '><span class="grow">' + esc(f.name || f.filename) +
+    ' <span class="muted">' + esc(f.category) + " &middot; " + gbs(f.size) + "</span></span></label>";
+  box.firstChild.innerHTML = "<h2>Delete instance " + esc(id) + "</h2>" +
+    '<p>This permanently deletes the instance and its disk. Before that: choose what a <b>next</b> instance should get back.</p>' +
+    (inv.known.length ? "<h2 style=\"margin-top:12px\">In your model list</h2><p class=\"muted\" style=\"margin:0 0 4px\">Ticked = downloaded again with one click on a new instance.</p>" +
+      inv.known.map((f, i) => row(f, i, "known", f.selected)).join("") : "") +
+    (inv.unknown.length ? "<h2 style=\"margin-top:12px\">Not in your list (downloaded another way)</h2><p class=\"muted\" style=\"margin:0 0 4px\">" +
+      "Ticked = SMACLE fingerprints the file and looks it up on Civitai; found ones go into your list. Takes a few seconds per GB.</p>" +
+      inv.unknown.map((f, i) => row(f, i, "unknown", false)).join("") : "") +
+    (!inv.known.length && !inv.unknown.length ? '<p class="muted">No model files found on the instance (or it could not be reached).</p>' : "") +
+    '<p style="margin-top:14px">Type the instance number to confirm:</p><input id="destroy-num" type="text" style="width:160px">' +
+    '<div class="row" style="margin-top:12px"><span class="grow muted" id="destroy-msg"></span>' +
+    '<button onclick="document.getElementById(\'destroy-pop\').remove()">Cancel</button>' +
+    '<button class="danger" id="destroy-go">Save choices and delete instance</button></div>';
+  document.getElementById("destroy-go").onclick = async () => {
+    const typed = document.getElementById("destroy-num").value, msg = document.getElementById("destroy-msg");
+    if (typed.trim() !== String(id)) { msg.innerHTML = '<span class="bad">The number does not match.</span>'; return; }
+    const checks = [...box.querySelectorAll("input[type=checkbox]")];
+    const keep = checks.filter(c => c.dataset.kind === "known" && c.checked).map(c => inv.known[+c.dataset.i].id);
+    const adopt = checks.filter(c => c.dataset.kind === "unknown" && c.checked).map(c => inv.unknown[+c.dataset.i]);
+    try {
+      if (inv.known.length) await act("models-keep", { ids: inv.known.map(f => f.id), keep });
+      if (adopt.length) {
+        msg.textContent = "Fingerprinting " + adopt.length + " file(s) and asking Civitai…";
+        const r = await act("models-adopt", { id, files: adopt });
+        if (r.unknown.length && !confirm("Not found on Civitai, so they cannot come back automatically:\n\n" + r.unknown.join("\n") + "\n\nDelete the instance anyway?")) return;
+      }
+      msg.textContent = "Deleting…";
+      await act("destroy", { id, confirm: typed });
+      box.remove(); refresh(); loadModels();
+    } catch (e) { msg.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; }
+  };
+}
+
+async function refresh() {
+  try {
+    state = await get("/api/state");
+    renderSetup(state.setup);
+    renderAutoStop(state.auto_stop);
+    renderFetch(state.fetch);
+    { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
+    renderAttention();
+    { const cs = document.getElementById("civ-site"); if (document.activeElement !== cs && state.civitai_site) cs.value = state.civitai_site; }
+    if (!state.disclaimer_accepted) showDisclaimer();
+    if (!state.setup.api_key) { document.getElementById("instances").textContent = "Set your API key first."; return; }
+    const rows = await get("/api/instances");
+    document.getElementById("uv-notice").style.display =
+      (!state.hide_uv_notice && rows.some(i => i.running)) ? "block" : "none";
+    renderInstances(rows, state.tunnel);
+    if (state.tunnel.open && !state.tunnel.ready && !state.tunnel.timeout) setTimeout(refresh, 3000);
+  } catch (e) { say(e.message, "bad"); }
+}
+async function costs() {
+  if (!state.setup || !state.setup.api_key) return;
+  try {
+    const c = await get("/api/costs");
+    document.getElementById("costs").style.display = "block";
+    document.getElementById("cost-text").innerHTML =
+      "Spent since SMACLE started (" + c.minutes + " min): <b>$" + c.spent.toFixed(3) + "</b>" +
+      " &middot; running now: <b>$" + c.rate.toFixed(3) + "/hour</b>" +
+      " &middot; balance: $" + c.balance.toFixed(2);
+    const t = document.getElementById("topup"), card = document.getElementById("costs");
+    const left = c.hours_left === null ? "" : " At the current rate your balance lasts about <b>" + c.hours_left + " hours</b>.";
+    if (c.auto_topup) {
+      card.style.borderColor = "";
+      t.innerHTML = '<b class="ok">Auto top-up: ON</b> <span class="muted">(Vast.ai charges your card when the balance gets low.)</span>' + left;
+    } else {
+      const urgent = c.hours_left !== null && c.hours_left < 3;
+      card.style.borderColor = "var(--bad)";
+      t.innerHTML = '<b class="bad" style="font-size:16px">Auto top-up: OFF</b><br>' +
+        (urgent ? '<b class="bad">Your balance runs out soon.</b> ' : "") +
+        "When your balance reaches zero, Vast.ai <b>stops your instances</b>, also in the middle of a generation. " +
+        (c.card_saved ? "After a short grace period your saved card is charged for any negative balance."
+                      : "After a short grace period, <b>instances and their data are deleted</b>, because no card is saved.") +
+        left + (c.alert_on ? ' <span class="muted">Your low-balance e-mail alert is set at $' + esc(c.alert_at) + ".</span>" : "");
+    }
+    balanceCheck(c, state.balance_alert);
+  } catch (e) { /* costs are a convenience; never block the screen */ }
+}
+// Balance pop-up: once when the balance would last less than the chosen hours (again after it recovered).
+function balanceCheck(c, ba) {
+  if (!c || !ba || !ba.enabled || c.hours_left === null || c.hours_left === undefined) return;
+  let shown = false;
+  try { shown = sessionStorage.getItem("smacle-balance-alert") === "1"; } catch (e) {}
+  if (c.hours_left >= ba.hours) { try { sessionStorage.removeItem("smacle-balance-alert"); } catch (e) {} return; }
+  if (shown || document.getElementById("balance-pop")) return;
+  try { sessionStorage.setItem("smacle-balance-alert", "1"); } catch (e) {}
+  const d = document.createElement("div");
+  d.id = "balance-pop";
+  d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center";
+  d.innerHTML = '<div style="background:var(--card); color:var(--ink); border:2px solid var(--bad); border-radius:12px; padding:20px 24px; max-width:460px">' +
+    '<h2 style="margin:0 0 8px; color:var(--bad)">Your balance is running low</h2>' +
+    "<p>At the current rate ($" + c.rate.toFixed(3) + "/hour) your balance of <b>$" + c.balance.toFixed(2) + "</b> lasts about <b>" + c.hours_left + " hours</b>.</p>" +
+    (c.auto_topup ? "<p>Auto top-up is on, so Vast.ai will charge your card.</p>"
+                  : "<p><b>Auto top-up is OFF.</b> When the balance reaches zero, Vast.ai stops your instances, also in the middle of a generation.</p>") +
+    '<p class="muted">Top up on the Vast.ai website (Billing). You can change or switch off this warning at the bottom of SMACLE Generate.</p>' +
+    '<div style="text-align:right"><button class="primary" onclick="document.getElementById(\'balance-pop\').remove()">OK</button></div></div>';
+  document.body.appendChild(d);
+}
+// ---- First start: the disclaimer, once per installation ----
+function showDisclaimer() {
+  if (document.getElementById("disclaimer-pop")) return;
+  const d = document.createElement("div");
+  d.id = "disclaimer-pop";
+  d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:30; display:flex; align-items:center; justify-content:center";
+  d.innerHTML = '<div class="card" style="max-width:560px; margin:0; border:2px solid var(--warn)">' +
+    '<h2 style="font-size:18px">Before you start</h2>' +
+    "<p>SMACLE is provided <b>\"as is\"</b>, without warranty of any kind.</p>" +
+    "<p>You, the end user, are <b>solely responsible</b> for your actions, your input and your output, including " +
+    "<b>all costs on your Vast.ai account</b> and anything you generate. The authors accept no liability of any kind.</p>" +
+    "<p>Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent tool and is not " +
+    "affiliated with or endorsed by Vast.ai.</p>" +
+    '<p class="muted">This text stays at the bottom of the screen too. You see this window once per installation.</p>' +
+    '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
+  document.body.appendChild(d);
+  document.getElementById("disclaimer-ok").onclick = async () => {
+    try { await act("accept-disclaimer"); } catch (e) { return; }
+    d.remove(); state.disclaimer_accepted = true;
+  };
+}
+// ---- Attention choice ----
+let attnHave = null;
+function renderAttention() {
+  const el = document.getElementById("attn");
+  if (document.activeElement === el) return;
+  const a = state.attentions;
+  el.innerHTML = Object.keys(a).map(k => '<option value="' + k + '">' + esc(a[k][0]) +
+    (attnHave && a[k][2] ? (attnHave[k] ? " (installed)" : " (not installed)") : "") + "</option>").join("");
+  el.value = state.attention;
+  let info = esc(a[state.attention][1]);
+  if (attnHave && !attnHave[state.attention])
+    info += ' <span class="warn">Not installed on this instance: ComfyUI would start with its default.</span>' +
+            (state.attention === "sage" ? ' <button onclick="installSage()">Install SageAttention 1.0.6</button>' : "");
+  document.getElementById("attn-info").innerHTML = info;
+}
+async function saveAttention() {
+  try { await act("attention", { choice: document.getElementById("attn").value }); } catch (e) {}
+  document.getElementById("attn").blur(); refresh();
+}
+async function checkAttention() {
+  say("Looking at the instance…", "ok");
+  try { attnHave = await act("attention-check"); } catch (e) { return; }
+  renderAttention();
+}
+async function installSage() {
+  say("Installing SageAttention on the instance… (up to a minute)", "ok");
+  try { await act("install-sage"); attnHave = await act("attention-check"); } catch (e) {}
+  renderAttention();
+}
+// ---- Models card ----
+let mState = null, mChecked = false, mTimer = null, mShowAll = false, mOpenedOnce = false;
+function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : "size unknown"; }
+async function loadModels() {
+  try { mState = await get("/api/models"); } catch (e) { return; }
+  const s = mState;
+  document.getElementById("tok-civitai").innerHTML = s.tokens.civitai ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
+  document.getElementById("tok-hf").innerHTML = s.tokens.hf ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
+  const el = document.getElementById("m-list");
+  // the list is folded in by default; it opens by itself while something is downloading or failed
+  const onInst = s.models.filter(m => m.status === "present" || m.status === "done").length;
+  const busy = s.models.some(m => ["downloading", "queued", "failed"].includes(m.status));
+  document.getElementById("m-summary").innerHTML = "<span>Your model list: <b>" + s.models.length + "</b> model" +
+    (s.models.length === 1 ? "" : "s") + (onInst ? ", " + onInst + " on the instance" : "") +
+    (busy ? ' <span class="warn">&middot; downloads running</span>' : "") + '</span><span class="hint">(click to open)</span>';
+  if ((busy || mShowAll) && !mOpenedOnce) { document.getElementById("m-details").open = true; mOpenedOnce = true; }
+  if (!busy && !mShowAll) mOpenedOnce = false;
+  if (!s.models.length) { el.className = "muted"; el.textContent = "Your list is empty."; }
+  else {
+    el.className = "";
+    // At most 10 rows: models on the instance, ticked or busy first; the rest behind "Show all".
+    const rank = m => (["downloading", "queued", "failed"].includes(m.status) ? 0 : m.status === "present" || m.status === "done" ? 1 : m.selected ? 2 : 3);
+    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+    const shown = mShowAll ? ordered : ordered.slice(0, 10);
+    el.innerHTML = shown.map(m => {
+      const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
+      const st = m.status === "present" ? '<span class="ok">on instance</span>'
+        : m.stopping && (m.status === "downloading" || m.status === "queued") ? '<span class="muted">stopping…</span>'
+        : m.status === "downloading" ? '<span class="warn" style="white-space:nowrap">' + (m.size ? pct + "%" : gbs(m.done)) +
+            (m.speed ? " &middot; " + (m.speed / 1048576).toFixed(1) + " MB/s" : "") + "</span>"
+        : m.status === "queued" ? '<span class="muted">waiting</span>'
+        : m.status === "failed" ? '<span class="bad" title="' + esc(m.error || "") + '">failed</span>'
+        : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
+      // a grid, so every column has a fixed place and nothing wraps onto its own line
+      return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
+        '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">' +
+        '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + " &middot; " + gbs(m.size) + "</span></span>" +
+        '<select style="width:100%" onchange="act(\'models-update\',{id:\'' + m.id + '\',category:this.value}).then(loadModels)">' +
+          s.categories.map(c => '<option' + (c === m.category ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
+        '<span style="font-size:13px">' + st + "</span>" +
+        '<span style="text-align:right">' + (m.status === "present" || m.status === "done"
+          ? '<button style="white-space:nowrap" title="Delete this file from the instance" onclick="delRemote(\'' + m.id + '\')">Delete on instance</button>'
+          : (m.status === "downloading" || m.status === "queued") && !m.stopping
+          ? '<button onclick="act(\'models-cancel\',{id:\'' + m.id + '\'}).then(loadModels)">Cancel</button>' : "") + "</span>" +
+        '<button title="Remove from your list" onclick="act(\'models-remove\',{id:\'' + m.id + '\'}).then(loadModels)">&times;</button>' +
+        (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) +
+          '</b></span> <button onclick="act(\'models-take-update\',{id:\'' + m.id + '\'}).then(loadModels)">Add newer version</button></div>' : "") +
+        (m.status === "failed" && m.error ? '<div class="bad" style="grid-column:1/-1; font-size:13px">' + esc(m.error) + "</div>" : "") +
+        (m.alts && m.alts.length ? '<div class="row" style="grid-column:1/-1; font-size:13px; margin:4px 0 0">' +
+          '<select id="alt-' + m.id + '" class="grow">' + m.alts.map(a => '<option value="' + a.version_id + '">' + esc(a.name) +
+            (a.base ? " (" + esc(a.base) + ")" : "") + (a.base && a.base === m.base ? " - same base model" : "") + "</option>").join("") + "</select>" +
+          '<button onclick="act(\'models-take-alt\',{id:\'' + m.id + '\',version:document.getElementById(\'alt-' + m.id + '\').value}).then(loadModels)">Use this version instead</button></div>' : "") +
+        "</div>";
+    }).join("") +
+    (s.models.length > 10
+      ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
+        (mShowAll ? "Showing all " + s.models.length + " models." : "Showing 10 of " + s.models.length + " models (on the instance and ticked ones first).") +
+        " For a big library, Stability Matrix's own Checkpoint Manager on the instance desktop is the better place.</span>" +
+        '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + s.models.length) + "</button></div>"
+      : "");
+  }
+  const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
+  const total = sel.reduce((a, m) => a + (m.size || 0), 0);
+  let sum = sel.length ? sel.length + " selected to download: <b>" + gbs(total) + "</b>" : "Tick models to download them.";
+  if (s.free !== null && s.free !== undefined) {
+    sum += " &middot; free on the instance: " + gbs(s.free);
+    if (total > s.free) sum += ' <b class="bad">(not enough room)</b>';
+  }
+  if (sel.length && s.storage_cost) sum += " &middot; storage about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + "/month while the instance exists";
+  if (sel.length && s.down_cost) sum += " &middot; download traffic about $" + (total / 1073741824 * s.down_cost).toFixed(2);
+  if (!s.instance) sum += ' &middot; <span class="warn">no running instance to download to</span>';
+  document.getElementById("m-sum").innerHTML = sum;
+  document.getElementById("m-go").disabled = !sel.length || !s.instance;
+  if (s.instance && !mChecked) { mChecked = true; act("models-check").then(loadModels).catch(() => {}); }
+  clearTimeout(mTimer);
+  if (s.busy) mTimer = setTimeout(loadModels, 3000);
+}
+async function addModel() {
+  const box = document.getElementById("m-link");
+  say("Looking it up…", "ok");
+  try { await act("models-add", { link: box.value }); box.value = ""; } catch (e) {}
+  loadModels();
+}
+async function downloadModels() {
+  const s = mState;
+  const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
+  const total = sel.reduce((a, m) => a + (m.size || 0), 0);
+  let text = "Download " + sel.length + " model(s), " + gbs(total) + ", to instance " + s.instance + "?\n\n" +
+    "They take up paid storage for as long as the instance exists" +
+    (s.storage_cost ? " (about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + " per month)" : "") + ".";
+  if (s.down_cost) text += "\nDownload traffic: about $" + (total / 1073741824 * s.down_cost).toFixed(2) + ".";
+  if (s.free !== null && total > s.free) text += "\n\nWARNING: only " + gbs(s.free) + " is free on the instance.";
+  if (!confirm(text)) return;
+  await act("models-download", { ids: sel.map(m => m.id) });
+  loadModels();
+}
+async function delRemote(id) {
+  if (confirm("Delete this model file from the instance? It stays in your list, so you can download it again later."))
+    { await act("models-delete-remote", { id }); loadModels(); }
+}
+async function saveTok(kind) {
+  const box = document.getElementById("tok-" + kind + "-in");
+  await act("save-token", { kind, value: box.value }); box.value = ""; loadModels();
+}
+function readImportFile(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { document.getElementById("m-import").value = r.result; importModels(); };
+  r.readAsText(f);
+}
+async function importModels() {
+  const out = document.getElementById("m-import-result");
+  out.innerHTML = '<span class="muted">Importing and looking up each model… this can take a few seconds per model.</span>';
+  try {
+    const msg = await act("models-import", { text: document.getElementById("m-import").value });
+    out.innerHTML = '<span class="ok">' + esc(msg) + "</span>";
+  } catch (e) { out.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; }
+  mShowAll = true;                     // after an import, show the whole list
+  loadModels();
+}
+loadModels();
+setInterval(() => { if (!mState || !mState.busy) loadModels(); }, 30000);
+refresh().then(costs);
+setInterval(refresh, 15000);
+setInterval(costs, 60000);
+</script>
+</body>
+</html>
+"""
+
+
+LOG_FILE = Path(__file__).resolve().parent / "terminal.txt"
+LOG_MAX_BYTES = 1024 * 1024   # above this, the log moves to terminal.old.txt
+
+
+_HOME = str(Path.home())
+_HOME_RE = re.compile("|".join(re.escape(h) for h in sorted({_HOME, Path.home().as_posix()}, key=len, reverse=True)),
+                      re.I) if len(_HOME) > 3 else None
+
+
+# Prompt texts never go into terminal.txt (a log that may be shared): the prompts of this session's
+# generations are replaced by <prompt> / <negative prompt> in anything written to the log.
+_prompt_texts = {}
+
+
+def _hide_prompts(text):
+    for secret, label in sorted(_prompt_texts.items(), key=lambda kv: -len(kv[0])):
+        if secret in text:                    # not inside another word: the prompt "cat" leaves "location" alone
+            text = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(secret), lambda _m, label=label: label, text)
+    return text
+
+
+def _tilde(text):
+    """C:\\Users\\<name>\\Pictures -> ~\\Pictures, so the log does not show your user name."""
+    return _HOME_RE.sub("~", text) if _HOME_RE else text
+
+
+class _Tee:
+    """Writes to the screen and to the log file at the same time."""
+
+    def __init__(self, stream, log):
+        self.stream, self.log = stream, log
+
+    def write(self, text):
+        self.stream.write(text)
+        try:
+            self.log.write(_hide_prompts(_tilde(text)))
+            self.log.flush()
+        except Exception:
+            pass
+        return len(text)
+
+    def flush(self):
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def start_log(argv):
+    """Append this run's output to terminal.txt, so Claude can read it."""
+    try:
+        if LOG_FILE.is_file() and LOG_FILE.stat().st_size > LOG_MAX_BYTES:
+            LOG_FILE.replace(LOG_FILE.with_name("terminal.old.txt"))
+        new = not LOG_FILE.is_file()
+        log = open(LOG_FILE, "a", encoding="utf-8")
+    except OSError:
+        return  # logging is a convenience; never stop SMACLE for it
+    if new:
+        log.write("SMACLE's log, for troubleshooting. It can contain instance numbers, addresses and model names:\n"
+                  "read it before you share it with anyone.\n")
+    log.write("\n===== %s  smacle %s  (version %s) =====\n" % (
+        datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), " ".join(argv[1:]), VERSION))
+    log.flush()
+    sys.stdout = _Tee(sys.stdout, log)
+    sys.stderr = _Tee(sys.stderr, log)
+    original_input = builtins.input
+
+    def logged_input(prompt=""):
+        # Print the question ourselves: on Windows, input() writes it straight
+        # to the console, bypassing the log.
+        sys.stdout.write(str(prompt))
+        sys.stdout.flush()
+        answer = original_input("")
+        try:
+            log.write(_tilde(answer) + "\n")
+            log.flush()
+        except Exception:
+            pass
+        return answer
+
+    builtins.input = logged_input
+
+
+BILLING_FIELDS = ["credit", "autobill_threshold", "balance_threshold_enabled", "balance_threshold", "has_billing"]
+
+
+def cmd_billing():
+    """Show only the billing-related fields; the reply also holds the API key
+    and personal details, which are never printed."""
+    me = call("GET", "/v0/users/current")
+    me = me if isinstance(me, dict) else {}
+    for name in BILLING_FIELDS:
+        print("%-28s %r" % (name, me.get(name, "(not in reply)")))
+    print("Auto top-up is %s." % ("ON" if me.get("autobill_threshold") not in (None, "", 0, "0") else "OFF"))
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] == "ui":
+        cmd_ui()   # double-clicking smacle.bat opens the screen
+        return
+    if argv[1] in ("-h", "--help", "help"):
+        print("SMACLE version %s" % VERSION)
+        print(__doc__)
+        return
+    argv = list(argv)
+    local_port = COMFY_PORT
+    if "--port" in argv:
+        i = argv.index("--port")
+        if i + 1 >= len(argv) or not argv[i + 1].isdigit():
+            sys.exit("--port needs a number, for example: smacle tunnel --port 8189")
+        local_port = int(argv[i + 1])
+        del argv[i:i + 2]
+    cmd = argv[1]
+    arg = argv[2] if len(argv) > 2 else None
+    needs_id = {"stop": cmd_stop, "start": cmd_start, "destroy": cmd_destroy,
+                "ssh-attach": cmd_ssh_attach,
+                "tunnel": lambda i: cmd_tunnel(i, local_port),
+                "clean-outputs": cmd_clean_outputs, "uv-clean": cmd_uv_clean}
+    if cmd in ("version", "--version", "-v"):
+        print("SMACLE version %s" % VERSION)
+    elif cmd == "status":
+        cmd_status()
+    elif cmd == "stop-all":
+        cmd_stop_all()
+    elif cmd == "volumes":
+        cmd_volumes()
+    elif cmd == "templates":
+        cmd_templates()
+    elif cmd == "ssh-keys":
+        cmd_ssh_keys()
+    elif cmd == "billing":
+        cmd_billing()
+    elif cmd == "ssh-setup":
+        cmd_ssh_setup()
+    elif cmd == "pubkey":
+        cmd_pubkey()
+    elif cmd == "shell":
+        rest = argv[2:]
+        if rest and rest[0].isdigit():
+            instance_id, rest = rest[0], rest[1:]
+        else:
+            instance_id = pick_instance(cmd)
+        cmd_shell(instance_id, " ".join(rest) if rest else None)
+    elif cmd in needs_id:
+        if arg is None:
+            arg = pick_instance(cmd)
+        elif not arg.isdigit():
+            sys.exit("'%s' is not an instance number, for example: smacle %s 12345" % (arg, cmd))
+        needs_id[cmd](arg)
+    else:
+        sys.exit("Unknown command '%s'. Type: smacle help" % cmd)
+
+
+if __name__ == "__main__":
+    start_log(sys.argv)
+    try:
+        main(sys.argv)
+    except SystemExit as exit_:
+        # Messages passed to sys.exit() are printed by Python after main()
+        # returns; print them here so they also end up in the log.
+        if exit_.code not in (None, 0) and not isinstance(exit_.code, int):
+            print(exit_.code, file=sys.stderr)
+            raise SystemExit(1)
+        raise

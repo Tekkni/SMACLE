@@ -1,0 +1,406 @@
+# SMACLE - changelog
+
+Version numbers: MAJOR.MINOR.PATCH
+- PATCH: a fix or small change
+- MINOR: a new capability (PATCH starts again at 0)
+- MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
+
+## 0.47.0 - 10 November 2026
+- Model list: the same model added through two Civitai sites (civitai.com and civitai.red, for example) stood in the list twice (user feedback). civitai.com, .green and .red serve the same files, so the same version (and file) now counts as one entry whichever site the link came from. Double entries already in the list are removed once at start (the first stays and keeps a tick mark if either had one); the log says which.
+- Verified on a real instance on 10 November (RTX 5080, Stability Matrix image), with 0.46.2 / 0.46.3 and SMACLE for Stability Matrix 0.8.1: generating, "Send images straight here" (nothing left on the instance), Cancel of a running download, the look-up of a LoRA that is not in the list, model downloads after the fixes of 0.46.0, and Stability Matrix Inference through the stand-in including the maker's notes in its console.
+
+## 0.46.3 - 10 November 2026
+- Follow-up to 0.46.2. The download that "hung" had in fact run: its file was complete on the instance afterwards (the user). So the download starts fine and only the answer to SMACLE went missing; why is not known yet. When starting gives no answer within 2 minutes, SMACLE now looks whether the download is running on the instance and, if so, follows it as usual instead of calling it failed and starting the next one on top of it.
+
+## 0.46.2 - 10 November 2026
+- Downloads that stayed on "waiting" (user feedback, on a fresh instance; cause not found: the log showed no download had started). Starting a download on the instance had no time limit, so an SSH call that never came back left the whole queue waiting without a word. Now it gives up after 2 minutes, marks that download as failed with the reason, says so in the log, and goes on with the next one. The two small commands that put the token files on the instance and remove them have a 1 minute limit as well. This shows what happens; it does not by itself cure a connection that hangs.
+
+## 0.46.1 - 10 November 2026
+- Comments only: a personal name removed from four comments in the code, for the clean copy in SMACLE_DEV. No change in behaviour.
+
+## 0.46.0 - 10 November 2026
+Review by Claude Fable 5.2 (asked for by the user); every fix below was first reproduced with a test, then tested again.
+- Security: your Civitai API key and Hugging Face token are only sent to the real sites. Until now any host with "civitai" or "huggingface.co" somewhere in its name counted (for example civitai.example.org), so a crafted link could receive the key, also in the download on the instance. Now: exactly civitai.com / civitai.green / civitai.red and huggingface.co, or a subdomain of those.
+- Security: file names from Civitai, from a link or from an imported list can no longer point outside the models folder on the instance ("..", absolute paths and control characters are removed; sub-folders still work).
+- Security: links must be https (file://, http:// and others are refused with a clear message).
+- Security: SMACLE's pages tell the browser that no other page may show them inside a frame (X-Frame-Options, frame-ancestors) and not to guess content types (nosniff).
+- "Identify via Civitai" for a checkpoint: only a real "not found" (404) is remembered. A passing problem at Civitai (for example 503) was stored for good as "not found on Civitai"; now you get "try again in a moment", as LoRAs already did.
+- terminal.txt: hiding prompts no longer changes other words. A short prompt such as "cat" turned "location" into "lo<prompt>ion"; now only the prompt as whole words is replaced.
+- Vast.ai's ComfyUI image is recognised by its service file alone. The check also wanted /workspace/ComfyUI, which is only copied there during the first boot, so a very fresh instance was taken for a Stability Matrix image without ComfyUI. The "ComfyUI was not found" message now also says to wait a minute on a fresh instance.
+- Small: two outdated texts corrected; the list of images sent over the websocket no longer grows without end.
+- Not changed, noted in CLAUDE.md: no general time limit on commands to the instance; /workspace and port 18188 fixed for Vast.ai's image (to settle in the real test); double helper code in the two pages.
+
+## 0.45.0 - 10 November 2026
+- First step towards instances without Stability Matrix: SMACLE recognises Vast.ai's own ComfyUI image (the "ComfyUI" template, image vastai/comfyui) next to a Stability Matrix image, by looking once over SSH. On Vast.ai's image ComfyUI already runs as a service on the instance's port 18188: the tunnel goes there, SMACLE does not start ComfyUI itself, "Restart ComfyUI" restarts that service, the ComfyUI log and the attention in use come from its own log, and automatic stop looks at the right queue. While such an instance is still setting itself up on its first start, the screen says so and SMACLE keeps checking (up to 20 minutes). Stability Matrix images work exactly as before.
+- Not yet for Vast.ai's image (next step): model downloads and the model list, bringing images home, RES4LYF, the attention setting, and the desktop button.
+- Based on Vast.ai's open source image (github.com/vast-ai/base-image, ComfyUI derivative) and docs.vast.ai; tested here with simulated instances, not yet on a real one.
+
+## 0.44.2 - 9 November 2026
+- Generate: "Suggested settings" and "Maker's notes" are one panel at a time again; opening one closes the other.
+- Maker's notes: the everyday words "simple" and "normal" no longer count as settings words on their own; they picked up an introduction line ("a simple merge") as if it were about settings. Lines that mention a scheduler, CFG, steps and so on still show.
+
+## 0.44.1 - 9 November 2026
+- Prompts never in terminal.txt (the user's rule). SMACLE already only logged "job(s) sent … (model …)"; as a safety net, the prompt and negative prompt of this session's generations are now replaced by <prompt> / <negative prompt> in anything written to terminal.txt, for example if an error message from ComfyUI ever quoted them. The screen itself still shows the full message.
+
+## 0.44.0 - 9 November 2026
+- Generate: "Maker's notes" button next to "Suggested settings" (the user's idea: many makers put their recommended settings on the model page). For the chosen checkpoint (exact version) SMACLE reads its Civitai page through the API and shows: the lines of the version notes and model description that are about settings (CFG, steps, sampler, scheduler, resolution, clip skip, hires …), what the maker's example images were made with (most common values), and both texts in full (folded). Shown only; nothing is filled in, because makers write this freely. Needs SMACLE to know the model's page (from your model list, or "Identify via Civitai"). Read once per version per session. The button opens and closes the panel.
+- Fields used, as documented by Civitai (developer.civitai.com): description (model, HTML), modelVersions.description, modelVersions.images.meta.
+
+## 0.43.0 - 8 November 2026
+- Generate: new tick box under Seed and batch, "Send images straight here (nothing saved on the instance)". The workflow then ends with ComfyUI's own SaveImageWebsocket node (it ships with ComfyUI): the finished image comes back over the websocket the same way previews do, SMACLE saves it in your SMACLE folder, and nothing is written on the instance, so there is nothing to clean up there. SMACLE writes the workflow into the image ("prompt", as ComfyUI's own SaveImage does). Off by default for now; greyed out when the instance's ComfyUI lacks the node. Idea from Mohnjiles (Stability Matrix). If the connection drops exactly while an image is sent, that image is lost: there is no copy on the instance.
+
+## 0.42.2 - 8 November 2026
+- "Delete images on instance" counted ComfyUI's empty marker file (_output_images_will_be_put_here) as an image, so it said "1 generated file, about 0 MB" when there were none, while bringing home rightly found nothing. The count, the delete and the testing command clean-outputs now leave that file out; the size is the size of the images themselves.
+
+## 0.42.1 - 8 November 2026
+- Generate: the ticker line under the image (GPU, VRAM, last image, attention) was squeezed and partly hidden once there were thumbnails (the user's screenshot). Only the image itself shrinks now; the lines under it keep their height. In a very low window the card scrolls instead of hiding things.
+- "Suggested settings" opens and closes with the same button again, and closes by itself after "Use this".
+
+## 0.42.0 - 8 November 2026
+- Generate: a LoRA that is not in your model list (for example installed via Stability Matrix) is looked up on Civitai by its fingerprint (SHA256 on the instance), once per file. While that runs it says "finding page…"; then you get the "model page ↗" link and its trigger words, or "not on Civitai". The answer is remembered, so the file is not fingerprinted again. If the look-up fails (no tunnel yet, Civitai busy), it is tried again after the lists are reloaded.
+
+## 0.41.0 - 8 November 2026
+- Generate: a LoRA from your model list shows a "model page ↗" link next to its weight (the user's idea), so you can quickly check its page, for example for advice on the weight. LoRAs that are not in your list have no link.
+
+## 0.40.2 - 8 November 2026
+- Cancel did not stop a download (user feedback: pressed it several times, the green message came, the download kept going; Stop all did work). Two causes found and fixed:
+  - Cancel only left a note for the download's own check, which runs between progress look-ups over SSH. On a slow connection such a look-up could take long, so the check did not come. Cancel now stops the download on the instance straight away itself.
+  - Cancel on a download that was just starting (still shown as "waiting") took it off the list, but the download then started anyway.
+- A download being stopped shows "stopping…" instead of its percentage, and the Cancel button goes away.
+- A progress look-up over SSH gives up after 60 s, and SSH gives up connecting after 20 s, so one bad moment no longer holds up the downloads.
+
+## 0.40.1 - 8 November 2026
+- "Stop all downloads" pressed while a download was still starting (the user's first test of 0.40.0): the download started on the instance just after the stop, and was only stopped 3 seconds later. If SMACLE was closed within those seconds, it kept running on the instance. A download now checks for a stop straight after it has started.
+
+## 0.40.0 - 8 November 2026
+A review round: everything checked again, without assumptions (the user approved the whole list).
+- Automatic stop counts a running model download as activity, so an instance no longer stops in the middle of a download (also downloads started before SMACLE was restarted).
+- "Stop all downloads" and "Restart ComfyUI" no longer stop their own command halfway. The pattern they used to find processes on the instance also matched the command itself, so it was killed too: Stop all left the partial files behind, and Restart skipped its short wait for the old ComfyUI to end.
+- settings.json (your settings and your model list) is written in one go (a temporary file, then swapped in), and changes are made one at a time. Before, two changes at the same moment (a background look-up and a click) could undo each other, and a crash while writing could leave a broken file. An unreadable settings.json is kept as settings.unreadable.json before anything overwrites it.
+- Model pages and trigger words are looked up once per model per session: a model Civitai does not know (any more) is no longer asked about on every refresh.
+- "Identify via Civitai" handles file names with special characters safely.
+- Stopping an instance (by hand or by automatic stop) or deleting it also closes its desktop tunnel, not only the ComfyUI tunnel.
+- Your Civitai / Hugging Face tokens are removed from the instance once the last download in the queue has finished (before, they stayed there until you cleared a token).
+- terminal.txt writes your home folder as ~ (so your Windows user name is not in it), and a new terminal.txt starts with a note to read it before sharing it.
+- Generate: errors and refusals from ComfyUI are also written to terminal.txt.
+- Generate: the disclaimer is now at the bottom of the Generate page too.
+- Generate: "Community settings" is now "Suggested settings", and every text says where it comes from. Pony, NoobAI and Anima follow their model cards (with a link); the others say they are a starting point, not an official recommendation. Anima: er_sde with 30-50 steps and CFG 4-5, beta57 (RES4LYF) as an option, and a Turbo preset (CFG 1, 8-12 steps), all from its model card; the res_multistep + beta57 preset stays, now labelled as a community combination that is not on the card; "an empty negative prompt is common" is gone (the card gives a negative prompt). Pony's card gives no CFG, and the text says so. The CLIP skip hint now says that Pony's card asks for 2 and to check your model's page.
+- Removed a claim that was never measured: that Civitai limits the speed per connection (also in the 0.34.0 entry below). What was measured: 17.6 MB/s from Civitai with 4 connections.
+
+## 0.39.0 - 8 November 2026
+- Choice of Civitai site: civitai.com, civitai.green or civitai.red (user feedback: SMACLE must know which one to pull from). In Generate's Civitai panel ("Site") and on the main screen under Tokens; one setting for both. Browsing, base-model and type lists, look-ups by fingerprint, "Get" and adopted files use it. Links you paste keep their own site. A refused download still tries civitai.red once if it came from another site.
+
+## 0.38.1 - 8 November 2026
+- Civitai panel without a search word showed almost nothing (user feedback: Illustrious embeddings, only one result): the list asked for "most downloaded, period: month", and Civitai's period means "only models from this period", so older classics such as Lazy Embeddings were left out. It now asks for all time (checked by the user in the Civitai API).
+- Small files show KB / MB instead of "0 MB" / "0.00 GB" (embeddings are often under 1 MB).
+
+## 0.38.0 - 8 November 2026
+- Models card: the model list is folded in by default (user feedback: tidier). Its button says "Your model list: N models, M on the instance" (plus "downloads running" when so). It opens by itself while something downloads or failed, and after an import; the 10-model limit with "Show all" stays.
+
+## 0.37.2 - 8 November 2026
+- Models card rows are a fixed grid again (0.37.0 broke them: the × fell onto its own line): name, folder, status, action button, ×. While downloading the status shows "50% · 17.6 MB/s" and the action button is "Cancel"; on the instance it is "Delete on instance".
+
+## 0.37.1 - 8 November 2026
+- The import section now says it also takes a list exported with "Export list" (smacle-models.conf): "Import models: your exported list, your old download script, or links".
+
+## 0.37.0 - 8 November 2026
+- Generate: "Insert LoRA" next to "Insert embedding": adds the LoRA to the LoRA list and, if its maker gives trigger words (Civitai "trained words"), adds those to the prompt; if not (e.g. turbo LoRAs) it says so. Each LoRA row shows its trigger words with an "insert" link.
+- Slider LoRAs (recognised by "slider" in the name or file name) get a slider from -3 to +3, starting at 0, next to a box where a bigger value can be typed for LoRAs that support it.
+- Civitai panel: the type filter uses Civitai's own type names (from /api/v1/enums), with readable labels: "Embeddings (Textual Inversion)" now finds embeddings.
+- Trigger words are remembered for Civitai models in your list (older entries get them in the background).
+- Models card: the download percentage and MB/s stay on one line.
+
+## 0.36.1 - 8 November 2026
+- The user saw "curl: (92) HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR" (0.33.0, curl downloader; Civitai's servers sometimes break HTTP/2 streams). The Python downloader (since 0.35.0) uses HTTP/1.1 and resumes; the curl fallback now also uses HTTP/1.1 and retries up to 8 times, resuming where it stopped.
+
+## 0.36.0 - 8 November 2026
+- First start: the disclaimer appears prominently in a window that must be accepted ("I understand and accept") before using SMACLE. Accepted once per installation: the note (disclaimer_accepted.txt) is kept next to SMACLE itself, not in .smacle, so a new installation shows it again even when .smacle stayed; updating to a newer version in the same folder does not. The text stays in the footer as before.
+
+## 0.35.0 - 8 November 2026
+- Cancel a download: a "Cancel" button next to a running or waiting download stops it on the instance (the whole process group) and removes the partial file. "Stop all downloads" in the Models card stops every download on the instance, also ones started before SMACLE was restarted.
+- Downloads no longer hang (user feedback: stuck at 37% for 5 minutes): a connection that stays silent for 30 s is dropped and resumed where it stopped, with a fresh storage link from Civitai (those links are signed and expire). 4 connections instead of 8.
+- Before deleting an instance, a check window: the models on the instance from your list (ticked = downloaded again on a new instance), and files that came another way (e.g. via Stability Matrix) — tick those and SMACLE fingerprints them (SHA256) and looks them up on Civitai; found ones join your list, files Civitai does not know are named before you confirm. Then type the instance number as before.
+- "Export list" saves your model list as smacle-models.conf (models.conf format; it can be imported again). The list itself is kept in .smacle as before.
+- After an import the whole list is shown (no 10-model limit) so you can check it.
+
+## 0.34.0 - 8 November 2026
+- Faster model downloads (user feedback: downloads were slow). curl fetched a file over one connection. A small downloader (Python standard library, sent along with each download, nothing to install) now fetches one file over 8 connections at once, each a different part, with retries that resume where they stopped; when a server does not allow parts it uses one connection, and without Python it falls back to curl. The API key is only sent to Civitai/Hugging Face itself, never to the storage server it redirects to.
+- The download speed (MB/s) shows next to the percentage, in the Models card and in Generate's Civitai panel.
+
+## 0.33.0 - 8 November 2026
+- Instead of one "free version" (which was a Krea2 version for the user's Anima LoRA), a refused Civitai download now shows a list of all versions you may download, each with its base model; versions for the same base model as yours come first and are marked "same base model". Pick one and press "Use this version instead". "Get" in Generate also prefers the same base model.
+
+## 0.32.1 - 8 November 2026
+- Civitai's data did not mark the user's AddMicroDetails v2.0 as Early Access, so the free-version offer did not appear. Now, whenever Civitai refuses a version, SMACLE asks the download address of the other versions directly (newest first, without downloading, up to 6) and offers the first one you may download, with the same "Use the free version … instead" button.
+
+## 0.32.0 - 8 November 2026
+- Early Access on Civitai: SMACLE now looks up the newest version of the same model that anyone may download. In the Models card a refused Early Access download shows "Use the free version <name> instead" (adds it ticked, in the same folder; the early one is unticked). "Get" in Generate's Civitai panel takes the newest free version straight away and says so. Adding an Early Access link with "Look up and add" warns right away.
+
+## 0.31.0 - 8 November 2026
+- A Civitai download refused with 401/403 (user feedback: AddMicroDetails_Anima_v2, 403 although the key is set) is now looked into instead of always saying "set your token": no key → asks for it; version in Early Access → says so, with the end date (paid downloads only for now); otherwise SMACLE retries once via civitai.red (where mature models download) and remembers that domain when it works; if that fails too, it points to the model page (maker restrictions, mature-content setting).
+
+## 0.30.1 - 8 November 2026
+- Ticker: the attention shown was wrong after a VAE had loaded. ComfyUI also logs "Using pytorch attention in VAE", which the ticker took as the main attention. Those VAE lines are now skipped, and the check runs every 20 s instead of every minute. (the user's ComfyUI did start with --use-sage-attention.)
+
+## 0.30.0 - 8 November 2026
+- "ComfyUI extras" gets an Attention choice (the user saw "attention: pytorch" in the ticker): ComfyUI's default, SageAttention, FlashAttention, PyTorch attention, xformers or split attention, each with a one-line explanation. SMACLE adds the matching launch flag when it starts ComfyUI, but only if the needed package is really installed (otherwise ComfyUI starts with its default and the log says so). "Check instance" shows per choice whether it is installed; when SageAttention is chosen but missing, "Install SageAttention 1.0.6" installs it into ComfyUI's venv. Takes effect after "Restart ComfyUI".
+
+## 0.29.1 - 8 November 2026
+- Models card shows at most 10 models: busy ones, then the ones on the instance, then ticked ones, then the rest. With more than 10 a line says "Showing 10 of N", points to Stability Matrix's own Checkpoint Manager for big libraries, and has a "Show all N" / "Show fewer" button.
+- The columns (folder, status, "Delete on instance") line up in every row.
+
+## 0.29.0 - 8 November 2026
+- Balance alarm (the user's idea): at the right of SMACLE Generate's bottom status line, "Warn me below [x] hours of balance" (on by default, 1 hour). When the balance would last less than that at the current rate, a pop-up says so once, with the balance, the rate and what happens when it runs out (auto top-up on or off). It comes back only after the balance has recovered above the limit. Works on the main screen too.
+
+## 0.28.0 - 8 November 2026
+- SMACLE Generate, top right: "ComfyUI log" opens a panel at the bottom with ComfyUI's log on the instance, refreshed every 2 s (with "follow" to stay at the newest line), and "Restart ComfyUI" (asks first; opens the log so you can watch it start).
+- A ticker under the preview: GPU, VRAM in use, it/s (measured from ComfyUI's progress messages), step x of y, time left, elapsed, the duration of the last image, and which attention ComfyUI uses (sage, pytorch, xformers…, read from its start log), so you can see whether SageAttention is active.
+
+## 0.27.1 - 8 November 2026
+- Generate: the reload button next to the model list now also reloads the sampler and scheduler lists (new schedulers such as RES4LYF's beta57 appear after a ComfyUI restart). "Use this" in Community settings refuses settings the lists do not offer, instead of leaving an empty field.
+- The VAE list no longer shows ComfyUI's special "pixel_space" entry (for models that work without a VAE; not what you want here).
+- "Show ComfyUI log" is always available next to "Restart ComfyUI", and starts with a summary of custom nodes that loaded or failed (IMPORT FAILED).
+
+## 0.27.0 - 8 November 2026
+- Generate can use models without a built-in text encoder (the user's test with AnimaIka v5.0 failed with "clip input is invalid: None"). Under Model: "Text encoder" (with its encoder type) and "VAE", both "From the checkpoint" by default. The recipe then adds a CLIPLoader and/or VAELoader. Lists and encoder types come from the ComfyUI on the instance.
+- For Anima, Flux, Z-Image and Qwen models SMACLE suggests a likely text encoder, encoder type and VAE from the files on the instance (for Anima: a Qwen3 / Anima text encoder, type "anima" or "cosmos", a Qwen-Image / Wan VAE); check them. CLIP skip is ignored with a separate text encoder.
+
+## 0.26.0 - 8 November 2026
+- Generate, Model: under the model list SMACLE shows the base model (Illustrious, Pony, Anima, …) with a link to its page. Known from your model list (Civitai base model, also looked up for older entries); for other files "Identify via Civitai" fingerprints the file on the instance (SHA256) and asks Civitai (by-hash); the answer is remembered. Types that need a separate text encoder (Anima, Flux, Z-Image, Qwen, …) get a clear note that Generate's basic recipe does not support them yet.
+- Generate, Sampler: "Community settings" shows 1-2 common settings for the model's base model (sampler, scheduler, steps, CFG, CLIP skip) with a one-line reason each, and "Use this" fills them in. Settings that this ComfyUI lacks (e.g. beta57 without RES4LYF) say so instead.
+- Main screen, new "ComfyUI extras" card: "Install RES4LYF when it is missing" (on by default). Checked just before SMACLE starts ComfyUI: git clone into custom_nodes plus its requirements in ComfyUI's venv (pip, or SM's uv when the venv has no pip). Log: /workspace/smacle-res4lyf.log.
+
+## 0.25.0 - 8 November 2026
+- Civitai panel: a base-model filter (Illustrious, NoobAI, Pony, SDXL, SD 1.5, Anima, Z-Image, Flux and all others), for both favourites and search, so you no longer get "everything". The list comes live from Civitai (GET /api/v1/enums, BaseModel), popular ones first; your choice is remembered in this browser.
+
+## 0.24.2 - 8 November 2026
+- Civitai panel: items that are not models (workflows, wildcards, poses and the like) no longer get a "Get" button but "not a model"; their name still links to their page. Seen in the user's real favourites (first test against the real Civitai: works).
+
+## 0.24.1 - 8 November 2026
+- Taken out again: adding --use-sage-attention automatically (user feedback: SageAttention is his own choice, not SMACLE's job). "Restart ComfyUI" stays.
+
+## 0.24.0 - 8 November 2026
+- When SMACLE starts ComfyUI on the instance, it adds --use-sage-attention by itself if SageAttention is installed in ComfyUI's venv (SM's own launch options are not used when SMACLE starts ComfyUI). The log line shows it.
+- New "Restart ComfyUI" button next to "Close tunnel": stops the ComfyUI that SMACLE started and starts it again, e.g. after installing a Python package in SM.
+
+## 0.23.1 - 8 November 2026
+- Model names are links (with an arrow) to their page on Civitai or Hugging Face, so you can check it is the right model (Civitai can be confusing). Older Civitai entries look up their page once in the background. The results in Generate's Civitai panel are links too.
+
+## 0.23.0 - 8 November 2026
+- Models card: "Check for updates" asks Civitai, per Civitai model in your list, whether a newer version exists (Civitai lists a model's versions newest first). A model with a newer version shows "Newer version on Civitai: <name>" with an "Add newer version" button: the new version is added right below it, ticked, in the same folder; the old one stays in the list, unticked, so nothing disappears without you choosing. Hugging Face and other links are not checked.
+- Civitai entries now also remember their model id and version id (older entries get them on the first check).
+
+## 0.22.1 - 8 November 2026
+- The button is now called "Open instance desktop" (clearer, the user's suggestion).
+
+## 0.22.0 - 8 November 2026
+- New "Open desktop" button on a running instance (the user's request: no more switching to the Vast.ai website). It opens the instance's own desktop (KasmVNC, port 3000 on the instance) in a new tab at http://127.0.0.1:8191, through a private SSH tunnel of its own, so no public port is needed. Separate from the ComfyUI tunnel, so the desktop also works before ComfyUI is installed or started. The tunnel closes with SMACLE.
+
+## 0.21.5 - 8 November 2026
+- Fold-out sections (Tokens, Import) now look like buttons: a border, a coloured arrow, "(click to open)" while closed, and a highlight on hover (user feedback: the small arrows were not recognisable as clickable). The import text box follows the dark theme.
+
+## 0.21.4 - 8 November 2026
+- A browser tab left open from an earlier SMACLE start now reloads itself as soon as it talks to the new SMACLE (the user's idea). Before, such a tab kept the old page and the old security key, so its buttons were refused ("Not allowed") without a clear sign; that is the likely reason the import seemed to do nothing. Every answer carries a session id (X-Smacle-Session); a page that sees a different one reloads. Pages were already sent with no-store, so the browser cache itself was not the problem.
+
+## 0.21.3 - 8 November 2026
+- Import shows its result (or the problem) right under the import box and keeps it there, and writes each attempt to terminal.txt (characters read, links found, models added, problems). Windows line endings in imported files are handled.
+
+## 0.21.2 - 8 November 2026
+- Import: the file chooser no longer filters on file types (Windows hid .sh files), and a file can also be dragged onto the import box.
+
+## 0.21.1 - 8 November 2026
+- Import is plainer and broader (user feedback: not everyone sees .sh and .conf as the same thing). The Models card's "Import models from your old download script or a list of links" now has a file chooser and understands: a models.conf list, the old download-models.sh (its download_civitai_url / download_hf lines, with the folder taken from the script's *_DIR variable), or any text with Civitai or Hugging Face links. Extras such as custom nodes are skipped.
+- Civitai links on another Civitai domain (such as civitai.red) keep that domain, and a fileId in the link (a specific file of a version) is kept.
+
+## 0.21.0 - 8 November 2026
+- SMACLE Generate gets a "Get models from Civitai" panel under the settings (the user's request for the empty space there): a small browser with "My favourites" (the models you bookmarked on Civitai; needs your API key) and "Search" (all, checkpoints, LoRAs or embeddings; without a query the most downloaded of the month). Each result shows a thumbnail (blurred when Civitai marks it mature; click to show), type, base model and size, and a "Get" button that adds it to your model list and downloads it to the instance straight away (after a confirmation about paid storage). Download progress shows in the panel; when downloads finish, the model, LoRA and embedding lists reload themselves.
+- Without a Civitai API key the panel first shows where to get one (profile picture > Account settings > API Keys > + Add API key) and a field to paste it.
+- Civitai's public API has no download history, so favourites take its place.
+
+## 0.20.0 - 8 November 2026
+- New: Models card on the main screen, the click version of download_models.sh.
+  - Paste a Civitai link (model page, with or without modelVersionId, or a download link) or a Hugging Face file link (/blob/ or /resolve/), or any direct link. SMACLE looks up name, type and size first (Civitai API; Hugging Face X-Linked-Size), without downloading.
+  - The type picks Stability Matrix's shared folder (StableDiffusion, Lora, Embeddings, VAE, ESRGAN, ControlNet, TextEncoders, DiffusionModels, LyCORIS); changeable per model.
+  - Your list is saved on this PC; tick models, see the total size, free space on the instance, storage cost per month and download traffic cost, then "Download selected to instance" (with a confirmation).
+  - Downloads run on the instance itself (curl, resumable, detached, one after another) with progress per model; "Check instance" shows what is already there; "Delete on instance" removes a file there and keeps it in your list.
+  - Tokens for Civitai and Hugging Face are stored only on this PC and handed to the instance as a root-only header file over SSH's input: never on a command line, never in terminal.txt. A refused download (401/403) says which token is needed.
+  - Import of models.conf lines (source|identifier|category|filename).
+- SMACLE Generate: a reload button next to the model list fetches models, LoRAs and embeddings again after a download.
+
+## 0.19.2 - 8 November 2026
+- SMACLE Generate fits the window (the user's request): no page scrolling on screens wider than 900 px. The image and live preview scale to the space left, the settings column scrolls on its own when needed, the result thumbnails sit in one row. Prompt boxes are a line shorter (they can still be dragged larger). Narrow windows keep the normal scrolling layout.
+
+## 0.19.1 - 8 November 2026
+- SMACLE Generate shows a compact status line below the panels with the essentials of the main screen: instance, GPU, status and price; tunnel; spent this session, balance and hours left; auto top-up (red when OFF); auto-stop (off, or idle minutes of the limit); last images brought home. Refreshes every 15 s (costs every 60 s).
+
+## 0.19.0 - 8 November 2026
+- New: SMACLE Generate, SMACLE's own basic text-to-image screen (the user's request), modelled on Stability Matrix Inference and common community settings. Opens from the main screen ("Open SMACLE Generate") once ComfyUI answers through the tunnel; address http://127.0.0.1:8190/generate.
+  - Model (checkpoints on the instance), CLIP skip (default 2, usual for Illustrious/Pony).
+  - Multiple LoRAs, each with its own weight; embeddings inserted into the prompt or negative prompt (`embedding:name`).
+  - Sampler, scheduler, steps, CFG; size presets (SDXL buckets and SD 1.5) plus free width x height with a swap button.
+  - Seed (-1 = random; "Use this seed" on a result), batch size and batch count.
+  - Live preview with a progress bar, Stop (removes waiting runs and interrupts the running one), a gallery of this session's results.
+  - Defaults follow the Illustrious community: Euler a, 25 steps, CFG 5.5, 832 x 1216, quality tags and a standard negative prompt. The last used settings are remembered.
+- How it works: SMACLE builds the ComfyUI workflow in code for each run (as SM Inference does) and sends it to ComfyUI's API through the tunnel; a small built-in WebSocket client receives progress and previews. Finished images are copied to this PC at once (Pictures\SMACLE\Text2Img); the automatic bringing-home then recognises them and removes them from the instance. Every run gets a unique file name (SMACLE_<date-time>_<run>_<n>).
+
+## 0.18.1 - 8 November 2026
+- Vast.ai's rate limit (HTTP 429 "API requests too frequent", about 10 requests in a short window) was hit: the screen's 3-second refresh while waiting for ComfyUI, the background checks and every SSH command each asked Vast.ai for the instance list. Now one answer is reused for 5 seconds (cleared straight after start/stop/delete), and a 429 is retried after the wait Vast.ai asks for (up to 3 times) instead of shown as an error.
+- Waiting for ComfyUI stops after 3 minutes: the screen then says ComfyUI did not answer, with "Show ComfyUI log" and "Try again", instead of asking forever.
+
+## 0.18.0 - 8 November 2026
+- Opening the tunnel now also starts ComfyUI on the instance when it is not running, over SSH and without Stability Matrix: it finds the ComfyUI that SM installed (folder with main.py, comfy/ and venv/), runs it with its own venv, `--listen 127.0.0.1 --port 8188 --preview-method auto`, detached from the SSH session. Models come via SM's extra_model_paths.yaml, outputs via SM's output link. A ComfyUI that is already running (e.g. started in SM) is left alone. Log: /workspace/smacle-comfyui.log, PID in /workspace/smacle-comfyui.pid.
+- The screen says what is happening (checking, starting, running), has a "Show ComfyUI log" button, and explains when ComfyUI is not installed yet (install it once with SM in the instance's desktop).
+- The tunnel no longer floods the window with "channel open failed: Connection refused" while ComfyUI is still starting (ssh LogLevel=QUIET for the tunnel).
+
+## 0.17.0 - 8 November 2026
+- Bringing images home (requirement 2): a new "Your images" card and a "Bring images home" button per instance. Finished images in Text2Img (ComfyUI's output) and Inference on the instance are streamed to this PC over SSH (one tar stream), every copy is checked by size, and only the checked files are then deleted on the instance. Files younger than 10 seconds are skipped (may still be written); a name that already exists locally with different content gets " (2)". Default folder: Pictures\SMACLE\<Text2Img|Inference>.
+- Automatic: while the tunnel is open and ComfyUI answers, new images come home every 30 seconds. ON by default, switchable in the card.
+- "Delete generated images" is now "Delete images on instance" and warns that images not yet brought home are lost.
+- The "ARE YOU SURE?" dialog for automatic stop is shorter, so its first line no longer scrolls out of view.
+- A browser closing a connection halfway (refresh, closed tab) no longer puts a long error in the window and terminal.txt.
+
+## 0.16.4 - 7 November 2026
+- Calmer wording where people tend to panic first and read afterwards: the "GPU rented by someone else" message now opens with "Nothing is lost: your files are safe", and the red auto-stop warning gets a small grey line saying the instance is not gone for good (Vast.ai starts it again once the GPU is free). The loud warning itself stays.
+
+## 0.16.3 - 7 November 2026
+- Automatic stop now warns loudly (the user's request): ticking the box shows a red "CAREFUL: you can lose your instance for the time being!" panel, and saving it ON asks "ARE YOU SURE?" with the explanation (anyone can rent the GPU while it is stopped; restarting can take hours; files stay on its disk).
+
+## 0.16.2 - 7 November 2026
+- Starting a stopped instance whose GPU has meanwhile been rented by someone else (Vast.ai: 'resources_unavailable', 'state change queued') now gives a plain explanation: the start is queued and happens by itself once the GPU is free, with GPU costs running again from then; or delete and rent another instance. Other refusals show Vast.ai's message instead of raw data.
+- The Automatic stop card now warns that a stopped instance's GPU may be rented by someone else, so restarting can have to wait.
+
+## 0.16.1 - 7 November 2026
+- A stopped instance now shows "stopped: storage costs only" instead of its running price per hour (Vast.ai keeps reporting that price after a stop).
+- Verified on a real instance: automatic stop (5 minutes) stopped an idle instance; Vast.ai then reports it as "exited".
+
+## 0.16.0 - 7 November 2026
+- New, opt-in (off by default): automatic stop. In the screen's "Automatic stop" card you choose 5 to 720 minutes; while SMACLE's window is open it checks every minute, over SSH, whether ComfyUI on each running instance has a generation running or queued. An instance that stays idle (empty queue, or ComfyUI not running) for that long is stopped (not deleted; storage keeps costing). Each instance shows "Auto-stop: idle for X min, stops at N min". If the check cannot reach an instance, it never stops it on a guess.
+
+## 0.15.1 - 7 November 2026
+- Starting SMACLE now checks whether the other SMACLE really answers, instead of trusting the lock file (which stays behind when the window is closed with its X). If nothing answers, it says "Waiting for the port to become free ..." and starts as soon as it can (up to 30 s), instead of wrongly saying "already running". If another program holds the port, it says so.
+- Verified on Windows (0.15.0): a second start while SMACLE runs says "already running", opens the screen and closes.
+
+## 0.15.0 - 7 November 2026
+- A newer SMACLE now takes over from an older one that is still running: it asks the old one to stop (its tunnel closes too), waits for the port and says "Replaced SMACLE <old> with <new>". The same version started twice just opens the existing screen. After an update, simply double-click smacle.bat again. (Idea: the user.) The running SMACLE leaves its version and a secret in `.smacle\ui_lock.json`, so only SMACLE on this PC can ask it to stop.
+- Port handling reworked: 0.14.3's exclusive mode could block a restart for minutes on Windows (Microsoft docs: an exclusive port stays unavailable until old connections are fully closed). Now Windows simply runs without address reuse (Windows then refuses a second listener), and Linux/macOS keep address reuse (which never allows two listeners there).
+- Old SMACLE windows from before 0.15.0 do not understand the stop request; close those by hand once.
+
+## 0.14.3 - 7 November 2026
+- Fix: starting SMACLE several times made several copies share port 8190 on Windows, and the browser kept talking to the oldest one (so a new version or the disclaimer did not show, even after a hard refresh). Now only one SMACLE can own the port; a second start says "SMACLE is already running in another window", opens the existing screen and closes itself.
+
+## 0.14.2 - 7 November 2026
+- Disclaimer extended: use of Vast.ai is governed by Vast.ai's own terms of service; SMACLE is independent and not affiliated with or endorsed by Vast.ai.
+
+## 0.14.1 - 7 November 2026
+- Disclaimer at the bottom of SMACLE's screen: provided "as is", the end user is solely responsible for their actions, input and output (including Vast.ai costs and generated content), no liability of any kind.
+
+## 0.14.0 - 7 November 2026
+- The Costs card now shows prominently whether Vast.ai's auto top-up is ON or OFF, and roughly how many hours the balance lasts at the current rate. When it is OFF, the card turns red and explains (from Vast.ai's billing docs) that at zero balance instances are stopped, also mid-generation, and that after a short grace period instances and their data are deleted if no card is saved. Below 3 hours left it adds "Your balance runs out soon". The low-balance e-mail alert threshold is shown too.
+- Field meaning (inferred, consistent with the user's account where auto top-up is off): `autobill_threshold` None = auto top-up off; `balance_threshold_enabled`/`balance_threshold` = the low-balance e-mail alert. `billing` now also prints `has_billing` (card saved) and an ON/OFF line.
+
+## 0.13.1 - 7 November 2026
+- New test command `billing`: shows only the balance and the fields `autobill_threshold`, `balance_threshold_enabled`, `balance_threshold`, to find out which one reflects Vast.ai's auto top-up (the user has it switched off). Nothing else from the account reply is printed.
+
+## 0.13.0 - 7 November 2026
+- New on SMACLE's screen: a Costs line, refreshed every minute: money spent since SMACLE started (from the change in the Vast.ai account balance, so GPU, storage and bandwidth are all included), the current hourly rate of running instances, and the balance. Idea from Mohnjiles. Vast.ai's reply for the balance also contains the API key; SMACLE takes only the balance and never shows or logs the rest.
+
+## 0.12.1 - 7 November 2026
+- The download-cache notice is now accurate: Stability Matrix's own "Purge automatically" only cleans the cache on the machine where that Stability Matrix runs. SM on your own PC cannot clean the instance's cache; SMACLE's button does (pointed out by Mohnjiles).
+
+## 0.12.0 - 7 November 2026
+- New: SMACLE's own screen. Double-click `smacle.bat` (or run `smacle ui`) and it opens in the browser at http://127.0.0.1:8190, served only on this PC. No typing needed:
+  - Set-up: paste the Vast.ai API key (checked with Vast.ai before it is saved, stored only in the user folder), create and register SMACLE's SSH key with one button.
+  - Instances: status and price, start, stop, delete (type the number to confirm), open/close the tunnel to ComfyUI on port 8189 with a clickable link once ComfyUI answers.
+  - Clean-up: delete generated images on the instance and clean the download cache, each showing the amount first and asking for confirmation.
+  - A notice about the roughly 23 GB download cache (paid storage) with "Don't show this again" (remembered in `.smacle\settings.json`).
+  - Safety: only reachable from this PC, and buttons need a secret code per session, so other websites cannot press them.
+- The test commands keep working; `smacle help` shows them.
+
+## 0.11.1 - 7 November 2026
+- terminal.txt now also contains the questions SMACLE asks (on Windows they bypassed the log; only the answers were logged).
+- Verified on a real instance: `clean-outputs` deleted 7 generated files (about 9 MB); `uv-clean` correctly reported an already empty cache (SM's automatic purge was on).
+
+## 0.11.0 - 7 November 2026
+- Every run appends its screen output (and typed answers) to `terminal.txt` next to the script, with a header showing date, time, command and version, so Claude can read it without copy-pasting. Above 1 MB the log moves to `terminal.old.txt`. Not logged: what happens inside an interactive `smacle shell`.
+- `shell <instance> <command>` now captures the output, so it is logged as well.
+
+## 0.10.0 - 7 November 2026
+- New: `clean-outputs` shows how many generated images (and how many MB) are on the instance, in Images/Text2Img (ComfyUI's output), Images/Inference and ComfyUI/temp, and deletes them after you type 'yes'. Folders stay; 'input' is left alone.
+- New: `uv-clean` shows the size of the uv download cache on the instance and cleans it after you type 'yes', the same way SM does (`UV_CACHE_DIR=... uv cache clean`).
+- Verified on a real instance: `tunnel --port 8189` and the "To see the GUI go to" line work.
+
+## 0.9.0 - 7 November 2026
+- `tunnel --port N` puts ComfyUI on another port on this PC (default stays 8188), so SMACLE can later run next to a local ComfyUI.
+- `tunnel` now checks whether ComfyUI really answers through the tunnel and then prints "To see the GUI go to: http://127.0.0.1:<port>", the same line ComfyUI prints, which Stability Matrix can use later to detect startup.
+- New: `shell` opens a terminal on the instance in this window, and `shell <instance> <command>` runs a single command, so the browser terminal is no longer needed.
+
+## 0.8.1 - 6 November 2026
+- Vast.ai requires quotes around template values with spaces. `pubkey` now prints the key with quotes, and the image's `svc-sshd/run` strips surrounding quotes and whitespace, so it works whether or not Vast.ai removes them.
+- Verified: the dev image with the SSH server builds successfully via GitHub Actions.
+- Verified end to end on a real instance: `status` shows the direct SSH port, `tunnel` connects, and ComfyUI opens at http://localhost:8188. Step 1 of the plan (SSH key + tunnel) is done.
+
+## 0.8.0 - 6 November 2026
+- The template's Entrypoint mode gives no SSH, so the dev image gets its own SSH server (see `repo-files/`: `Dockerfile.dev` + s6 service `svc-sshd`, key login only, key from the `SMACLE_PUBKEY` template variable).
+- `status` and `tunnel` now find SSH the way vast-cli does: a direct port 22 mapping first, Vast.ai's SSH proxy as fallback.
+- `tunnel` keeps a separate known-hosts file per instance, so a new instance's new host key does not cause warnings.
+- New: `pubkey` shows SMACLE's public key, ready to paste into the template.
+- Verified against the real API: `stop` without a number works.
+
+## 0.7.0 - 6 November 2026
+- `stop`, `start`, `destroy`, `tunnel` and `ssh-attach` no longer need an instance number when there is only one instance that fits (e.g. `smacle stop` stops the one running instance). With several, SMACLE lists them and asks for the number; it never guesses. `destroy` still asks you to type the number to confirm.
+
+## 0.6.0 - 6 November 2026
+- New: `tunnel <instance>` opens a private SSH tunnel so ComfyUI on the instance is reachable at http://localhost:8188 on this PC, without exposing it to the internet. Uses SMACLE's own key and the SSH address from the API.
+- `volumes` rounds the size (30 GB instead of 29.999999999999947 GB).
+- Verified against the real API: `volumes`, `ssh-setup`, `ssh-attach` and `ssh-keys` work.
+
+## 0.5.1 - 6 November 2026
+- New: `ssh-attach <instance>` attaches SMACLE's key to an instance that already existed before the key was added to the account.
+
+## 0.5.0 - 6 November 2026
+- New: `ssh-keys` shows the SSH keys on your Vast.ai account (look-up only).
+- New: `ssh-setup` creates SMACLE's own SSH key (`.smacle\smacle_ed25519`, so existing keys in `.ssh` are left alone) and, after you type 'yes', adds its public half to your Vast.ai account. Skips anything that is already done.
+
+## 0.4.0 - 6 November 2026
+- Removed `offers`. Decision: renting is done by hand on the Vast.ai website, which already has good filters. SMACLE takes over once an instance is running. What was learned about searching offers is kept in CLAUDE.md in case it returns.
+
+## 0.3.3 - 6 November 2026
+- `offers` now also filters on host reliability (90%+) and maximum rental duration (1 day+), matching the user's website filters. A 56% reliable host had slipped through.
+- Reliability is shown as a percentage, like on the website.
+
+## 0.3.2 - 6 November 2026
+- `offers` now prices offers with 40 GB of storage instead of 75 GB (75 came from the old volume; 40 GB is the user's minimum working space).
+
+## 0.3.1 - 6 November 2026
+- `offers` showed "0 match" without saying why. It now counts the reasons offers were rejected, and `smacle offers all` lists every offer the server returned with its total price, GPU-only price, storage cost, driver and verdict.
+
+## 0.3.0 - 6 November 2026
+- `offers` no longer depends on a volume. It searches Vast.ai for offers matching `OFFER_SEARCH` at the top of the script: 1x RTX 3090, driver 580+, Europe plus nearby Eurasia (TR, GE, AM, AZ, marked with a latency note), max $0.190/hour including 75 GB storage, verified hosts only, cheapest first.
+- Filters are applied by the server and double-checked locally. The command only looks; it never rents.
+
+## 0.2.5 - 6 November 2026
+- The volume list now asks for `owner=me&type=all_volume`, as the official vast-cli does. (The earlier empty result turned out to be correct: there is no volume rented.)
+- Tested against the real API: `status` and `templates` work.
+
+## 0.2.4 - 6 November 2026
+- `smacle.bat` now tidies up: on every start it removes older `smacle_v*.py` files (and the old `smacle.py`) from its own folder, but only if the current version is actually present.
+
+## 0.2.3 - 6 November 2026
+- All code, messages, comments and documentation are now in British English, ready to be shared with the Stability Matrix developers later.
+- Personal details removed from the script's help text; template names are now a clearly marked setting (`TEMPLATE_NAMES`).
+
+## 0.2.2 - 6 November 2026
+- The script is now called `smacle_v<version>.py`, so the version number is in the file name.
+- New: `smacle.bat` always starts the current version. Type `smacle status` instead of `python smacle.py status`.
+
+## 0.2.1 - 6 November 2026
+- The instance overview (`status`) now uses the new Vast.ai address `/api/v1/instances/`; the old one returned error 410.
+- Fetches the list in pages (Vast.ai returns at most 25 at a time).
+- New command `version`; the version number is also shown at the top of `help`.
+
+## 0.2.0 - 6 November 2026
+- New look-up-only commands that cost nothing: `volumes`, `templates`, `offers`.
+- The API key now lives outside the shared folder (`C:\Users\<name>\.smacle\vast_api_key.txt`); the script refuses to start if a key file is found in the project folder.
+
+## 0.1.0 - earlier (claude.ai chat)
+- First version: `status`, `start`, `stop`, `stop-all`, `destroy`.

@@ -1,0 +1,95 @@
+# SMACLE for Stability Matrix - changelog
+
+A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI on a Vast.ai instance,
+without changing Stability Matrix. Its own version numbers (smacle_sm_v<version>.py); it uses SMACLE's
+code (the newest smacle_v*.py in the same folder).
+
+## 0.9.1 - 10 November 2026
+- 0.9.0 confirmed in Stability Matrix: the chosen model now stays (user feedback). The text encoder did the same, and the
+  HiresFix upscaler now and then. Same cause in the same function (clipModelsSource and modelUpscalersSource are
+  rebuilt from local files only), so the mirror now also makes stand-ins in Data\Models\TextEncoders (what
+  DualCLIPLoader offers) and Data\Models\ESRGAN (what UpscaleModelLoader offers). Tested with a simulated instance.
+
+## 0.9.0 - 10 November 2026
+- In Inference the chosen Anima model went blank every time the Inference page was shown again, for example after a
+  look at the console, and after generating (user feedback). Cause, from Stability Matrix's source (commit 87dced7):
+  showing the Inference page refreshes the model index (InferenceViewModel.OnLoaded), and on that event
+  InferenceClientManager.ResetSharedProperties rebuilds the diffusion-model list from local files only, before the
+  instance's models are added again; a model that only exists on the instance drops out for a moment and the picker
+  loses its choice. (The checkpoint list already has a guard for exactly this; the diffusion-model list has not.)
+  The mirror now also makes empty stand-ins in Data\Models\DiffusionModels for what UNETLoader offers on the
+  instance, so those models count as local and stay. The Anima links are made before the mirror, so new ones are
+  included at the same launch. Tested with a simulated instance; not yet confirmed in Stability Matrix itself.
+
+## 0.8.1 - 10 November 2026
+- The tunnel and the live log follow SMACLE's instance kind (needs SMACLE 0.45.0 or newer): on Vast.ai's own ComfyUI
+  image the tunnel goes to port 18188 and the log is that image's own ComfyUI log. Not yet on that image: the mirror
+  (VAE, LoRA, embedding and custom-node stand-ins), the Anima links and the clean-up; they only know the Stability
+  Matrix image's folders and do nothing elsewhere. Tested with a simulated instance only.
+
+## 0.8.0 - 10 November 2026
+- Security: a checkpoint file name containing $(...) was run as a command on the instance while making the Anima
+  link (found in review, reproduced with a test). The name is now quoted everywhere.
+- Clean-up only empties ComfyUI's temp folder. Stability Matrix's Inference ends its workflow with a PreviewImage
+  node (Stability Matrix source, ComfyNodeBuilderExtensions.SetupOutputImage), which writes to temp, so that is where
+  its images are. The output folders are left alone: images made another way and not yet brought home are safe.
+  (Correction: 0.6.0 assumed Inference saved to the output folder.)
+
+## 0.7.0 - 9 November 2026
+- Maker's notes in Stability Matrix's console (user feedback: the "cook's instructions" next to the model). When ComfyUI on the
+  instance loads a checkpoint for the first time this session (seen in its log), the lines about settings from the
+  model's Civitai page and what the maker's example images used are shown as [SMACLE] lines. Read only: Stability
+  Matrix's fields are not filled in and the prompt is never touched. Needs SMACLE 0.44.0 or newer and a known Civitai
+  page; otherwise the console says how to identify the model once. Shows up during the first generation with that model.
+
+## 0.6.1 - 9 November 2026
+- After a fresh start of the instance, ComfyUI takes about a minute to answer; meanwhile every knock through the tunnel
+  printed "channel 2: open failed: connect failed: Connection refused", which looked like an error. The tunnel is
+  quiet now, as SMACLE's own tunnel already was, and the console says ComfyUI is starting and to wait.
+
+## 0.6.0 - 8 November 2026
+- Requirement 2 for this route (user feedback: simple, 3 minutes): Stability Matrix fetches each image as soon as it is done and
+  keeps its own copy, but left the original on the instance. Every minute, generated images on the instance older than
+  3 minutes are now deleted there (same folders as SMACLE: Images/Text2Img, Images/Inference, ComfyUI's temp), and the
+  console says how many.
+
+## 0.5.0 - 8 November 2026
+- The user's wish: ComfyUI's log in Stability Matrix's console. After the ready line, the log of the ComfyUI on the instance
+  (the one SMACLE started) follows live, lines marked [instance], progress bars as one line per update. ComfyUI's own
+  "To see the GUI go to" line is reworded, so Stability Matrix does not take it for a new start. If the connection
+  drops, following starts again after 5 seconds.
+
+## 0.4.0 - 8 November 2026
+- User feedback: LoRAs work when typed in the prompt (a Turbo LoRA), RES4LYF's beta57 shows up, but the <lora:...> suggestions
+  stay empty and embeddings are not seen. Stability Matrix's source: those suggestions come only from its own local
+  Lora, LyCORIS and Embeddings folders.
+- The mirror now also puts empty stand-ins in the local Lora folder (names from ComfyUI's LoraLoader list) and
+  Embeddings folder (files listed on the instance). Same rules as for VAEs: only empty files it made itself are removed.
+
+## 0.3.0 - 8 November 2026
+- The user's first generation through Inference reached ComfyUI on the instance, which refused it: Stability Matrix's
+  Anima workflow loads the model with UNETLoader ("unet_name: 'Animaika_v50.safetensors' not in []"), and that only
+  looks in diffusion_models (Data/Models/DiffusionModels), while the file sits in StableDiffusion.
+- At launch, Anima checkpoints SMACLE knows (base model "Anima..." from the model list or an earlier look-up) get a
+  symbolic link in DiffusionModels on the instance: same file, no extra disk space. Unknown checkpoints are left alone.
+- Verified the same day: Stability Matrix's Inference made an Anima image on the instance and showed it. UNETLoader loads the linked checkpoint file.
+
+## 0.2.0 - 8 November 2026
+- First real test: Stability Matrix connected Inference and showed the checkpoints and text encoder from the
+  instance, but no VAEs, and no custom nodes. Cause, from Stability Matrix's source: its VAE list comes only from
+  its own local Models/VAE folder, and installed custom nodes are only looked for in the local custom_nodes folder.
+- Mirror at every launch: an empty stand-in file per VAE on the instance (names asked from ComfyUI there), and per
+  custom node a stand-in folder (with .git/config holding the same git address, when there is one). A list of what
+  was made is kept in .smacle_mirror.json; only those empty files and marked folders are ever removed again.
+- The neat fix belongs in Stability Matrix itself (ask the server for VAEs, as it does for LoRAs): a point for the
+  Stability Matrix developers.
+
+## 0.1.0 - 8 November 2026
+- First try. smacle_sm_main.py takes the place of main.py in a ComfyUI package installed in Stability Matrix
+  (ComfyUI's own main.py is kept as main_comfyui.py). Launching that package in Stability Matrix then:
+  finds your running instance, starts ComfyUI there if needed, opens a private tunnel on the port Stability
+  Matrix expects (its --port launch option, else 8188) and prints ComfyUI's "To see the GUI go to" line,
+  so Stability Matrix connects Inference. Stopping the package closes the tunnel.
+- Why this can work (Stability Matrix source, commit 87dced7): Inference connects to the running ComfyUI
+  package at the host/port of its launch options; results come back over HTTP (/view), not from the folder.
+- Tested here with a fake ComfyUI and a local stand-in for ssh; not yet in Stability Matrix itself.
