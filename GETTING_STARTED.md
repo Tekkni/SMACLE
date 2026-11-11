@@ -26,8 +26,8 @@ screen at `http://127.0.0.1:8190`. Only your own PC can reach that page.
 SMACLE never rents for you.
 
 - **Route A, Vast.ai's own template (no image to build):** choose the template named "ComfyUI" (image
-  `vastai/comfyui`), a GPU, and a disk of 40 GB or more. Leave the template as it is. *This route is new and not
-  yet tried on a real instance; see README.md for what does not work there yet.*
+  `vastai/comfy`), a GPU, and a disk of 40 GB or more. Leave the template as it is. *This route is not yet tried
+  end to end on a real instance; see README.md for what does not work there yet.*
 - **Route B, a Stability Matrix image with an SSH server:** everything in SMACLE works, but you need such an
   image; `docs/DEVELOPER_BRIEF.md` describes it.
 
@@ -41,12 +41,11 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    setting itself up, and keeps checking.
 2. Press **Open SMACLE Generate**. Choose a model, type a prompt, press **Generate**. A live preview appears.
 3. Tick "Send images straight here (nothing saved on the instance)" under Seed and batch if you want the images
-   to come directly to your PC (folder `Pictures\SMACLE`). Otherwise use **Bring images home** on the main screen
-   (route B only for now).
+   to come directly to your PC (folder `Pictures\SMACLE`). Otherwise use **Bring images home** on the main screen.
 
-Models: on route B, paste a Civitai or Hugging Face link in the model list on the main screen and press
-**Download selected to instance**. On route A this does not work yet; use what the template provides (its own
-ComfyUI-Manager, or its provisioning options) to get a model onto the instance.
+Models: paste a Civitai or Hugging Face link in the model list on the main screen and press **Download selected to
+instance**. SMACLE puts each file in the right folder for the kind of instance (on route A ComfyUI's own `models`
+folders, on route B Stability Matrix's shared folders).
 
 ## 5. When you are done
 

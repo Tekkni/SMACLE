@@ -20,3 +20,5 @@ jobs:
         run: python tests/test_core.py
       - name: Instance kinds (Stability Matrix image, Vast.ai's ComfyUI image)
         run: python tests/test_instance_kinds.py
+      - name: Model and image folders per instance kind
+        run: python tests/test_vast_folders.py

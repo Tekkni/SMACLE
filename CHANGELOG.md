@@ -5,6 +5,12 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.49.0 - 11 November 2026
+- Vast.ai's own ComfyUI template (image `vastai/comfy`): model downloads and bringing images home now work there too, the author's choice of route for a public release. On that image ComfyUI keeps everything in `/workspace/ComfyUI`: your list's categories are put in ComfyUI's own folders (StableDiffusion in `models/checkpoints`, Lora and LyCORIS in `models/loras`, Embeddings, VAE, ESRGAN in `models/upscale_models`, ControlNet, TextEncoders in `models/text_encoders`, DiffusionModels in `models/diffusion_models`; names from ComfyUI's `folder_paths.py`). The same goes for the model list check, the check before deleting an instance, "Identify via Civitai", cancelling and Stop all. Images are brought home from ComfyUI's `output` folder into the same `Text2Img` folder on your PC as before; "Delete images on instance" empties `output` and `temp`. Stability Matrix images work exactly as before.
+- Still not for Vast.ai's image: RES4LYF, the attention choice, the desktop button.
+- Tested: 10 new checks (`tests/test_vast_folders.py`) with a simulated instance, and the 28 earlier ones. Not yet run on a real instance of the template.
+- Documents: the template's image is `vastai/comfy` (earlier written as `vastai/comfyui`, the name in the image's own README); see correction 7 in `docs/SOURCE_REFERENCES.md`.
+
 ## 0.48.0 - 11 November 2026
 - Fixed file name: the program is now `smacle.py` (was `smacle_v<version>.py`), and each release is a git tag (`0.48.0`), because Stability Matrix installs and updates packages from tags (request from the Stability Matrix developers). The version stays visible on SMACLE's screen and in `VERSION`. `smacle.bat` only starts `smacle.py` now; it no longer looks for and removes older numbered copies. Older numbered copies next to it are no longer used and can be deleted by hand.
 - Tested: the 28 checks in `tests/`, and starting the script. Not yet run on a real instance; nothing in how SMACLE works with an instance changed.

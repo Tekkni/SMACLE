@@ -78,7 +78,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.48.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.49.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -542,7 +542,7 @@ def confirm(question):
 
 
 def cmd_clean_outputs(instance_id):
-    code, out = run_remote(instance_id, _outputs_count_cmd())
+    code, out = run_remote(instance_id, _outputs_count_cmd(instance_id))
     lines = out.split()
     if code != 0 or len(lines) < 2:
         sys.exit("Could not look at the instance:\n%s" % out.strip())
@@ -551,13 +551,13 @@ def cmd_clean_outputs(instance_id):
         print("There are no generated images on instance %s. Nothing to do." % instance_id)
         return
     print("On instance %s: %s file(s), about %s MB, in:" % (instance_id, count, megabytes))
-    for d in OUTPUT_DIRS:
+    for d in output_dirs(instance_id):
         print("    " + d)
     print("This permanently deletes them on the instance; files on this PC are not touched.")
     if not confirm("Delete them?"):
         print("Cancelled, nothing has been deleted.")
         return
-    code, out = run_remote(instance_id, _outputs_delete_cmd())
+    code, out = run_remote(instance_id, _outputs_delete_cmd(instance_id))
     print("Done: the generated images on instance %s have been deleted." % instance_id)
 
 
@@ -799,7 +799,7 @@ echo "STARTED $C $ATTN_FLAG"
 
 # Two kinds of instance (source for "vast": github.com/vast-ai/base-image, derivatives/pytorch/derivatives/comfyui):
 #   "sm"   - an image with Stability Matrix: ComfyUI installed by SM, started by SMACLE on port 8188.
-#   "vast" - Vast.ai's own ComfyUI image (vastai/comfyui, the "ComfyUI" template): no Stability Matrix needed;
+#   "vast" - Vast.ai's own ComfyUI image (vastai/comfy on Docker Hub, the "ComfyUI" template): no Stability Matrix needed;
 #            ComfyUI runs as a supervisor service on 127.0.0.1:18188, log in /var/log/portal/comfyui.log.
 KINDS = {
     "sm": {"label": "Stability Matrix image", "comfy_port": COMFY_PORT, "log": COMFY_LOG},
@@ -834,6 +834,52 @@ def remote_comfy_port(instance_id):
 
 def comfy_log_path(instance_id):
     return KINDS[instance_kind(instance_id)]["log"]
+
+
+# Where models and images are, per kind. On Vast.ai's image ComfyUI uses its own folders under
+# ${WORKSPACE}/ComfyUI (its README.template.md and etc/vast_agents/comfyui.md); the folder names per
+# type are ComfyUI's own (folder_paths.py: checkpoints, loras, vae, ...). SMACLE keeps Stability
+# Matrix's names for the categories in your list, and translates them here.
+VAST_COMFY_DIR = "/workspace/ComfyUI"
+COMFY_FOLDERS = {"StableDiffusion": "checkpoints", "Lora": "loras", "LyCORIS": "loras", "Embeddings": "embeddings",
+                 "VAE": "vae", "ESRGAN": "upscale_models", "ControlNet": "controlnet",
+                 "TextEncoders": "text_encoders", "DiffusionModels": "diffusion_models"}
+COMFY_CATEGORIES = {folder: category for category, folder in COMFY_FOLDERS.items() if category != "LyCORIS"}
+
+
+def _is_vast(instance_id):
+    return instance_id is not None and instance_kind(instance_id) == "vast"
+
+
+def models_root(instance_id=None):
+    return VAST_COMFY_DIR + "/models" if _is_vast(instance_id) else MODELS_ROOT
+
+
+def model_folder(category, instance_id=None):
+    """The folder (under models_root) for a category from your list."""
+    if _is_vast(instance_id):
+        return COMFY_FOLDERS.get(category) or _safe_filename(category, "checkpoints")
+    return category if category in MODEL_CATEGORIES else _safe_filename(category, "StableDiffusion")
+
+
+def category_of_folder(folder, instance_id=None):
+    """The other way round, for files found on the instance."""
+    return COMFY_CATEGORIES.get(folder, folder) if _is_vast(instance_id) else folder
+
+
+def output_dirs(instance_id=None):
+    """Folders with generated images (for counting and deleting); 'input' is left alone."""
+    if _is_vast(instance_id):
+        return [VAST_COMFY_DIR + "/output", VAST_COMFY_DIR + "/temp"]
+    return OUTPUT_DIRS
+
+
+def fetch_dirs(instance_id=None):
+    """Folders whose images are brought home, with the sub-folder they get on this PC. ComfyUI's own
+    output folder is "Text2Img" on both kinds, so images from either end up in the same place."""
+    if _is_vast(instance_id):
+        return {"Text2Img": VAST_COMFY_DIR + "/output"}
+    return FETCH_DIRS
 
 
 VAST_COMFY_STATE = r"""
@@ -1101,20 +1147,20 @@ def ui_close_tunnel():
 OUTPUT_PLACEHOLDER = "_output_images_will_be_put_here"   # ComfyUI's empty marker file: not an image
 
 
-def _outputs_count_cmd():
+def _outputs_count_cmd(instance_id=None):
     """Shell command that prints: number of generated files, their size in MB (placeholder left out)."""
-    dirs = " ".join("'%s'" % d for d in OUTPUT_DIRS)
+    dirs = " ".join(shlex.quote(d) for d in output_dirs(instance_id))
     return ("find %s -type f ! -name '%s' -printf '%%s\\n' 2>/dev/null | "
             "awk '{n++; s+=$1} END {print n+0, int(s/1048576+0.5)}'" % (dirs, OUTPUT_PLACEHOLDER))
 
 
-def _outputs_delete_cmd():
-    dirs = " ".join("'%s'" % d for d in OUTPUT_DIRS)
+def _outputs_delete_cmd(instance_id=None):
+    dirs = " ".join(shlex.quote(d) for d in output_dirs(instance_id))
     return "find %s -type f ! -name '%s' -delete 2>/dev/null; true" % (dirs, OUTPUT_PLACEHOLDER)
 
 
 def ui_outputs_info(instance_id):
-    code, out = guarded(run_remote, instance_id, _outputs_count_cmd())
+    code, out = guarded(run_remote, instance_id, _outputs_count_cmd(instance_id))
     parts = out.split()
     if code != 0 or len(parts) < 2:
         raise UiError("Could not look at the instance. Is it running?")
@@ -1122,7 +1168,7 @@ def ui_outputs_info(instance_id):
 
 
 def ui_delete_outputs(instance_id):
-    guarded(run_remote, instance_id, _outputs_delete_cmd())
+    guarded(run_remote, instance_id, _outputs_delete_cmd(instance_id))
     print("Generated images deleted on instance %s." % instance_id)
     return "The generated images on the instance have been deleted. Files on this PC are untouched."
 
@@ -1162,12 +1208,13 @@ def fetch_outputs(instance_id, command_for=None):
     """Copy finished images from the instance to this PC, check every copy, and only
     then delete those files on the instance. Returns (count, bytes, problems)."""
     command_for = command_for or (lambda cmd: remote_cmd(instance_id, cmd))
+    folders = fetch_dirs(instance_id)
     with _fetch_lock:
         # 1. What is there? (size, path) per finished file, NUL-separated.
         listing = subprocess.run(command_for(
             "for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' ! -newermt '%d seconds ago' "
             "-printf '%%s\\t%%p\\0'; done; true"
-            % (" ".join("'%s'" % d for d in FETCH_DIRS.values()), FETCH_SETTLE_SECONDS)),
+            % (" ".join(shlex.quote(d) for d in folders.values()), FETCH_SETTLE_SECONDS)),
             capture_output=True, stdin=subprocess.DEVNULL)
         if listing.returncode != 0:
             raise UiError("Could not look at the instance. Is it running?")
@@ -1193,10 +1240,10 @@ def fetch_outputs(instance_id, command_for=None):
                     if not member.isfile():
                         continue
                     remote = "/" + member.name
-                    label = next((k for k, d in FETCH_DIRS.items() if remote.startswith(d + "/")), None)
+                    label = next((k for k, d in folders.items() if remote.startswith(d + "/")), None)
                     if wanted.get(remote) != member.size or label is None:
                         continue                              # changed meanwhile: next round
-                    rel = remote[len(FETCH_DIRS[label]) + 1:]
+                    rel = remote[len(folders[label]) + 1:]
                     local = (root / label / rel).resolve()
                     if root.resolve() not in local.parents:   # never write outside the folder
                         continue
@@ -1580,10 +1627,11 @@ def ui_identify_model(body):
     iid = _tunnel["instance"] or _model_target()
     if not name or not iid:
         raise UiError("Open the tunnel to an instance first.")
+    folders = ("%s/checkpoints %s/diffusion_models" % (models_root(iid), models_root(iid)) if guarded(_is_vast, iid)
+               else "%s/StableDiffusion %s/Packages/*/models/checkpoints" % (MODELS_ROOT, SM_DATA))
     code, out = guarded(run_remote, iid,
-        "for d in %s/StableDiffusion %s/Packages/*/models/checkpoints; do "
-        "[ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
-        % (MODELS_ROOT, SM_DATA, shlex.quote(name), shlex.quote(name)))
+        "for d in %s; do [ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
+        % (folders, shlex.quote(name), shlex.quote(name)))
     digest = out.strip().splitlines()[-1] if out.strip() else ""
     if len(digest) != 64:
         raise UiError("Could not find or read that file on the instance.")
@@ -1716,10 +1764,11 @@ def ui_identify_lora(body):
     known = load_settings().get("lora_lookup", {})
     if name in known:
         return known[name]
+    folders = ("%s/loras" % models_root(iid) if guarded(_is_vast, iid)
+               else "%s/Lora %s/LyCORIS %s/Packages/*/models/loras" % (MODELS_ROOT, MODELS_ROOT, SM_DATA))
     code, out = guarded(run_remote, iid,
-        "for d in %s/Lora %s/LyCORIS %s/Packages/*/models/loras; do "
-        "[ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
-        % (MODELS_ROOT, MODELS_ROOT, SM_DATA, shlex.quote(name), shlex.quote(name)))
+        "for d in %s; do [ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
+        % (folders, shlex.quote(name), shlex.quote(name)))
     digest = out.strip().splitlines()[-1] if out.strip() else ""
     if len(digest) != 64:
         raise UiError("Could not find or read that LoRA on the instance.")
@@ -2127,7 +2176,7 @@ def gen_image_file(rel):
 
 # ---- Models: download models straight to the instance (the click version of download_models.sh) ----
 # Your list lives on this PC (settings.json), so a fresh instance gets your set back in one go.
-# Files land in Stability Matrix's shared folders, which ComfyUI reads via extra_model_paths.yaml.
+# Files land in Stability Matrix's shared folders (SM image) or in ComfyUI's own models folder (Vast.ai's image).
 MODELS_ROOT = SM_DATA + "/Models"
 MODEL_CATEGORIES = ["StableDiffusion", "Lora", "Embeddings", "VAE", "ESRGAN", "ControlNet",
                     "TextEncoders", "DiffusionModels", "LyCORIS"]
@@ -2513,19 +2562,20 @@ def ui_models_inventory(body):
     iid = str(body.get("id"))
     names = " -o ".join("-iname '*.%s'" % e for e in MODEL_EXTENSIONS)
     code, out = guarded(run_remote, iid, "cd %s 2>/dev/null && find . -type f \\( %s \\) -printf '%%s\\t%%P\\n' 2>/dev/null; true"
-                        % (MODELS_ROOT, names))
+                        % (shlex.quote(models_root(iid)), names))
     files = []
     for line in out.splitlines():
         if "\t" not in line or "/" not in line:
             continue
         size, rel = line.split("\t", 1)
-        category, filename = rel.split("/", 1)
+        folder, filename = rel.split("/", 1)
         if size.isdigit():
-            files.append({"category": category, "filename": filename, "size": int(size)})
-    listed = {(m["category"], m["filename"]): m for m in _models()}
+            files.append({"category": category_of_folder(folder, iid), "folder": folder, "filename": filename,
+                          "size": int(size)})
+    listed = {(model_folder(m["category"], iid), m["filename"]): m for m in _models()}
     known, unknown = [], []
     for f in files:
-        m = listed.get((f["category"], f["filename"]))
+        m = listed.get((f["folder"], f["filename"]))
         (known if m else unknown).append(dict(f, id=m["id"], name=m["name"], selected=m.get("selected", True)) if m else f)
     return {"known": known, "unknown": unknown}
 
@@ -2549,7 +2599,9 @@ def ui_models_adopt(body):
     wanted = body.get("files") or []
     if not wanted:
         return {"added": [], "unknown": []}
-    paths = " ".join(shlex.quote("%s/%s/%s" % (MODELS_ROOT, f["category"], f["filename"])) for f in wanted)
+    root = models_root(iid)
+    where = lambda f: "%s/%s/%s" % (root, f.get("folder") or model_folder(f["category"], iid), f["filename"])
+    paths = " ".join(shlex.quote(where(f)) for f in wanted)
     code, out = guarded(run_remote, iid, "sha256sum %s 2>/dev/null; true" % paths)
     digests = {}
     for line in out.splitlines():
@@ -2557,7 +2609,7 @@ def ui_models_adopt(body):
             digests[line[66:].strip()] = line[:64]
     entries, unknown = [], []
     for f in wanted:
-        digest = digests.get("%s/%s/%s" % (MODELS_ROOT, f["category"], f["filename"]))
+        digest = digests.get(where(f))
         info = None
         if digest:
             code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
@@ -2593,9 +2645,10 @@ def _model_target():
     return str(running[0]["id"]) if len(running) == 1 else None
 
 
-def _remote_path(m):
-    category = m["category"] if m.get("category") in MODEL_CATEGORIES else _safe_filename(m.get("category"), "StableDiffusion")
-    return "%s/%s/%s" % (MODELS_ROOT, category, _safe_filename(m.get("filename")))
+def _remote_path(m, instance_id=None):
+    """Where a model from your list goes on the instance (its kind decides the folders)."""
+    return "%s/%s/%s" % (models_root(instance_id), model_folder(m.get("category"), instance_id),
+                         _safe_filename(m.get("filename")))
 
 
 def ui_models_check():
@@ -2604,7 +2657,7 @@ def ui_models_check():
     if not iid:
         raise UiError("Start an instance first (or open its tunnel, when several are running).")
     models = _models()
-    checks = "".join("[ -s %s ] && echo HAVE%s; " % (shlex.quote(_remote_path(m)), m["id"]) for m in models)
+    checks = "".join("[ -s %s ] && echo HAVE%s; " % (shlex.quote(_remote_path(m, iid)), m["id"]) for m in models)
     code, out = guarded(run_remote, iid, checks + "echo FREE$(df -B1 --output=avail /workspace | tail -1)")
     if code != 0 and "FREE" not in out:
         raise UiError("Could not look at the instance. Is it running?")
@@ -2745,7 +2798,8 @@ def _stop_download_cmd(jid, part):
 
 def _download_one(job, m):
     iid, jid = job["instance"], job["id"]
-    target, part = _remote_path(m), _remote_path(m) + ".part"
+    target = _remote_path(m, iid)
+    part = target + ".part"
     hdr = {"civitai": "/root/.smacle/civitai.hdr", "hf": "/root/.smacle/hf.hdr"}.get(m["source"])
     header = ("$( [ -s %s ] && echo -H @%s )" % (hdr, hdr)) if hdr else ""
     py = ('PY=$(command -v python3 || ls %s/Packages/*/venv/bin/python 2>/dev/null | head -n1); ' % SM_DATA)
@@ -2938,7 +2992,7 @@ def ui_models_stop_all(body):
     guarded(run_remote, iid, "pkill -f %s 2>/dev/null; pkill -f %s 2>/dev/null; sleep 1; "
                              "find %s -name '*.part' -delete 2>/dev/null; rm -f %s/*.exit %s/*.prog %s/*.pid; true"
                              % (_not_self(DL_DIR + "/fetch.py"), _not_self("curl -L --fail -sS"),
-                                MODELS_ROOT, DL_DIR, DL_DIR, DL_DIR))
+                                shlex.quote(guarded(models_root, iid)), DL_DIR, DL_DIR, DL_DIR))
     print("Models: stopped all downloads on instance %s." % iid)
     return "All downloads on the instance are stopped and their partial files removed."
 
@@ -2956,7 +3010,7 @@ def ui_models_cancel(body):
         m = next((x for x in _models() if x["id"] == job["id"]), None)
     if m is not None:
         # stop it on the instance straight away, without waiting for the progress check
-        guarded(run_remote, job["instance"], _stop_download_cmd(job["id"], _remote_path(m) + ".part"))
+        guarded(run_remote, job["instance"], _stop_download_cmd(job["id"], _remote_path(m, job["instance"]) + ".part"))
     print("Models: cancelling the download of %s." % (m["filename"] if m else job["id"]))
     return "Download stopped; the partial file on the instance is removed."
 
@@ -3011,7 +3065,8 @@ def ui_models_delete_remote(body):
     m = next((x for x in _models() if x["id"] == body.get("id")), None)
     if not iid or not m:
         raise UiError("Nothing to delete.")
-    guarded(run_remote, iid, "rm -f %s %s" % (shlex.quote(_remote_path(m)), shlex.quote(_remote_path(m) + ".part")))
+    target = guarded(_remote_path, m, iid)
+    guarded(run_remote, iid, "rm -f %s %s" % (shlex.quote(target), shlex.quote(target + ".part")))
     print("Models: deleted %s from instance %s." % (m["filename"], iid))
     ui_models_check()
     return "Deleted from the instance (it stays in your list)."

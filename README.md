@@ -31,18 +31,22 @@ log; read it before you share it).
 
 Two kinds of instance are recognised (one look over SSH when the tunnel opens):
 
-| | Stability Matrix image with an SSH server | Vast.ai's own "ComfyUI" template (`vastai/comfyui`) |
+| | Stability Matrix image with an SSH server | Vast.ai's own "ComfyUI" template (image `vastai/comfy`) |
 | --- | --- | --- |
 | Status | **Used daily on real instances** | **Built from Vast.ai's sources, tested with simulated instances only** |
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes | yes (ComfyUI is a service there, port 18188) |
 | SMACLE Generate | yes | expected to work; not tried on a real instance |
-| Model downloads to the instance, model list | yes | not yet (other folders) |
-| Bring images home, delete them on the instance | yes | not yet (other folders); "Send images straight here" in Generate avoids the need |
-| RES4LYF, attention choice, desktop button | yes | not yet (the image has no desktop; it has an Instance Portal) |
+| Model downloads to the instance, model list | yes | yes since 0.49.0, into ComfyUI's own `models` folders (simulated only) |
+| Bring images home, delete them on the instance | yes | yes since 0.49.0, from ComfyUI's `output` / `temp` (simulated only) |
+| RES4LYF, attention choice, desktop button | yes | not yet (the image has SageAttention pre-installed, no desktop, and an Instance Portal) |
 | Stability Matrix Inference through `smacle_sm` | yes, verified (images, HiresFix, VAE / LoRA / embedding suggestions, live log, clean-up) | tunnel and log only; mirror and clean-up not yet |
 
 The Stability Matrix image is not public; `docs/DEVELOPER_BRIEF.md` has the exact additions (an SSH service) to make
 one. The easiest way to try SMACLE without building an image is Vast.ai's template, with the limits above.
+
+Why Vast.ai's template is the main route and not a public Stability Matrix image with SSH: such an image would have
+to be rebuilt for every Stability Matrix release, and for three kinds of release at that (public, preview for
+supporters, development builds). Vast.ai maintains its template; SMACLE only has to follow its folders.
 
 Changes of 10 November (0.46.0 to 0.47.0, smacle_sm 0.8.0 to 0.9.1) come from a code review and an evening of
 testing. On a real instance (RTX 5080, Stability Matrix image) the same evening: generating, model downloads,
@@ -74,7 +78,7 @@ and everything about Vast.ai's own template. See `CHANGELOG.md`.
 ## How this is written, and how far to trust it
 
 SMACLE is written with an AI assistant (Claude) under the direction of its author, who is not a programmer and tests
-everything on real instances. The assistant has made wrong statements about source code before (two are listed as
+everything on real instances. The assistant has made wrong statements about source code before (they are listed as
 corrections in `docs/SOURCE_REFERENCES.md`). Rules used since: a statement about someone else's code names file, line
 and commit; "verified on a real instance", "tested with a simulated instance" and "read in the source, not run" are
 kept apart; and what is not known is said to be not known.

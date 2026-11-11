@@ -2,7 +2,7 @@
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; it used to stand for "Stability Matrix Cloud Edition", dropped on request of the Stability Matrix developers because it read like their own product) lets you use a ComfyUI that runs on a rented cloud GPU (currently Vast.ai) from your own PC, through a private SSH tunnel. The long-term aim is a Stability Matrix (SM) package, so SM Inference works against the remote GPU as if it were a local ComfyUI. Until then SMACLE is a standalone tool with its own small screen.
 
-This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. State: SMACLE 0.48.0 and SMACLE for Stability Matrix 0.10.0, 10 November 2026. All 0.x versions are work in progress; the first public release will be 1.0.0.
+This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. State: SMACLE 0.49.0 and SMACLE for Stability Matrix 0.10.0, 10 November 2026. All 0.x versions are work in progress; the first public release will be 1.0.0.
 
 SMACLE is written with an AI assistant (Claude) under the direction of its author, who tests on real instances. Every claim below says where it comes from; what was only tested with simulated instances is marked as such.
 
@@ -42,12 +42,14 @@ Files on the user's PC: `%USERPROFILE%\.smacle\` holds the Vast.ai API key, SMAC
 
 SMACLE looks once over SSH when the tunnel opens (`KIND_PROBE`) and keeps per-kind values in `KINDS`:
 
-| | `"sm"`: Stability Matrix image | `"vast"`: Vast.ai's own ComfyUI image |
+| | `"sm"`: Stability Matrix image | `"vast"`: Vast.ai's own ComfyUI image (`vastai/comfy`) |
 | --- | --- | --- |
 | Recognised by | `/workspace/StabilityMatrix/Data` exists | `/etc/supervisor/conf.d/comfyui.conf` exists |
 | ComfyUI | started by SMACLE on 127.0.0.1:8188 | a supervisor service on 127.0.0.1:18188; SMACLE only runs `supervisorctl start/restart comfyui` |
 | Log | `/workspace/smacle-comfyui.log` | `/var/log/portal/comfyui.log` |
 | First boot | - | while `/.provisioning` exists SMACLE reports "provisioning" and keeps checking (up to 20 minutes) |
+| Models (since 0.49.0) | `Data/Models/<SM category>` | `/workspace/ComfyUI/models/<ComfyUI folder>`: StableDiffusion -> checkpoints, Lora and LyCORIS -> loras, Embeddings -> embeddings, VAE -> vae, ESRGAN -> upscale_models, ControlNet -> controlnet, TextEncoders -> text_encoders, DiffusionModels -> diffusion_models (folder names from ComfyUI's `folder_paths.py`) |
+| Images (since 0.49.0) | brought home from `Data/Images/Text2Img` and `Inference`; deleted also in ComfyUI's temp | brought home from `ComfyUI/output` (into the same `Text2Img` folder on the PC); deleted in `output` and `temp` |
 
 Why the second kind: Stability Matrix on the instance is not needed to run ComfyUI there, and Vast.ai's template needs no own Docker image and no template changes. Facts used, from Vast.ai's open source image (`github.com/vast-ai/base-image`, folder `derivatives/pytorch/derivatives/comfyui`, read at commit `99db19e`, 2 November 2026):
 
@@ -58,7 +60,9 @@ Why the second kind: Stability Matrix on the instance is not needed to run Comfy
 - SageAttention 1.0.6, xformers and ComfyUI-Manager are pre-installed. No desktop (KasmVNC); an "Instance Portal" on port 11111.
 - `/workspace` only survives deleting the instance when a volume is attached.
 
-**Not verified on a real instance yet.** Known gaps for this kind: model downloads and the model list, bringing images home and deleting them (other folders), RES4LYF, the attention choice, the desktop button; `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`).
+**Not verified on a real instance yet.** Known gaps for this kind: RES4LYF, the attention choice (SageAttention is pre-installed; whether ComfyUI is started with it depends on `COMFYUI_ARGS`), the desktop button (no desktop; there is an Instance Portal), cleaning the uv cache (not applicable); `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). The stand-in `smacle_sm` only follows the tunnel port and the log; its mirror, Anima links and clean-up still use the Stability Matrix image's folders.
+
+Why this is the main route rather than a public Stability Matrix image with an SSH server: that image would have to be rebuilt for every Stability Matrix release, for three kinds of release (public, preview for supporters, development builds). Vast.ai maintains its template, and SMACLE only needs to follow its folders. (The author's decision, 11 November 2026.)
 
 ## Vast.ai findings
 

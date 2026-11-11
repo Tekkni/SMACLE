@@ -7,6 +7,7 @@ text was found at that commit; it will drift in later commits, so search for the
 | --- | --- | --- |
 | `github.com/LykosAI/StabilityMatrix` | `87dced77c1980e73c467dfac67009a94a9aa3d90` (public `main`, 20 Oct 2026; still the head of public `main` on 11 Nov 2026) | **Not the code that ran.** The author runs 2.17.0-dev.3+812b9d8; that commit is not in the public repository. |
 | `github.com/vast-ai/base-image` | `99db19e9f9c564e42526a2aa300ba4beda476f65` (2 Nov 2026) | SMACLE has not yet run on an instance of this image. |
+| `github.com/Comfy-Org/ComfyUI` | `74eb0c4b8a1a894e7210326882a8d9a016e37ccb` (11 Nov 2026) | Only `folder_paths.py` was read, for the model and output folder names. |
 
 Status words: **source** = the text is in the source at that commit. **observed** = seen on a real instance with the
 build named above. **A/B** = seen to fail, then seen to work after one change. **inferred** = a conclusion drawn from
@@ -26,6 +27,11 @@ the two, not shown directly.
    mirrors the production one.
 6. "An interrupted prompt ends with `executing` / `node = null`, which Inference shows as 'No output'." Not shown.
    What the source says is in reference 11.
+
+7. "The image is `vastai/comfyui`." The image the template uses is `vastai/comfy` on Docker Hub: the build
+   workflow `.github/workflows/build-comfyui.yml` (lines 47 and 175 at commit `99db19e`) pushes to the Docker Hub
+   repository `comfy`. The image's own `README.md` (line 9) still links to `vastai/comfyui`. Same source folder, so
+   nothing changes for SMACLE. Seen in the template on Vast.ai's website on 11 November 2026.
 
 ## Stability Matrix
 
@@ -81,6 +87,16 @@ of this has been seen on a running instance by SMACLE yet.
 | V8 | `xformers` and `sageattention==1.0.6` are installed (CUDA, amd64); ComfyUI-Manager is cloned. | `C/Dockerfile` 41-49, 87 |
 | V9 | The Instance Portal listens on 127.0.0.1:11111. | `portal-aio/launch.sh` 44; `portal-aio/README.md` 14, 21 |
 | V10 | No KasmVNC in this image. | search for "kasm" in the whole repository: no match (the separate `linux-desktop` derivative uses other software) |
+
+| V11 | Models live under `${WORKSPACE}/ComfyUI/models/<type>`; the image itself does not move ComfyUI's model or output folders. | `C/ROOT/etc/vast_agents/comfyui.md` 27, 67; `C/README.template.md` 140; no `--output-directory` or `extra_model_paths` in `comfyui.sh` or the default `COMFYUI_ARGS` (V3) |
+| V12 | The template's image is published as `vastai/comfy`. | `.github/workflows/build-comfyui.yml` 47, 175 |
+
+## ComfyUI
+
+| # | Statement | Where |
+| --- | --- | --- |
+| C1 | Model folder names: `checkpoints`, `loras`, `vae`, `text_encoders` (also `clip`), `diffusion_models` (also `unet`), `embeddings`, `controlnet`, `upscale_models`, under `<base>/models`. | `folder_paths.py` 23-41 |
+| C2 | Output and temp folders: `<base>/output`, `<base>/temp`. | `folder_paths.py` 69-70 |
 
 Fixed in SMACLE although the image lets them vary: `/workspace` (V3, V6) and port 18188 (V3).
 

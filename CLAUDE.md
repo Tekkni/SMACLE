@@ -37,7 +37,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 - **No assumptions about other people's code.** A statement about Stability Matrix, ComfyUI, Vast.ai or Civitai
   names the file, line and commit (or the documentation page), and is checked by searching the source, not recalled.
-  Add it to `docs/SOURCE_REFERENCES.md`. This project's assistant has been wrong before; six corrections are listed
+  Add it to `docs/SOURCE_REFERENCES.md`. This project's assistant has been wrong before; seven corrections are listed
   there. The public Stability Matrix repository is not the build the author runs (2.17.0-dev.3+812b9d8): say so.
 - Keep three things apart in every report: verified on a real instance / tested with a simulated instance / read in
   the source and not run. Say plainly what is not known.
@@ -56,7 +56,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 11 November 2026
 
-SMACLE 0.48.0, SMACLE for Stability Matrix 0.10.0.
+SMACLE 0.49.0, SMACLE for Stability Matrix 0.10.0.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -64,7 +64,8 @@ Cancel and Stop all, bringing images home, "Send images straight here" (websocke
 notes; through the stand-in: Inference with HiresFix, LoRAs, embeddings, upscalers, live log, maker's notes in the
 console, and the model picker keeping its choice (0.9.0).
 
-Not yet seen on a real instance: Vast.ai's own ComfyUI image (instance kind "vast", since 0.45.0); the stand-in's
+Not yet seen on a real instance: Vast.ai's own ComfyUI image (instance kind "vast", since 0.45.0; image `vastai/comfy`),
+including its model and image folders (0.49.0); the stand-in's
 temp-only clean-up (0.8.0); stand-ins for text encoders and upscalers (0.9.1).
 
 Open puzzles:
@@ -74,8 +75,7 @@ Open puzzles:
   it visible and survivable.
 - What refreshes Stability Matrix's model index after a generation was not traced.
 
-Known gaps: for instance kind "vast" no model downloads, no bringing images home, no RES4LYF, attention choice or
-desktop button; `/workspace` and port 18188 are fixed; the stand-in's mirror, Anima links and clean-up only know the
+Known gaps: for instance kind "vast" no RES4LYF, attention choice or desktop button; `/workspace` and port 18188 are fixed; the stand-in's mirror, Anima links and clean-up only know the
 Stability Matrix image's folders. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
 pages. Maker's notes flatten a table from the model page into one line. RES4LYF is on by default and cloned unpinned.
 
@@ -85,7 +85,7 @@ button; a walk-through for a first-time user.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `python tests/test_core.py` and `python tests/test_instance_kinds.py`, 28 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py` and `test_vast_folders.py`, 38 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
-GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run both
+GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`, and the security fixes of 0.46.0 (tested by hand scripts so far).
