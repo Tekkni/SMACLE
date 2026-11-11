@@ -86,4 +86,4 @@ kept apart; and what is not known is said to be not known.
   history does that job; a fixed file name plus tags would be the normal choice if this continues here.
 - One Python file, standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client.
 - Code and documents are in British English.
-- No licence file yet: all rights stay with the author until one is chosen.
+- Licence: GNU Affero General Public License v3.0 (AGPL-3.0), the same licence as Stability Matrix; see `LICENSE`. The text was taken unchanged from Stability Matrix's repository.
