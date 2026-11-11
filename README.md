@@ -14,7 +14,7 @@ tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's 
 | File | What it is |
 | --- | --- |
 | `smacle.bat` | Double-click to start SMACLE. |
-| `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`v0.48.0`, ...). |
+| `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
 | `smacle_sm.py`, `smacle_sm_main.py` | Experiment: Stability Matrix's Inference on the instance, without changing Stability Matrix. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
@@ -82,7 +82,7 @@ kept apart; and what is not known is said to be not known.
 ## Layout and conventions
 
 - Fixed file names (`smacle.py`, `smacle_sm.py`); the version is the `VERSION` constant in each file, and each
-  SMACLE release is a git tag `v<version>` (since 0.48.0; before that the version was in the file name and
+  SMACLE release is a git tag `<version>`, without a v (since 0.48.0; before that the version was in the file name and
   `smacle.bat` removed older copies). `smacle.bat` only starts `smacle.py`, for people who start it by double-click.
 - `tests/` runs on GitHub on every push; see `tests/README.md`.
 - One Python file, standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client.

@@ -43,10 +43,10 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
   the source and not run. Say plainly what is not known.
 - Reproduce a bug with a test before fixing it, and run the test again after.
 - Every change: new version (SemVer) in the `VERSION` constant, an entry in the changelog saying what was and was
-  not tested, and for SMACLE a git tag `v<version>` on the release commit (Stability Matrix installs and updates
+  not tested, and for SMACLE a git tag `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates
   from tags). File names stay fixed; no version in a file name (that was the rule until 0.47.1).
   The assistant's session cannot create tags (pushing a tag and the refs API are refused); the author makes them
-  on GitHub under Releases, "Draft a new release", new tag `v<version>` on `main`.
+  on GitHub under Releases, "Draft a new release", new tag `<version>` on `main`.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
 - Shell commands sent to the instance: quote every name with `shlex.quote`; file names from websites, links and

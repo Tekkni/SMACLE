@@ -1,7 +1,7 @@
 # SMACLE for Stability Matrix - changelog
 
 A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI on a Vast.ai instance,
-without changing Stability Matrix. Its own version numbers (smacle_sm_v<version>.py); it uses SMACLE's
+without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (the newest smacle_v*.py in the same folder).
 
 ## 0.10.0 - 11 November 2026
