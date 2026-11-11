@@ -5,6 +5,9 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.47.1 - 11 November 2026
+- New meaning of the name: SMACLE now stands for "Surely Making Artificially Created Legends Exciting". The old "Stability Matrix Cloud Edition" read like an official Stability Matrix product (feedback from the Stability Matrix developers). Shown in the header of SMACLE's main screen and at the top of the script. Nothing else changed.
+
 ## 0.47.0 - 10 November 2026
 - Model list: the same model added through two Civitai sites (civitai.com and civitai.red, for example) stood in the list twice (user feedback). civitai.com, .green and .red serve the same files, so the same version (and file) now counts as one entry whichever site the link came from. Double entries already in the list are removed once at start (the first stays and keeps a tick mark if either had one); the log says which.
 - Verified on a real instance on 10 November (RTX 5080, Stability Matrix image), with 0.46.2 / 0.46.3 and SMACLE for Stability Matrix 0.8.1: generating, "Send images straight here" (nothing left on the instance), Cancel of a running download, the look-up of a LoRA that is not in the list, model downloads after the fixes of 0.46.0, and Stability Matrix Inference through the stand-in including the maker's notes in its console.

@@ -1,6 +1,6 @@
 # SMACLE - developer brief
 
-SMACLE ("Stability Matrix Cloud Edition") lets you use a ComfyUI that runs on a rented cloud GPU (currently Vast.ai) from your own PC, through a private SSH tunnel. The long-term aim is a Stability Matrix (SM) package, so SM Inference works against the remote GPU as if it were a local ComfyUI. Until then SMACLE is a standalone tool with its own small screen.
+SMACLE ("Surely Making Artificially Created Legends Exciting"; it used to stand for "Stability Matrix Cloud Edition", dropped on request of the Stability Matrix developers because it read like their own product) lets you use a ComfyUI that runs on a rented cloud GPU (currently Vast.ai) from your own PC, through a private SSH tunnel. The long-term aim is a Stability Matrix (SM) package, so SM Inference works against the remote GPU as if it were a local ComfyUI. Until then SMACLE is a standalone tool with its own small screen.
 
 This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. State: SMACLE 0.47.0 and SMACLE for Stability Matrix 0.9.1, 10 November 2026. All 0.x versions are work in progress; the first public release will be 1.0.0.
 

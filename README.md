@@ -2,8 +2,8 @@
 
 > Private repository for the Stability Matrix developers. Work in progress; nothing here is a release.
 
-A clean copy of SMACLE ("Stability Matrix Cloud Edition") for a first impression: no settings, no keys, no
-personal data, no working notes. State: 10 November 2026, SMACLE 0.47.0, SMACLE for Stability Matrix 0.9.1.
+A clean copy of SMACLE ("Surely Making Artificially Created Legends Exciting") for a first impression: no settings, no keys, no
+personal data, no working notes. State: 10 November 2026, SMACLE 0.47.1, SMACLE for Stability Matrix 0.9.1.
 All 0.x versions are work in progress.
 
 SMACLE lets you use a ComfyUI that runs on a rented Vast.ai GPU from your own Windows PC, through a private SSH
@@ -14,7 +14,7 @@ tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's 
 | File | What it is |
 | --- | --- |
 | `smacle.bat` | Double-click to start SMACLE. |
-| `smacle_v0.47.0.py` | SMACLE itself: one Python file, standard library only. |
+| `smacle_v0.47.1.py` | SMACLE itself: one Python file, standard library only. |
 | `smacle_sm_v0.9.1.py`, `smacle_sm_main.py` | Experiment: Stability Matrix's Inference on the instance, without changing Stability Matrix. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |

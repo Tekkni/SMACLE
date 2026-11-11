@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SMACLE - Stability Matrix Cloud Edition
+SMACLE - Surely Making Artificially Created Legends Exciting
 
 Works with Stability Matrix's ComfyUI on a GPU you rent on Vast.ai, from your own PC:
 start and stop instances, a private SSH tunnel to ComfyUI, starting ComfyUI there,
@@ -78,7 +78,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.47.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.47.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -4292,7 +4292,7 @@ UI_PAGE = r"""<!doctype html>
 <body>
 <main>
   <h1>SMACLE</h1>
-  <p class="sub">Stability Matrix Cloud Edition &middot; version __VERSION__ &middot; renting is done on the Vast.ai website</p>
+  <p class="sub">Surely Making Artificially Created Legends Exciting &middot; version __VERSION__ &middot; renting is done on the Vast.ai website</p>
   <div id="msg" class="card"></div>
 
   <section class="card" id="costs" style="display:none">

@@ -6,7 +6,7 @@ the state on 11 November 2026, and the mistakes not to repeat. Details: `docs/DE
 
 ## What this is
 
-SMACLE ("Stability Matrix Cloud Edition") lets a Windows user drive a ComfyUI on a rented Vast.ai GPU through a
+SMACLE ("Surely Making Artificially Created Legends Exciting"; until 11 November 2026 it stood for "Stability Matrix Cloud Edition", which read as an official Stability Matrix product) lets a Windows user drive a ComfyUI on a rented Vast.ai GPU through a
 private SSH tunnel: from its own screen (SMACLE Generate) or from Stability Matrix's Inference. The aim is a real
 Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs no change to Stability Matrix.
 
@@ -53,7 +53,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 11 November 2026
 
-SMACLE 0.47.0, SMACLE for Stability Matrix 0.9.1.
+SMACLE 0.47.1, SMACLE for Stability Matrix 0.9.1.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -83,5 +83,5 @@ button; a walk-through for a first-time user.
 ## Tests
 
 The tests live outside this repository so far (scripts that load the newest `smacle_v*.py` as a module, replace
-`run_remote` by a local shell or a fake, and assert on the result). 28 regression checks pass on 0.47.0. Bringing
+`run_remote` by a local shell or a fake, and assert on the result). 28 regression checks pass on 0.47.1. Bringing
 them into the repository as a `tests/` folder is an obvious next step.

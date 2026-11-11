@@ -2,7 +2,7 @@
 setlocal
 REM SMACLE launcher: starts the current version of the script.
 REM Double-click to open SMACLE's screen. For testing: smacle status (or: smacle help)
-set "CURRENT=smacle_v0.47.0.py"
+set "CURRENT=smacle_v0.47.1.py"
 
 if not exist "%~dp0%CURRENT%" (
     echo Cannot find %CURRENT% next to smacle.bat. Nothing has been removed.
