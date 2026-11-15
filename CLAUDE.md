@@ -33,7 +33,8 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 6. End users never need a terminal. The command line of the script is for testing only.
 7. Assume good will. A model takes text literally and people make mistakes; an unwanted image is simply deleted.
    Images stay on the user's PC, as few copies as possible, nothing left on the rented machine.
-8. No personal names, addresses, instance numbers or account details in code or documents.
+8. No personal names, addresses, instance numbers or account details in code or documents. The one exception: the
+   author's own handle, TheTekknician (TheTekk on Stability Matrix's Discord), as author and in the copyright lines.
 9. The disclaimer is accepted once per installation and stays at the bottom of every page.
 10. Mind people who are sensitive to flashing images: the live preview is calm by default (at most one picture a
    second, soft fade), can be switched off, and is off when the system asks for reduced motion.
@@ -73,7 +74,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 15 November 2026
 
-SMACLE 0.58.2, SMACLE for Stability Matrix 0.11.1.
+SMACLE 0.58.3, SMACLE for Stability Matrix 0.11.2.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -115,7 +116,7 @@ button; a walk-through for a first-time user.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 103 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 104 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).

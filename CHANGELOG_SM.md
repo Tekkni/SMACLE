@@ -4,6 +4,9 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.11.2 - 15 November 2026
+- A copyright line with the author's handle at the top (also in `smacle_sm_main.py`). Nothing else changed.
+
 ## 0.11.1 - 15 November 2026
 - The Anima link now also works on Vast.ai's image (`models/checkpoints` -> `models/diffusion_models`); before, it only knew the Stability Matrix image's folders. Seen on a real instance of the template: with Workflow "Anima", Inference sends `UNETLoader`, which answered "WAI-ANIMA1.safetensors not in []". With the link, the mirror also puts a stand-in in `Data\Models\DiffusionModels`, so Stability Matrix picks the Anima loader for that model by itself. Tested: 2 new checks (both kinds, run in a local bash); not yet on the real instance.
 

@@ -1,10 +1,20 @@
-# SMACLE - zero point
+# SMACLE
 
-> Private repository for the Stability Matrix developers. Work in progress; nothing here is a release.
+> SMACLE's own repository, private for now, in which Stability Matrix's developers take part. All 0.x versions are
+> work in progress.
 
-A clean copy of SMACLE ("Surely Making Artificially Created Legends Exciting") for a first impression: no settings, no keys, no
-personal data, no working notes. State: 11 November 2026, SMACLE 0.48.0, SMACLE for Stability Matrix 0.10.0.
-All 0.x versions are work in progress.
+**SMACLE is its own program, by its own author.** It is made to work with Stability Matrix's Inference, but it is not
+part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
+collaborators and advisers, not as SMACLE's authors.
+
+**Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
+
+**Support:** SMACLE is free. If it is useful to you, a coffee on [Ko-fi](https://ko-fi.com/thetekknician) helps pay
+for the rented GPUs it is tested on. Entirely optional; SMACLE works the same either way.
+
+SMACLE stands for "Surely Making Artificially Created Legends Exciting". This repository holds the program and its
+documents only: no settings, no keys, no personal data, no working notes. The current version is `VERSION` in
+`smacle.py`; `CHANGELOG.md` has every version.
 
 SMACLE lets you use a ComfyUI that runs on a rented Vast.ai GPU from your own Windows PC, through a private SSH
 tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's Inference.
@@ -69,7 +79,8 @@ only do so through the stand-in until a real package exists).
 
 ## For the developers: where to start
 
-**You are collaborators, and changes are welcome** (the author, 15 November 2026). Everything in this repository is
+**You are collaborators and advisers, and changes are welcome** (the author, 15 November 2026). SMACLE stays its
+own program with its own author; contributions are welcome all the same. Everything in this repository is
 meant to be picked up without asking the author first; he can be asked, but nothing should wait for him.
 
 - Patches and minor versions (anything that is not a new MAJOR version): go ahead. New `VERSION`, a changelog entry

@@ -5,6 +5,9 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.58.3 - 15 November 2026
+- Clear about what SMACLE is (the author's request): the disclaimer (first-start window, the bottom of every page, `DISCLAIMER.md`) now also says "SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference." It only named Vast.ai before. The README opens with the same, and says Stability Matrix's developers take part as collaborators and advisers, not as SMACLE's authors; its out-of-date first lines ("zero point", 11 November, 0.48.0) are gone. An earlier acceptance of the disclaimer stays valid. The author is named, by his own choice of handle: TheTekknician (TheTekk on Stability Matrix's Discord), in the README and as a copyright line at the top of `smacle.py`, `smacle_sm.py` and `smacle_sm_main.py` (the licence text itself is unchanged). A Ko-fi link for those who want to support the development, the usual way: `.github/FUNDING.yml` (GitHub shows a "Sponsor" button at the top of the repository) and one line in the README; entirely optional, nothing in SMACLE itself asks for it. Tested: 1 new check (104 in total).
+
 ## 0.58.2 - 15 November 2026
 - Package mode: after the connection that follows ComfyUI's log drops and comes back, the "NEW LAUNCH" banner no longer appears again (nothing was launched anew). Found by reading the code again; reproduced with a check first, fixed, check passes.
 - Documents brought up to date: the README's table for Vast.ai's template (RES4LYF, attention and Stability Matrix's Inference are verified there now; it still said "not yet"), the developer brief's list of open points (time limits and RES4LYF were settled), and the Stability Matrix build the author runs (it updated itself on 13 November; the documents still named the old version as current).

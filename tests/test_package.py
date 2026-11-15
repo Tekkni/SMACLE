@@ -309,6 +309,12 @@ stop_fn = sm.UI_PAGE[sm.UI_PAGE.index("async function stopInstance("):]
 check(">Stop instance</button>" in sm.UI_PAGE and "act(\\'stop\\'" not in sm.UI_PAGE
       and stop_fn.index("confirm(") < stop_fn.index('act("stop"'), "Stop instance asks before it stops anything")
 
+# 15. 0.58.3: the disclaimer says SMACLE is not an official Stability Matrix product, everywhere it is shown
+check("not an official Stability Matrix product" in sm.DISCLAIMER_HTML
+      and "not an official Stability Matrix product" in sm.UI_PAGE
+      and "not an official Stability Matrix product" in (ROOT / "DISCLAIMER.md").read_text(encoding="utf-8"),
+      "the disclaimer says SMACLE is not an official Stability Matrix product (screen, first start, DISCLAIMER.md)")
+
 # 6. The stand-in is a thin layer over package mode now
 stand_in = (ROOT / "smacle_sm.py").read_text(encoding="utf-8")
 check("run_package(" in stand_in and "def follow_log" not in stand_in and "def tunnel_command" not in stand_in,

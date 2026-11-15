@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 SMACLE for Stability Matrix - experiment (separate from SMACLE itself). TEMPORARY.
+Copyright (C) 2026 TheTekknician. Licensed under the GNU Affero General Public License v3 (see LICENSE).
 
 Since 0.11.0 (with SMACLE 0.54.0) the work itself is done by SMACLE's package mode (python smacle.py
 --port <port>), which a real Stability Matrix package can start directly, without swapping main.py and without
@@ -65,7 +66,7 @@ import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.11.1"
+VERSION = "0.11.2"
 HERE = Path(__file__).resolve().parent
 
 

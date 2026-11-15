@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 SMACLE - Surely Making Artificially Created Legends Exciting
+Copyright (C) 2026 TheTekknician. Licensed under the GNU Affero General Public License v3 (see LICENSE).
 
 Works with Stability Matrix's ComfyUI on a GPU you rent on Vast.ai, from your own PC:
 start and stop instances, a private SSH tunnel to ComfyUI, starting ComfyUI there,
@@ -84,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.58.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.58.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -3698,7 +3699,7 @@ DISCLAIMER_HTML = """<b>Disclaimer.</b> SMACLE is provided "as is", without warr
     are solely responsible for your actions, your input and your output, including all costs on your
     Vast.ai account and anything you generate. The authors accept no liability of any kind.
     Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent
-    tool and is not affiliated with or endorsed by Vast.ai."""
+    tool and is not affiliated with or endorsed by Vast.ai. SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference."""
 
 
 GEN_PAGE = r"""<!doctype html>
@@ -5075,6 +5076,7 @@ function showDisclaimer() {
     "<b>all costs on your Vast.ai account</b> and anything you generate. The authors accept no liability of any kind.</p>" +
     "<p>Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent tool and is not " +
     "affiliated with or endorsed by Vast.ai.</p>" +
+    "<p>SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference.</p>" +
     '<p class="muted">This disclaimer also stays at the bottom of every SMACLE screen.</p>' +
     '<div style="margin:14px 0; padding:10px 12px; border:2px solid var(--warn); border-radius:8px">' +
     '<h2 style="font-size:16px; margin:0 0 6px; color:var(--warn)">&#9888; LIVE PREVIEW: IMAGES THAT CHANGE</h2>' +

@@ -1,3 +1,4 @@
+# Copyright (C) 2026 TheTekknician. Licensed under the GNU Affero General Public License v3 (see LICENSE).
 # SMACLE for Stability Matrix (experiment): this file takes the place of ComfyUI's main.py in a
 # ComfyUI package folder. Stability Matrix starts it as if it were ComfyUI; it runs smacle_sm.py from
 # SMACLE's folder (the first folder above this package that has it), which opens a tunnel to ComfyUI
