@@ -27,6 +27,9 @@ SMACLE creates these while running; none of them is in this folder: `%USERPROFIL
 key, tokens and settings), and next to the program `disclaimer_accepted.txt` and `terminal.txt` (a troubleshooting
 log; read it before you share it).
 
+**Platform: Windows only** (tested on Windows 11, with its built-in OpenSSH client). The tests also run on Linux; macOS was
+never tried.
+
 ## What works, and how sure that is
 
 Two kinds of instance are recognised (one look over SSH when the tunnel opens):
@@ -37,9 +40,10 @@ Two kinds of instance are recognised (one look over SSH when the tunnel opens):
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes | yes, verified (ComfyUI is a service there, port 18188) |
 | SMACLE Generate | yes | yes, verified (Anima with a separate text encoder; calm live preview) |
 | Model downloads to the instance, model list | yes | yes, verified (into ComfyUI's own `models` folders) |
-| Bring images home, delete them on the instance | yes | "Straight to this PC" verified (nothing left on the instance, confirmed by ComfyUI); "Via the instance" tested with a simulated instance only |
-| RES4LYF, attention choice, desktop button | yes | not yet (the image has SageAttention pre-installed, no desktop, and an Instance Portal) |
-| Stability Matrix Inference through `smacle_sm` | yes, verified (images, HiresFix, VAE / LoRA / embedding suggestions, live log, clean-up) | tunnel and log only; mirror and clean-up not yet |
+| Bring images home, delete them on the instance | yes | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list) |
+| RES4LYF (opt-in, one fixed version), attention choice | yes | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
+| Desktop button | yes | no (the image has no desktop; it has an Instance Portal) |
+| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (images, HiresFix, VAE / LoRA / embedding suggestions, live log, clean-up) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up) |
 
 The Stability Matrix image is not public; `docs/DEVELOPER_BRIEF.md` has the exact additions (an SSH service) to make
 one. The easiest way to try SMACLE without building an image is Vast.ai's template, with the limits above.
@@ -48,11 +52,9 @@ Why Vast.ai's template is the main route and not a public Stability Matrix image
 to be rebuilt for every Stability Matrix release, and for three kinds of release at that (public, preview for
 supporters, development builds). Vast.ai maintains its template; SMACLE only has to follow its folders.
 
-Changes of 10 November (0.46.0 to 0.47.0, smacle_sm 0.8.0 to 0.9.1) come from a code review and an evening of
-testing. On a real instance (RTX 5080, Stability Matrix image) the same evening: generating, model downloads,
-Cancel, "Send images straight here", the LoRA look-up and Stability Matrix Inference through `smacle_sm` (with the
-maker's notes in its console) all worked. Not yet seen on a real instance: the temp-only clean-up of smacle_sm 0.8.0
-and everything about Vast.ai's own template. See `CHANGELOG.md`.
+`CHANGELOG.md` says per version what was verified on a real instance, what was only tested with a simulated one,
+and what was not seen yet. Not yet seen at all: Stability Matrix starting `smacle.py --port <port>` itself (it can
+only do so through the stand-in until a real package exists).
 
 ## Rules this project keeps
 
@@ -67,11 +69,22 @@ and everything about Vast.ai's own template. See `CHANGELOG.md`.
 
 ## For the developers: where to start
 
-1. `docs/DEVELOPER_BRIEF.md`, sections "SMACLE for Stability Matrix" and "Open questions": what the stand-in does to
+**You are collaborators, and changes are welcome** (the author, 15 November 2026). Everything in this repository is
+meant to be picked up without asking the author first; he can be asked, but nothing should wait for him.
+
+- Patches and minor versions (anything that is not a new MAJOR version): go ahead. New `VERSION`, a changelog entry
+  saying what was and was not tested, the tests green, and the tag `<version>` (see "Layout and conventions").
+- A new MAJOR version (x.0.0) is the author's decision.
+- SMACLE and Stability Matrix are developed independently of each other. Neither needs a matching release of the
+  other: the only thing they share is the launch contract in `docs/DEVELOPER_BRIEF.md` ("Package mode"), which
+  stays stable within a MAJOR version. Either side can ship without the other.
+
+1. `docs/DEVELOPER_BRIEF.md`, sections "Package mode", "SMACLE for Stability Matrix" and "Open questions": what the stand-in does to
    make Inference work against a remote ComfyUI, and what a real package or a small change in Stability Matrix
    would make unnecessary.
-2. `docs/SOURCE_REFERENCES.md`: check the references. They were read in the **public** repository at commit 87dced7,
-   while the author runs 2.17.0-dev.3+812b9d8, which is not public. If a reference is wrong for your code, that is
+2. `docs/SOURCE_REFERENCES.md`: check the references. They were read in the **public** repository (commit 87dced7,
+   later ones at 54c66e2; each says which), while the author runs a development build that is not public (it was
+   2.17.0-dev.3+812b9d8 and updated itself on 13 November 2026). If a reference is wrong for your code, that is
    useful to know; please say so.
 3. To see it run: `GETTING_STARTED.md`, then the section "Optional: Stability Matrix's Inference on the instance".
 

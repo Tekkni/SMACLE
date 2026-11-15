@@ -60,7 +60,7 @@ Why the second kind: Stability Matrix on the instance is not needed to run Comfy
 - SageAttention 1.0.6, xformers and ComfyUI-Manager are pre-installed. No desktop (KasmVNC); an "Instance Portal" on port 11111.
 - `/workspace` only survives deleting the instance when a volume is attached.
 
-**Not verified on a real instance yet.** Known gaps for this kind: RES4LYF, the attention choice (SageAttention is pre-installed; whether ComfyUI is started with it depends on `COMFYUI_ARGS`), the desktop button (no desktop; there is an Instance Portal), cleaning the uv cache (not applicable); `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). The stand-in `smacle_sm` only follows the tunnel port and the log; its mirror, Anima links and clean-up still use the Stability Matrix image's folders.
+**Not verified on a real instance yet.** Known gaps for this kind: the desktop button (no desktop; there is an Instance Portal), cleaning the uv cache (not applicable); `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). The stand-in `smacle_sm` only follows the tunnel port and the log; its mirror, Anima links and clean-up still use the Stability Matrix image's folders.
 
 Why this is the main route rather than a public Stability Matrix image with an SSH server: that image would have to be rebuilt for every Stability Matrix release, for three kinds of release (public, preview for supporters, development builds). Vast.ai maintains its template, and SMACLE only needs to follow its folders. (The author's decision, 11 November 2026.)
 
@@ -139,7 +139,7 @@ Template additions: port `-p 22:22` and env var `SMACLE_PUBKEY="<public key>"`. 
 
 ## SM source findings (LykosAI/StabilityMatrix, public `main` at commit 87dced7, 20 Oct 2026)
 
-**Read this first.** Everything below was read in the public repository at that commit. The author runs Stability Matrix 2.17.0-dev.3+812b9d8, a development build whose commit is not in the public repository, so the code that actually ran may differ. Each statement was re-checked on 11 November 2026 by searching the cloned source; exact files and line numbers, what was observed on the real build, and what was corrected are in `SOURCE_REFERENCES.md`. Where that file and this text disagree, that file wins.
+**Read this first.** Everything below was read in the public repository at that commit. The author runs a development build of Stability Matrix whose commit is not in the public repository (2.17.0-dev.3+812b9d8 until it updated itself on 13 November 2026; the newer version was not recorded), so the code that actually ran may differ. Each statement was re-checked on 11 November 2026 by searching the cloned source; exact files and line numbers, what was observed on the real build, and what was corrected are in `SOURCE_REFERENCES.md`. Where that file and this text disagree, that file wins.
 
 - A package is a C# class deriving from `BasePackage` / `BaseGitPackage` in `StabilityMatrix.Core/Models/Packages/` (Name, GithubUrl, LaunchCommand, LaunchOptions, InstallPackage, RunPackage, ...). `DankDiffusion.cs` is a minimal skeleton.
 - Inference picks its backend with `RunningPackage.BasePackage is ComfyUI` (`InferenceViewModel.cs` 97, 181, 184; `InferenceGenerationViewModelBase.cs` 684; `BananaVisionPageViewModel.cs` 494, 613, 663). `BasePackage.IsInferenceCompatible` exists (`BasePackage.cs` 56, overridden in `ComfyUI.cs` 56); no C# code reads it, the only use found is a visibility binding in `OneClickInstallDialog.axaml` 291.
@@ -157,7 +157,42 @@ More findings (same commit), from building the stand-in below:
 - Inference stops a generation with `POST /interrupt` (`IComfyApi.cs` 15), which in ComfyUI is not tied to one client. When a prompt yields no images Inference shows "No output" (`InferenceGenerationViewModelBase.cs` 386-392). On the real build this appeared once after the package was restarted during a generation; the cause was not established.
 - Packages are stopped with `Process.Kill(true)`, so a stand-in gets no chance to clean up on stop.
 
+## Your checklist: what a tick means (15 November 2026)
+
+The checklist itself can only be ticked by the author, not annotated, so the meaning of each tick is written here.
+
+- **No `main.py` swap, no stand-in files in the Models folder: ticked = done on SMACLE's side.** SMACLE now starts as a package by itself (`python smacle.py --port <port>`, see "Package mode" below), with nothing written into Stability Matrix's folders. Verified on a real instance of Vast.ai's template, launched from Stability Matrix (so far through the stand-in, which now only calls package mode): tunnel, ready line, Inference with the Anima workflow and HiresFix, live preview, live log, maker's notes, temp-folder clean-up. Two things remain, and both are on Stability Matrix's side:
+  1. A Stability Matrix package that starts `smacle.py --port <port>` itself. Then the `main.py` swap and `smacle_sm_main.py` go.
+  2. Inference filling its model, VAE, text encoder, upscaler, LoRA and embedding lists and its custom-node check from the connected ComfyUI (`/object_info`) instead of local folders only. Then the stand-in files (`smacle_sm`'s mirror) go. Details under "SM source findings" and "Open questions".
+- **Done:** licence (AGPL-3.0), name (no longer reads as an official Stability Matrix product), fixed file names with version tags, a public image route (Vast.ai's own ComfyUI template), tests in CI.
+- **RES4LYF: ticked = done.** Off unless switched on, pinned to one commit, on both kinds of instance; verified on a real instance (0.56.0).
+- **Cost line in the console: ticked = done on SMACLE's side** (0.58.0, package mode). Whether it should also live in Stability Matrix's own interface is in "Open questions".
+- **Platforms: ticked = Windows only** (the author's decision, 15 November 2026). That is what end users get and what is tested on real instances. The Python core runs on Linux in the tests (GitHub CI); macOS was never tried.
+
+## Package mode: the launch contract (SMACLE 0.54.0)
+
+What a Stability Matrix package (or any launcher) does to use SMACLE, with no `main.py` swap and nothing written into SM's folders:
+
+| | |
+|---|---|
+| Start | `python smacle.py --port <port>` (the same: `python smacle.py package --port <port>`). Standard library only. Other `--` options are accepted and listed as not used. |
+| Ready | SMACLE prints `To see the GUI go to: http://127.0.0.1:<port>` on standard output once ComfyUI on the instance answers through the tunnel (`/system_stats`). The same words ComfyUI prints itself, so SM's ComfyUI ready check needs no change. ComfyUI's own ready line from the instance's log is reworded before it is shown. |
+| While running | `[instance]` lines: ComfyUI's log on the instance, live. `[SMACLE]` lines: maker's notes when a model loads (read only), the attention in use, the temp-folder clean-up, and (since 0.58.0) a cost line at the bottom, rewritten in place once a minute with a leading carriage return (GPU and price, spent since the launch, balance, auto top-up, automatic stop). |
+| Stop | End the process (SM's `Process.Kill(true)` is fine). The tunnel closes; ComfyUI keeps running on the instance. |
+| Failure | Exit code 1 and one sentence on standard error (no API key yet, no running instance, ComfyUI missing, port in use). |
+| Needs | SMACLE's API key and SSH key in `%USERPROFILE%\.smacle\` (set up once on SMACLE's own screen), and a running instance. SMACLE never rents one. |
+
+Which instance: the first running one with SSH (with several, the console says which). Port: any; Inference connects to the package's `--port` launch argument (see "More findings" below). Tested with a simulated instance (`tests/test_package.py`); not yet launched from SM or against a real instance.
+
+**Live preview (temporary, SMACLE 0.55.0).** Inference does not ask ComfyUI for a preview with each job; it relies on ComfyUI having been started with `--preview-method`. Vast.ai's image starts ComfyUI without it, so package mode passes the launcher's `--preview-method` on through a marked line in the image's `/workspace/.env` and restarts ComfyUI once when it is idle (`vast_package_preview` in `smacle.py`). **To pick up, by the developers or an AI assistant, without waiting for the author:** once Stability Matrix sends `extra_data.preview_method` with each job (as SMACLE Generate's `_prompt_request` does; read by ComfyUI in `execution.py`), remove `vast_package_preview` and its call in `run_package`, and leave the `.env` clean-up (`vast_preview_env_script(None)`) in for one release so existing instances lose the line. Neither side has to wait for the other: with both in place nothing breaks, the per-job request simply wins.
+
+**Images, and what is asked of Stability Matrix here.** Inference ends its workflow with a `PreviewImage` node (named "SaveImage"; `ComfyNodeBuilderExtensions.cs` 265-269 at 54c66e2), so every image is first written to ComfyUI's temp folder on the rented machine. Package mode removes it there three minutes later: seen on a real instance of Vast.ai's template on 15 November 2026 ("Removed 1 image(s) older than 3 minutes from the instance's temp folder"). That is a stopgap. The route the author wants for Stability Matrix is the one Mohnjiles suggested and SMACLE Generate uses by default since 0.53.0: end the workflow with `SaveImageWebsocket`, so the image comes back over the websocket and nothing is written on the instance at all. SMACLE cannot do this for Inference: Inference builds the workflow, and SMACLE never changes a workflow in transit (rule 5). It needs a change in Stability Matrix for remote backends; see "Open questions".
+
+What a package still cannot get from this alone, and the stand-in below works around: Inference's model, VAE, text encoder, upscaler, LoRA and embedding lists and the custom-node check come from local folders only (see "More findings" and "Open questions"). The devs' changes 1 and 2 (keep remote models in the lists; `IsInferenceCompatible`) are not in public `main` at 54c66e2 (14 Nov 2026), so their effect on this is not known here.
+
 ## SMACLE for Stability Matrix: a stand-in without C# (`smacle_sm`)
+
+*Temporary, since smacle_sm 0.11.0 a thin layer over package mode: it only adds running from a swapped `main.py`, the mirror's stand-in files and the Anima links. It goes once SM can start SMACLE as a package.*
 
 Purpose: learn what a real package must do, by making SM's Inference work against the instance today without changing SM.
 
@@ -188,7 +223,7 @@ A full read-through found these, each reproduced with a test and fixed in 0.46.0
 
 Checked and found in order: path checks when bringing images home, the token being dropped on a redirect to a storage host, the local-only check on every GET, HTML escaping (sampled).
 
-Known and left open: commands to the instance have no general time limit; `known_hosts_<id>` files are never removed; RES4LYF is on by default and cloned unpinned from GitHub (third-party code on the instance without asking: to reconsider before a public release); some helper code exists twice (the two pages, the two identify functions).
+Known and left open: `known_hosts_<id>` files are never removed; some helper code exists twice (the two pages, the two identify functions). Settled since: every command to the instance has a time limit (0.49.1); RES4LYF is opt-in and pinned to one commit (0.56.0).
 
 ## Proposed SM integration
 
@@ -202,7 +237,9 @@ Answers from Mohnjiles (7 Nov 2026): do not subclass `ComfyUI` unless the packag
 - `unetModelsSource` in `ResetSharedProperties`: would the SM developers take the same `if (!IsConnected)` guard there as for checkpoints? (Details under "More findings".)
 
 - Inference reads the VAE list, the LoRA / embedding prompt completion and custom nodes from local folders only, and resets several other lists to local-only on every index refresh. For a remote backend, would the SM developers rather have Inference ask the connected ComfyUI (`/object_info`), or is a package-provided list the better fit? The stand-in's empty files are a workaround, not a proposal.
-- Would Inference accept ending its workflow with `SaveImageWebsocket` for a remote backend, so nothing is left on the rented machine?
+- With a remote backend connected, a model downloaded through Stability Matrix's own model browser should go to the instance, not to the local Models folder, and appear in SMACLE's model list. The author considers this the right way of working for a remote backend, not an extra. How would the developers like to do it: a download target the package provides, or a hook SMACLE can pick up? Nothing has been looked into yet.
+- Would Inference send `extra_data.preview_method` with each job? Then the live preview works on any remote ComfyUI however it was started, and SMACLE's temporary `.env` route (see "Package mode") can go.
+- **Important to the author:** would Inference end its workflow with `SaveImageWebsocket` for a remote backend, so nothing is left on the rented machine? Today SMACLE cleans ComfyUI's temp folder after three minutes instead (see "Package mode"); SMACLE Generate already works this way.
 - In the SM route the cost line, the disclaimer and the one-time first-start notice must stay visible; today they only exist on SMACLE's own screen.
 
 - Maker's recommended settings (from the model's Civitai page): SMACLE shows them read-only. The C# package could fill Inference's fields with them, but unannounced that can feel invasive. Proposal: an opt-in flag, off by default, with a clear notice whenever it applies. Is this wanted in Inference at all?

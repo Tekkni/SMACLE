@@ -70,6 +70,36 @@ Paths are relative to the repository root. `ICM` = `StabilityMatrix.Avalonia/Ser
 Suggested change, for the developers to judge: give `unetModelsSource`, `clipModelsSource` and `modelUpscalersSource`
 the same `if (!IsConnected)` treatment in `ResetSharedProperties()` that `modelsSource` already has.
 
+The Text Encoder section and the Anima workflow (seen 15 Nov 2026 on the author's build, updated on 13 Nov, version not recorded; read in public
+`main` at 54c66e2, which is not that build). Seen: with Workflow on "Anima" and a remote Anima model, the Text Encoder
+section only appeared after switching Workflow to "Default / Checkpoint" and back to "Anima".
+
+| # | Statement | Where (`StabilityMatrix.Avalonia/ViewModels/Inference/ModelCardViewModel.cs`, 54c66e2) |
+|---|---|---|
+| 23 | Choosing a model sets the model loader from the file's local folder: `DiffusionModels` gives the UNet loader, anything else (also no local file) the checkpoint loader. | 72-97 (`SelectedUnifiedModel` setter); the same in the model picker, 626-640 |
+| 24 | The encoder section shows only with the UNet loader. | 278 (`ShowEncoderSection`), 272 |
+| 25 | The Workflow choice moves the loader to UNet for Anima, but only when that choice changes (and not while a saved state is loading). | 1185-1193 (`OnSelectedWorkflowProfileChanged`), `SyncModelLoaderToProfile` 1196 ff. |
+| 26 | Conclusion: a model without a local file in `DiffusionModels` (a remote one, or one in `StableDiffusion`) sets the checkpoint loader while Workflow still says Anima; choosing Anima again changes nothing, so the section stays hidden until Workflow is changed away and back. |  |
+
+After one failed generation, every next one is interrupted (seen 15 Nov 2026 on a real instance: "got prompt",
+"Global interrupt (no prompt_id specified)", "Processing interrupted" within a second, then SM's "No output / Did not
+receive any output images", with Generate pressed once and nothing stopped by hand). Read in public `main` at 54c66e2
+and not run; the author's SM was updated on 13 Nov 2026 and its exact build is not known here.
+
+| # | Statement | Where |
+|---|---|---|
+| 27 | `RunGeneration` registers an interrupt on the command's cancellation token, and removes that registration only on the success path. | `ViewModels/Base/InferenceGenerationViewModelBase.cs` 311-320 (register), 400 (`DisposeAsync`) |
+| 28 | Three ways out skip that removal: an API error when queuing (e.g. the 400 "value not in list"), a node error, and "No output". | same file 332-337, 376-383, 388-396 |
+| 29 | The Generate button is a cancellable `RelayCommand`; each new run first cancels the previous run's token. | same file 619-620; CommunityToolkit.Mvvm 8.4.0 (`Directory.Packages.props` 13), `AsyncRelayCommand{T}.cs` "Cancel the previous operation, if one is pending" (CommunityToolkit/dotnet b135626) |
+| 30 | Suspicion, from 27-29: after a run that left by one of the ways in 28, the next press of Generate cancels the old token and the left-over registration sends `/interrupt`. Seen three times on a real instance (15 Nov 2026): a "Global interrupt" line between a failed run and the next "got prompt". What it does depends on which arrives first: once the interrupt came after "got prompt" and the new run was stopped ("No output"); once it came before, and the run finished normally (ComfyUI clears the flag when a run starts, `execution.py` 741 at 74eb0c4). So it does not repeat for certain, as an earlier wording here said. Not confirmed by running SM's code; the log has no times, so "sent at the next press" is not proven either. Not SMACLE: its only `/interrupt` is the Stop button of SMACLE Generate, which logs "Generate: stopped." (absent from the log that day). |  |
+| 31 | A line that starts with a carriage return replaces the current line in the package console (used for progress bars). | `StabilityMatrix.Core/Processes/ProcessOutput.cs` 85; `StabilityMatrix.Avalonia/ViewModels/ConsoleViewModel.cs` 255 ff. (54c66e2) |
+
+Suggested change, for the developers to judge: `await using` for the registration, or dispose it in the `finally`.
+
+Possible ways out, for the developers to judge: let the model setter keep the loader the explicit Workflow choice asks
+for, or run `SyncModelLoaderToProfile` after a model is chosen too. On SMACLE's side, an Anima model in the instance's
+diffusion-model folder gets a local stand-in in `DiffusionModels` (smacle_sm 0.9.0 mirror), which avoids it.
+
 ## Vast.ai base image
 
 Paths are relative to the repository root; `C` = `derivatives/pytorch/derivatives/comfyui`. All **source** only: none
@@ -80,6 +110,9 @@ of this has been seen on a running instance by SMACLE yet.
 | V1 | "SSH forward to internal port 18188 to access ComfyUI directly without authentication." | `C/README.md` 51 |
 | V2 | ComfyUI is a supervisor program `comfyui`, auto-started. | `C/ROOT/etc/supervisor/conf.d/comfyui.conf` |
 | V3 | It runs from `${WORKSPACE}/ComfyUI` with `/venv/main`, waits while `/.provisioning` exists, default arguments `--disable-auto-launch --port 18188 --enable-cors-header`, overridable with `COMFYUI_ARGS`. | `C/ROOT/opt/supervisor-scripts/comfyui.sh` 13, 16, 25-30 |
+| V13 | The start script reads `/etc/environment` and then `${WORKSPACE}/.env` (with `set -a`) at every start, so a line there can change `COMFYUI_ARGS`. | `C/ROOT/opt/supervisor-scripts/comfyui.sh` 6; `ROOT/opt/supervisor-scripts/utils/environment.sh` 1-4 (99db19e) |
+| V14 | SageAttention 1.0.6 (and xformers) is installed into the image on amd64 machines (skipped on other architectures). | `C/Dockerfile` 41-49 (99db19e) |
+| V15 | `uv` is installed at `/usr/local/bin/uv`. | base `Dockerfile` 269-271 (99db19e) |
 | V4 | Its log is `/var/log/portal/comfyui.log`. | `ROOT/opt/supervisor-scripts/utils/logging.sh` 4 (`/var/log/portal/${PROC_NAME}.log`) with `PROC_NAME` set in `comfyui.conf` |
 | V5 | The service may skip itself depending on the portal configuration. | `C/ROOT/opt/supervisor-scripts/comfyui.sh` 10; `ROOT/opt/supervisor-scripts/utils/exit_portal.sh` |
 | V6 | `/opt/workspace-internal` is copied into `${WORKSPACE:-/workspace}` at boot. | `ROOT/etc/vast_boot.d/36-sync-workspace.sh` 5-10 |
@@ -98,6 +131,11 @@ of this has been seen on a running instance by SMACLE yet.
 | C1 | Model folder names: `checkpoints`, `loras`, `vae`, `text_encoders` (also `clip`), `diffusion_models` (also `unet`), `embeddings`, `controlnet`, `upscale_models`, under `<base>/models`. | `folder_paths.py` 23-41 |
 | C2 | Output and temp folders: `<base>/output`, `<base>/temp`. | `folder_paths.py` 69-70 |
 | C3 | Previews are off by default (`--preview-method` default `none`), and a job can ask for one: `extra_data.preview_method` (`none`, `auto`, `latent2rgb`, `taesd`). | `comfy/cli_args.py` 123-136; `execution.py` 739; `latent_preview.py` 142-148. Observed: no preview on a real instance of Vast.ai's template, whose ComfyUI 0.43.0 logged "per-queue preview override detected" |
+| C4 | A job without `extra_data.preview_method` uses the method ComfyUI was started with; `/system_stats` reports ComfyUI's start arguments (`system.argv`). | `latent_preview.py` 142-148; `server.py` 821 (74eb0c4) |
+| C5 | Stability Matrix sends only the workflow and its client id with a job, no `extra_data`. | Stability Matrix `StabilityMatrix.Core/Inference/ComfyClient.cs` 374 (public `main` 54c66e2) |
+| C6 | ComfyUI logs the attention it uses once at start ("Using sage attention", "Using Flash Attention", "Using xformers attention", "Using pytorch attention"), and when sage / SageAttention3 / flash fails for a call it falls back and logs an error. | `comfy/ldm/modules/attention.py` 924-939 (start), 747, 835, 909 (fall-backs) (74eb0c4) |
+| R1 | RES4LYF: newest commit `cb2c312` ("Bump version to 1.2.2", 12 Nov 2026), after `f7d7755` "Fix the crash on current ComfyUI after DirectML support was removed"; newest tag v1.2.1. Requirements: opencv-python, matplotlib, pywavelets, numpy>=1.26.4. Fetching exactly that commit with `git fetch --depth 1 <url> <sha>` works (tried 15 Nov 2026). | github.com/ClownsharkBatwing/RES4LYF, `requirements.txt` |
+| S1 | The SSH client prints the server's welcome text (banner) on stderr, only when its LogLevel is INFO or higher. | openssh-portable `sshconnect2.c` 580 (`input_userauth_banner`), commit 268bdcb. Observed: Vast.ai's text after the command's answer, 15 Nov 2026 |
 
 Fixed in SMACLE although the image lets them vary: `/workspace` (V3, V6) and port 18188 (V3).
 

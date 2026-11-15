@@ -40,6 +40,12 @@ The commands below are for testing (in a terminal, in the folder of smacle.bat):
     smacle clean-outputs   delete generated images on the instance (asks first)
     smacle uv-clean        clean the uv download cache on the instance (asks first)
 
+  Started by a launcher such as Stability Matrix (package mode):
+    smacle --port 8189     find the running instance, start ComfyUI there if needed, open
+                           the tunnel on that port, and print "To see the GUI go to: ..."
+                           once ComfyUI answers (the same line ComfyUI prints itself).
+                           Same as: smacle package --port 8189
+
 Everything shown (except inside an interactive 'smacle shell') is also appended
 to terminal.txt next to this script.
 
@@ -78,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.52.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.58.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -529,12 +535,24 @@ REMOTE_TIMEOUT = 120          # seconds; longer jobs (installs, cache clean) pas
 SLOW_REMOTE_TIMEOUT = 1800
 
 
+def _last_line(out, accept):
+    """The last line of an answer from the instance that `accept` takes, else "": text around it (a welcome
+    text, a warning) does not get mistaken for the answer."""
+    for line in reversed(out.strip().splitlines()):
+        if accept(line.strip()):
+            return line.strip()
+    return ""
+
+
 def run_remote(instance_id, command, timeout=REMOTE_TIMEOUT):
     """Run a command on the instance and return (exit code, output). Gives up after `timeout`
     seconds and returns (124, "timed out"): an SSH call that never answers must not block SMACLE."""
     options, target = ssh_target(instance_id)
     try:
-        result = subprocess.run(["ssh"] + options + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", target, command],
+        # LogLevel=ERROR: no welcome text from the server (Vast.ai's sends one on stderr, which ended up after the
+        # command's own answer); errors still come through. OpenSSH shows it only at INFO (sshconnect2.c).
+        result = subprocess.run(["ssh"] + options + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
+                                                     "-o", "LogLevel=ERROR", target, command],
                                 capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, "timed out"
@@ -775,6 +793,20 @@ def ui_instances():
 # Then it is left alone.
 COMFY_LOG = "/workspace/smacle-comfyui.log"
 COMFY_PID = "/workspace/smacle-comfyui.pid"
+# RES4LYF (third-party custom nodes): off unless the user switches it on, and always this one commit, so an update
+# on GitHub never reaches anyone's instance unasked. A newer commit is a deliberate change here (anyone may make it,
+# after trying it on a real instance). 1.2.2: "Fix the crash on current ComfyUI after DirectML support was removed".
+RES4LYF_URL = "https://github.com/ClownsharkBatwing/RES4LYF"
+RES4LYF_COMMIT = "cb2c312d979b3ab4aaca97a3b70f892f4be554f4"     # 1.2.2, 12 Nov 2026 (no tag on GitHub yet)
+RES4LYF_LOG = "/workspace/smacle-res4lyf.log"
+
+
+def res4lyf_fetch(folder):
+    """Shell: fetch RES4LYF at RES4LYF_COMMIT into `folder` (a shell word); on failure nothing is left behind."""
+    return ('{ git init -q %(d)s && git -C %(d)s fetch -q --depth 1 %(url)s %(sha)s && git -C %(d)s checkout -q FETCH_HEAD; }'
+            % {"d": folder, "url": RES4LYF_URL, "sha": RES4LYF_COMMIT})
+
+
 COMFY_START = r"""
 if curl -s -m 3 http://127.0.0.1:%(port)d/system_stats >/dev/null 2>&1; then echo ALREADY; exit 0; fi
 C=""
@@ -785,11 +817,14 @@ done
 cd "$C" || exit 1
 if [ "${R4L:-0}" = "1" ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then
   echo "[SMACLE] Installing RES4LYF (extra samplers and schedulers)..." >> /workspace/smacle-res4lyf.log
-  git clone --depth 1 https://github.com/ClownsharkBatwing/RES4LYF "$C/custom_nodes/RES4LYF" >> /workspace/smacle-res4lyf.log 2>&1 && \
+  if %(r4l_fetch)s >> /workspace/smacle-res4lyf.log 2>&1 && \
   { "$C/venv/bin/python" -m pip install -q -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1 || \
     UV_CACHE_DIR=%(data)s/Assets/uv/cache %(data)s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" \
-      -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1; }
-  echo R4LINSTALLED
+      -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1; }; then
+    echo R4LINSTALLED
+  else
+    rm -rf "$C/custom_nodes/RES4LYF"; echo R4LFAILED
+  fi
 fi
 ATTN_FLAG=""
 if [ -n "${ATTN:-}" ]; then
@@ -799,7 +834,8 @@ setsid nohup "$C/venv/bin/python" main.py --listen 127.0.0.1 --port %(port)d --p
   > %(log)s 2>&1 < /dev/null &
 echo $! > %(pid)s
 echo "STARTED $C $ATTN_FLAG"
-""" % {"port": COMFY_PORT, "data": SM_DATA, "log": COMFY_LOG, "pid": COMFY_PID}
+""" % {"port": COMFY_PORT, "data": SM_DATA, "log": COMFY_LOG, "pid": COMFY_PID,
+       "r4l_fetch": res4lyf_fetch('"$C/custom_nodes/RES4LYF"')}
 
 # Two kinds of instance (source for "vast": github.com/vast-ai/base-image, derivatives/pytorch/derivatives/comfyui):
 #   "sm"   - an image with Stability Matrix: ComfyUI installed by SM, started by SMACLE on port 8188.
@@ -893,11 +929,64 @@ supervisorctl start comfyui >/dev/null 2>&1; echo STARTED
 """
 
 
+ATTENTION_MARK = "# SMACLE: attention choice"
+
+
+def vast_prepare_script():
+    """Shell for Vast.ai's image, run before ComfyUI (re)starts: install RES4LYF when wanted and missing (pinned), and
+    put the attention choice in the image's .env file (read by its start script at every start: comfyui.sh 6,
+    utils/environment.sh, 99db19e). A flag whose package cannot be imported is left out (NOATTN)."""
+    flag, module = ATTENTIONS.get(attention_choice(), ("", "", ""))[1:3]
+    c, py = VAST_COMFY_DIR, KINDS["vast"]["python"]
+    lines = ["R4L=%d" % (1 if res4lyf_wanted() else 0), "ATTN=%s" % shlex.quote(flag),
+             "ATTN_MOD=%s" % shlex.quote(module), "R4L_NEW=0", "C=%s; P=%s" % (shlex.quote(c), shlex.quote(py)),
+             'if [ "$R4L" = 1 ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then',
+             '  if %s >> %s 2>&1 && /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/RES4LYF/requirements.txt" >> %s 2>&1; then'
+             % (res4lyf_fetch('"$C/custom_nodes/RES4LYF"'), RES4LYF_LOG, RES4LYF_LOG),
+             '    R4L_NEW=1; echo R4LINSTALLED',
+             '  else rm -rf "$C/custom_nodes/RES4LYF"; echo R4LFAILED; fi',
+             'fi',
+             'ATTN_FLAG=""',
+             'if [ -n "$ATTN" ]; then',
+             '  if [ -z "$ATTN_MOD" ] || "$P" -c "import $ATTN_MOD" 2>/dev/null; then ATTN_FLAG="$ATTN"; else echo NOATTN; fi',
+             'fi',
+             vast_env_script(ATTENTION_MARK, '"$ATTN_FLAG"')]
+    return "\n".join(lines) + "\n"
+
+
+def _vast_prepare_report(instance_id, out):
+    if "NOATTN" in out:
+        print("Attention '%s' is not installed on instance %s; ComfyUI starts with its default." % (attention_choice(), instance_id))
+    if "R4LINSTALLED" in out:
+        print("RES4LYF installed on instance %s." % instance_id)
+    if "R4LFAILED" in out:
+        print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI runs without it."
+              % (instance_id, RES4LYF_LOG))
+
+
+# Restart once when RES4LYF was just installed and ComfyUI is running and idle: a custom node loads only at start.
+VAST_R4L_RESTART = r"""
+if [ "$R4L_NEW" = 1 ] && curl -s -m 3 http://127.0.0.1:18188/system_stats >/dev/null 2>&1; then
+  n=$(curl -s -m 5 http://127.0.0.1:18188/queue | "$P" -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + len(d.get("queue_pending") or []))' 2>/dev/null)
+  if [ "$n" = 0 ]; then supervisorctl restart comfyui >/dev/null 2>&1; echo STARTED; exit 0; fi
+  echo R4LBUSY
+fi
+"""
+
+
 def _start_vast_comfy(instance_id):
     """Vast.ai's ComfyUI image runs ComfyUI as a service; it waits for first-boot provisioning to finish."""
-    code, out = run_remote(instance_id, VAST_COMFY_STATE, timeout=60)
-    word = (out.strip().splitlines() or ["?"])[-1]
-    return {"ALREADY": "already", "PROVISIONING": "provisioning", "STARTED": "started"}.get(word, "failed")
+    code, out = run_remote(instance_id, vast_prepare_script() + VAST_R4L_RESTART + VAST_COMFY_STATE,
+                           timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+    _vast_prepare_report(instance_id, out)
+    if "R4LBUSY" in out:
+        print("RES4LYF is installed; ComfyUI is busy, so it loads with the next Restart ComfyUI.")
+    word = _last_line(out, lambda l: l in ("ALREADY", "PROVISIONING", "STARTED"))
+    state = {"ALREADY": "already", "PROVISIONING": "provisioning", "STARTED": "started"}.get(word, "failed")
+    if state == "failed":                  # say what came back: "see above" must have something above it
+        print("Starting ComfyUI on instance %s failed (code %s): %s"
+              % (instance_id, code, out.strip()[-300:] or "no answer"), flush=True)
+    return state
 
 
 # Accepted per installation: the note lives next to the program, not in .smacle, so a new
@@ -959,6 +1048,12 @@ def ui_attention_check():
     if not iid:
         raise UiError("Start an instance first.")
     mods = sorted({m for (_l, _f, m, _e) in ATTENTIONS.values() if m})
+    if guarded(instance_kind, iid) == "vast":
+        py = shlex.quote(KINDS["vast"]["python"])
+        script = "for m in %s; do %s -c \"import $m\" 2>/dev/null && echo \"HAVE $m\" || echo \"MISS $m\"; done" % (" ".join(mods), py)
+        code, out = guarded(run_remote, iid, script)
+        have = {line[5:].strip() for line in out.splitlines() if line.startswith("HAVE ")}
+        return {k: (not v[2]) or v[2] in have for k, v in ATTENTIONS.items()}
     script = ('C=""; for d in %s/Packages/*/; do [ -f "$d/main.py" ] && [ -x "$d/venv/bin/python" ] && { C="${d%%/}"; break; }; done; '
               '[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }; for m in %s; do "$C/venv/bin/python" -c "import $m" 2>/dev/null '
               '&& echo "HAVE $m" || echo "MISS $m"; done') % (SM_DATA, " ".join(mods))
@@ -970,10 +1065,19 @@ def ui_attention_check():
 
 
 def ui_install_sage():
-    """Install SageAttention 1.0.6 into ComfyUI's venv (pure Triton, no compiling)."""
+    """Install SageAttention 1.0.6 into ComfyUI's venv (pure Triton, no compiling). Vast.ai's image ships it
+    (Dockerfile 49, 99db19e); there it is only installed again if it is missing."""
     iid = _tunnel["instance"] or _model_target()
     if not iid:
         raise UiError("Start an instance first.")
+    if guarded(instance_kind, iid) == "vast":
+        py = shlex.quote(KINDS["vast"]["python"])
+        code, out = guarded(run_remote, iid, "%s -c 'import sageattention' 2>/dev/null || /usr/local/bin/uv pip install -q "
+                            "--python %s sageattention==1.0.6 2>&1; %s -c 'import sageattention' && echo SAGEOK" % (py, py, py),
+                            SLOW_REMOTE_TIMEOUT)
+        if "SAGEOK" not in out:
+            raise UiError("Installing SageAttention failed: %s" % out.strip()[-200:])
+        return "SageAttention is installed. Choose it above and press Restart ComfyUI."
     script = ('C=""; for d in %s/Packages/*/; do [ -f "$d/main.py" ] && [ -x "$d/venv/bin/python" ] && { C="${d%%/}"; break; }; done; '
               '[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }; '
               '"$C/venv/bin/python" -m pip install -q sageattention==1.0.6 2>&1 || '
@@ -987,14 +1091,15 @@ def ui_install_sage():
 
 
 def res4lyf_wanted():
-    return load_settings().get("res4lyf", True)
+    """Off unless the user switched it on (since 0.56.0; before, it was on by default)."""
+    return load_settings().get("res4lyf", False)
 
 
 def ui_save_res4lyf(body):
     enabled = bool(body.get("enabled"))
     set_settings(res4lyf=enabled)
-    return ("RES4LYF will be installed when missing, before ComfyUI starts." if enabled
-            else "SMACLE will not install RES4LYF.")
+    return ("RES4LYF (version 1.2.2) will be installed when missing, the next time ComfyUI starts." if enabled
+            else "SMACLE will not install RES4LYF. If it is already on the instance, it stays there.")
 
 
 def start_comfy(instance_id):
@@ -1008,7 +1113,10 @@ def start_comfy(instance_id):
         print("Attention '%s' is not installed on instance %s; ComfyUI started with its default." % (attention_choice(), instance_id))
     if "R4LINSTALLED" in out:
         print("RES4LYF installed on instance %s." % instance_id)
-    word = (out.strip().splitlines() or ["?"])[-1]
+    if "R4LFAILED" in out:
+        print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI starts without it."
+              % (instance_id, RES4LYF_LOG))
+    word = _last_line(out, lambda l: l in ("ALREADY", "NOTINSTALLED") or l.startswith("STARTED"))
     if word == "ALREADY":
         return "already"
     if word.startswith("STARTED"):
@@ -1038,7 +1146,9 @@ def _start_comfy_for_tunnel(instance_id):
 def ui_comfy_restart(instance_id):
     """Stop ComfyUI on the instance and start it again (e.g. after installing SageAttention)."""
     if guarded(instance_kind, instance_id) == "vast":
-        guarded(run_remote, instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true")
+        code, out = guarded(run_remote, instance_id, vast_prepare_script() + "supervisorctl restart comfyui >/dev/null 2>&1; true",
+                            SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+        _vast_prepare_report(instance_id, out)
         if _tunnel["instance"] == instance_id:
             _tunnel.update(ready=False, opened=time.time(), comfy="started")
         print("ComfyUI restarted on instance %s." % instance_id)
@@ -1303,14 +1413,32 @@ def ui_fetch_outputs(instance_id, quiet=False):
 
 
 def fetch_settings():
-    return load_settings().get("auto_fetch", True)      # on by default: requirement 2
+    """Bringing images home is not a setting (since 0.53.0): while the tunnel is open, whatever appears on the
+    instance (images made outside SMACLE Generate, for example in ComfyUI's own screen) is brought home and
+    removed there. Generate's own images never stay there in the first place."""
+    return True
 
 
-def ui_save_auto_fetch(body):
-    enabled = bool(body.get("enabled"))
-    set_settings(auto_fetch=enabled)
-    return ("New images now come home automatically while the tunnel is open."
-            if enabled else "Automatic bringing home is OFF; use the button on the instance.")
+def ui_save_outputs_folder(body):
+    """Where images are saved on this PC (chosen in SMACLE Generate). Empty = the default folder."""
+    text = (body.get("folder") or "").strip().strip('"')
+    if not text:
+        with changing_settings() as settings:
+            settings.pop("outputs_folder", None)
+        return "Images are saved in %s again (the default)." % outputs_folder()
+    folder = Path(os.path.expandvars(os.path.expanduser(text)))
+    if not folder.is_absolute():
+        raise UiError("Use a full folder path, for example C:\\Users\\you\\Pictures\\SMACLE.")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / ".smacle-write-test"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as err:
+        raise UiError("SMACLE cannot save in that folder: %s" % err)
+    set_settings(outputs_folder=str(folder))
+    print("Images are now saved in %s." % folder)
+    return "Images are now saved in %s." % folder
 
 
 def ui_open_outputs_folder():
@@ -1449,11 +1577,11 @@ def instance_activity(instance_id):
         return None, False
     if code != 0:
         return None, False
-    out = out.strip()
-    downloading = queued_here or out.endswith("SMACLE_DL_BUSY")
-    if out.endswith("SMACLE_DL_BUSY"):
-        out = out[:-len("SMACLE_DL_BUSY")].strip()
-    if out.endswith("NOCOMFY") or not out.startswith("{"):
+    # read line by line: text around the answer (a welcome text, a warning) must not hide it
+    lines = [line.strip() for line in out.splitlines()]
+    downloading = queued_here or "SMACLE_DL_BUSY" in lines
+    out = next((line for line in lines if line.startswith("{")), "")
+    if not out:
         return downloading, False
     try:
         queue = json.loads(out)
@@ -1543,7 +1671,7 @@ GEN_DEFAULTS = {
                 "missing fingers, jpeg artifacts, signature, watermark, username, artist name, blurry",
     "loras": [], "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 5.5,
     "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
-    "text_encoder": "", "te_type": "", "vae": "", "ws_save": False,
+    "text_encoder": "", "te_type": "", "vae": "", "ws_save": True,
 }
 _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
         "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {},
@@ -1612,7 +1740,8 @@ def ui_gen_options():
             # pixel_space is a special ComfyUI entry for models that work without a VAE; not useful here
             "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
             "embeddings": embeddings, "settings": settings, "known": known_checkpoints(), "lora_info": known_loras(),
-            "ws_save_available": _has_node("SaveImageWebsocket")}
+            "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
+            "default_folder": str(Path.home() / "Pictures" / "SMACLE")}
 
 
 def _has_node(name):
@@ -1643,7 +1772,7 @@ def ui_identify_model(body):
     code, out = guarded(run_remote, iid,
         "for d in %s; do [ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
         % (folders, shlex.quote(name), shlex.quote(name)))
-    digest = out.strip().splitlines()[-1] if out.strip() else ""
+    digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
     if len(digest) != 64:
         raise UiError("Could not find or read that file on the instance.")
     code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
@@ -1780,7 +1909,7 @@ def ui_identify_lora(body):
     code, out = guarded(run_remote, iid,
         "for d in %s; do [ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
         % (folders, shlex.quote(name), shlex.quote(name)))
-    digest = out.strip().splitlines()[-1] if out.strip() else ""
+    digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
     if len(digest) != 64:
         raise UiError("Could not find or read that LoRA on the instance.")
     code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
@@ -1932,17 +2061,45 @@ def _gpu_info():
     return _gpu["info"]
 
 
+# ComfyUI says itself which attention it uses: once at start ("Using sage attention", comfy/ldm/modules/attention.py
+# 926 at 74eb0c4), and when that attention fails for a step it falls back and logs an error (747 sage, 835
+# SageAttention3, 909 flash). The log on the instance grows across restarts, so only what follows the last start line
+# counts.
+ATTENTION_FALLBACK = re.compile(r"Error running sage attention|Error running SageAttention3|Flash Attention failed", re.I)
+
+
+def attention_lookup_script(log_path):
+    return ("awk '/[Uu]sing .*[Aa]ttention/ && !/in VAE/ && !/Error running|failed/ {a=$0; f=0} /Error running sage attention|Error running SageAttention3|"
+            "Flash Attention failed/ {f=1} END {print \"ATTN=\" a; if (f) print \"FALLBACK\"}' %s 2>/dev/null"
+            % shlex.quote(log_path))
+
+
+def parse_attention(out):
+    """(name, fell_back) from attention_lookup_script's answer; name None when the log does not say."""
+    line = _last_line(out, lambda l: l.startswith("ATTN="))
+    found = re.search(r"using ([a-z0-9_ -]*?)\s*attention", line, re.I)
+    return (found.group(1).strip() or None) if found else None, "FALLBACK" in out.split()
+
+
+def attention_in_use(instance_id):
+    code, out = run_remote(instance_id, attention_lookup_script(comfy_log_path(instance_id)), timeout=60)
+    return parse_attention(out)
+
+
+def attention_text(name, fell_back):
+    if not name:
+        return None
+    return name + (" (it failed for some steps; ComfyUI then used its normal attention)" if fell_back else "")
+
+
 def _attention():
-    """Which attention ComfyUI uses (from its start log on the instance; checked once a minute)."""
+    """Which attention ComfyUI uses (from its own log on the instance; looked at every 20 s at most)."""
     iid = _tunnel["instance"]
     if iid and time.time() - _gpu["attention_at"] > 20:
         _gpu["attention_at"] = time.time()
         def look():
             try:
-                code, out = run_remote(iid, "grep -iE 'using [a-z0-9_ -]*attention' %s | grep -viE 'in vae' | grep -oiE 'using [a-z0-9_ -]*attention' | tail -n 1" % comfy_log_path(iid))
-                found = out.strip().splitlines()
-                _gpu["attention"] = (re.sub(r"\s*attention$", "", found[-1][6:].strip(), flags=re.I) or None) \
-                    if found and found[-1].lower().startswith("using ") else None
+                _gpu["attention"] = attention_text(*attention_in_use(iid))
             except BaseException:
                 pass
         threading.Thread(target=look, daemon=True).start()
@@ -3264,7 +3421,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "shutdown": lambda b: ui_shutdown(),
     "auto-stop": lambda b: ui_save_auto_stop(b),
     "outputs-fetch": lambda b: ui_fetch_outputs(b["id"]),
-    "auto-fetch": lambda b: ui_save_auto_fetch(b),
+    "outputs-folder": lambda b: ui_save_outputs_folder(b),
     "open-outputs-folder": lambda b: ui_open_outputs_folder(),
     "comfy-log": lambda b: ui_comfy_log(b["id"]),
     "comfy-restart": lambda b: ui_comfy_restart(b["id"]),
@@ -3393,6 +3550,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
                 "attention": attention_choice(),
+                "attention_used": _attention() if _tunnel["ready"] else None,
                 "attentions": {k: [v[0], v[3], bool(v[2])] for k, v in ATTENTIONS.items()},
                 "balance_alert": balance_alert(),
                 "civitai_site": civitai_site(),
@@ -3587,9 +3745,12 @@ GEN_PAGE = r"""<!doctype html>
   .stage img.fade { animation: smacle-fade .35s ease-out; }
   @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
   @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
-  .saveway { margin-top:10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  .saveway { margin-top:2px; }
   .saveway label { display:flex; gap:8px; align-items:flex-start; margin-top:6px; color:var(--muted); font-size:13px; cursor:pointer; }
   .saveway label b { color:var(--fg, inherit); }
+  .savefolder { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; }
+  .savefolder > span { flex:0 0 100%; }
+  .savefolder input { flex:1 1 auto; min-width:0; }
   .saveway input[type=radio] { width:auto; padding:0; margin:3px 0 0; flex:0 0 auto; border:0; }
   .row > label.previewpick { flex:0 0 auto; display:flex; gap:6px; align-items:center; white-space:nowrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
@@ -3692,12 +3853,20 @@ GEN_PAGE = r"""<!doctype html>
         <div class="row"><label>Batch count</label><input id="batch_count" class="num" inputmode="numeric">
           <span class="muted">runs after each other</span></div>
         <div class="muted">Seed -1 = a new random seed each time.</div>
+      </section>
+      <section class="card">
+        <h2>Where your images go</h2>
         <div class="saveway" id="ws-save-row">
-          <b>Where your images go</b>
           <label><input type="radio" name="saveway" id="ws_save"><span><b>Straight to this PC.</b> Nothing is saved on the
             instance; ComfyUI sends the finished image back like a preview, and SMACLE writes the workflow into it.</span></label>
           <label><input type="radio" name="saveway" id="ws_save_off"><span><b>Via the instance.</b> ComfyUI saves the image
-            there first; SMACLE copies it here and removes it there right away.</span></label>
+            there first; SMACLE copies it here and removes it there right away. A fallback, for when sending straight
+            here does not work.</span></label>
+          <div class="savefolder"><span class="muted">Saved in</span>
+            <input id="outfolder" spellcheck="false" title="A full folder path on this PC. Empty = the default folder.">
+            <button onclick="saveFolder()">Save</button></div>
+          <div class="muted" style="font-size:12px">Images made another way on the instance (for example in ComfyUI's own
+            screen) are brought here too while the tunnel is open, and removed there.</div>
         </div>
       </section>
       <section class="card" id="getmodels">
@@ -3957,6 +4126,7 @@ async function load() {
   fill("te_type", opts.te_types, s.te_type);
   { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
     w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
+    const f = document.getElementById("outfolder"); f.value = opts.folder; f.placeholder = opts.default_folder;
     if (!opts.ws_save_available) w.parentNode.title = "This ComfyUI does not have the SaveImageWebsocket node."; }
   fillOpt("vae", opts.vaes, s.vae);
   teTypeRow();
@@ -4190,6 +4360,13 @@ async function generate() {
   document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
   document.getElementById("status").textContent = "Sent to ComfyUI…";
   poll();
+}
+async function saveFolder() {
+  try {
+    const msg = await act("outputs-folder", { folder: document.getElementById("outfolder").value });
+    say(msg, "ok");
+    opts = await get("/api/gen/options"); document.getElementById("outfolder").value = opts.folder;
+  } catch (e) {}
 }
 async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
@@ -4491,9 +4668,9 @@ UI_PAGE = r"""<!doctype html>
       <span class="grow"></span>
       <button onclick="saveAutoStop()">Save</button>
     </div>
-    <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue. Checked every minute,
-      only while this SMACLE window is open. Stopping ends GPU costs; storage keeps costing until the instance is deleted.
-      Long work in the KasmVNC desktop without generating counts as idle.
+    <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue, or a model
+      download. Checked every minute, only while this SMACLE window is open. Stopping ends GPU costs; storage keeps
+      costing until the instance is deleted. Anything else you do on the instance counts as idle.
       <b>Note:</b> while an instance is stopped, someone else may rent its GPU. Starting it again
       then has to wait until that GPU is free (Vast.ai queues the start).</p>
     <div id="as-warn" class="bad" style="display:none; margin-top:10px; padding:10px 12px;
@@ -4510,8 +4687,10 @@ UI_PAGE = r"""<!doctype html>
     <h2>ComfyUI extras</h2>
     <label class="row" style="gap:6px"><input type="checkbox" id="r4l-on" onchange="act('res4lyf',{enabled:this.checked})">
       Install <b>RES4LYF</b> on the instance when it is missing (extra samplers and schedulers such as res_multistep and beta57)</label>
-    <p class="muted" style="margin:6px 0 0">Checked just before SMACLE starts ComfyUI; the first time adds a minute or so.
-      Use "Restart ComfyUI" to install it on a ComfyUI that is already running.</p>
+    <p class="muted" style="margin:6px 0 0">Off unless you switch it on. RES4LYF is code by other people (not part of SMACLE or
+      ComfyUI) that then runs on your instance. SMACLE always installs the same checked version (1.2.2), never a newer one
+      by itself. The first time adds a minute or so; on a ComfyUI that is already running, use "Restart ComfyUI".
+      Switching it off does not remove it from an instance.</p>
     <div class="row" style="margin-top:12px">
       <span style="width:90px"><b>Attention</b></span>
       <select id="attn" class="grow" onchange="saveAttention()"></select>
@@ -4522,22 +4701,6 @@ UI_PAGE = r"""<!doctype html>
       The ticker under the preview in SMACLE Generate shows which one is really in use.</p>
   </section>
 
-  <section class="card" id="images">
-    <h2>Your images</h2>
-    <div class="row">
-      <label class="row" style="gap:6px"><input type="checkbox" id="af-on" onchange="saveAutoFetch()">
-        Also bring home images made outside SMACLE Generate, automatically</label>
-    </div>
-    <p class="muted" style="margin:8px 0 0">Images from SMACLE Generate always come to this PC and are removed from the
-      instance right away; this setting is not needed for them. It is for images made another way, for example in
-      ComfyUI's own screen: while the tunnel is open, every half minute they are copied here, each copy is checked, and
-      only then are they removed from the instance (less paid storage).</p>
-    <div class="row" style="margin-top:8px">
-      <span class="grow">Saved in: <b id="af-folder">…</b></span>
-      <button onclick="act('open-outputs-folder')">Open folder</button>
-    </div>
-    <div class="muted" id="af-last" style="margin-top:6px"></div>
-  </section>
 
   <section class="card">
     <div class="row"><h2 class="grow">Your instances</h2>
@@ -4660,15 +4823,6 @@ function renderSetup(s) {
     h += '<p class="bad">Windows\' OpenSSH Client is missing: Settings &rsaquo; System &rsaquo; Optional features &rsaquo; add "OpenSSH Client".</p>';
   el.className = ""; el.innerHTML = h;
 }
-function renderFetch(f) {
-  const on = document.getElementById("af-on");
-  if (document.activeElement !== on) on.checked = f.auto;
-  document.getElementById("af-folder").textContent = f.folder;
-  document.getElementById("af-last").textContent = f.last ? "Last: " + f.last : "";
-}
-async function saveAutoFetch() {
-  await act("auto-fetch", { enabled: document.getElementById("af-on").checked }); refresh();
-}
 function renderAutoStop(a) {
   const on = document.getElementById("as-on"), mins = document.getElementById("as-min");
   if (document.activeElement !== mins && document.activeElement !== on) {
@@ -4695,6 +4849,15 @@ async function saveKey() {
   await act("save-key", { key: v }); refresh();
 }
 
+async function stopInstance(id) {
+  if (!confirm("Stop this instance?\n\n" +
+               "- The GPU costs stop. Storage keeps costing until the instance is deleted.\n" +
+               "- Everything on it stops, also a generation or download that is still running.\n" +
+               "- While it is stopped, someone else may rent its GPU. Starting it again then has to wait until " +
+               "that GPU is free (Vast.ai queues the start).")) return;
+  try { await act("stop", { id: id }); } catch (e) {}
+  refresh();
+}
 function idleText(id) {
   const a = state.auto_stop, e = a.instances[id];
   if (!e) return "Auto-stop: active (or not checked yet).";
@@ -4738,7 +4901,9 @@ function renderInstances(rows, t) {
                     '<span class="muted">or ComfyUI itself:</span> <a href="' + t.url + '" target="_blank">' + t.url + '</a> ' : waitText(t, i.id)) +
           '<button onclick="act(\'tunnel-close\').then(refresh)">Close tunnel</button>' +
           '<button onclick="comfyLog(\'' + i.id + '\')">Show ComfyUI log</button>' +
-          '<button title="Stop and start ComfyUI on the instance, e.g. after installing a Python package" onclick="act(\'comfy-restart\',{id:\'' + i.id + '\'}).then(refresh)">Restart ComfyUI</button>'
+          '<button title="Stop and start ComfyUI on the instance, e.g. after installing a Python package" onclick="act(\'comfy-restart\',{id:\'' + i.id + '\'}).then(refresh)">Restart ComfyUI</button>' +
+          (state.attention_used ? ' <span class="muted" title="What ComfyUI itself says in its log on the instance">Attention in use: <b>' +
+                                  esc(state.attention_used) + '</b></span>' : '')
         : '<button class="primary" onclick="act(\'tunnel-open\',{id:\'' + i.id + '\'}).then(refresh)">Open tunnel to ComfyUI</button>';
     } else if (i.running) {
       tunnel = '<span class="muted">No SSH on this instance yet (still starting, or the template lacks SMACLE\'s SSH set-up).</span>';
@@ -4750,8 +4915,8 @@ function renderInstances(rows, t) {
       (i.running && state.auto_stop && state.auto_stop.enabled
         ? '<div class="muted" style="margin-top:6px">' + idleText(i.id) + '</div>' : "") +
       '<div class="row" style="margin-top:8px">' +
-        (i.running ? '<button onclick="act(\'stop\',{id:\'' + i.id + '\'}).then(refresh)">Stop</button>'
-                   : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start</button>') +
+        (i.running ? '<button onclick="stopInstance(\'' + i.id + '\')">Stop instance</button>'
+                   : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start instance</button>') +
         (i.running && i.ssh ? '<button onclick="openDesktop(\'' + i.id + '\')" title="The instance\'s own desktop (KasmVNC), through the private tunnel">Open instance desktop</button>' +
                               '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
                               '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' +
@@ -4837,7 +5002,6 @@ async function refresh() {
     state = await get("/api/state");
     renderSetup(state.setup);
     renderAutoStop(state.auto_stop);
-    renderFetch(state.fetch);
     { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
     renderAttention();
     { const cs = document.getElementById("civ-site"); if (document.activeElement !== cs && state.civitai_site) cs.value = state.civitai_site; }
@@ -5181,6 +5345,463 @@ def cmd_billing():
     print("Auto top-up is %s." % ("ON" if me.get("autobill_threshold") not in (None, "", 0, "0") else "OFF"))
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Package mode (0.54.0): how a launcher such as Stability Matrix starts SMACLE, without swapping ComfyUI's main.py
+# and without writing anything into its Models folder. The contract, for the launcher:
+#   start:   python smacle.py --port <port>        (or: python smacle.py package --port <port>)
+#   ready:   the line "To see the GUI go to: http://127.0.0.1:<port>" on standard output, printed only when
+#            ComfyUI on the instance answers through the tunnel (ComfyUI's own words for the same moment)
+#   stop:    end the process; the tunnel closes, ComfyUI keeps running on the instance
+#   failure: the process ends with exit code 1 and a sentence for people on standard error
+# ---------------------------------------------------------------------------------------------------------------
+READY_WORDS = "To see the GUI go to"
+# ComfyUI logs the folder of every model it loads (comfy/storage.py: "Model storage policy: ... paths=[...]",
+# with os.path.realpath). Stability Matrix's image keeps models in Data/Models/<category>; Vast.ai's image in
+# ComfyUI/models/<folder>.
+MODEL_LOADED = re.compile(r"paths=\['[^']*/(?:Models/(?:StableDiffusion|DiffusionModels)|"
+                          r"models/(?:checkpoints|diffusion_models))/([^']+)'\]")
+PACKAGE_CLEAN_MINUTES = 3
+_announced = set()
+
+
+def launch_port(argv):
+    """The port the launcher connects to: its --port option, else ComfyUI's default (8188)."""
+    for i, arg in enumerate(argv):
+        if arg == "--port" and i + 1 < len(argv) and argv[i + 1].isdigit():
+            return int(argv[i + 1])
+        if arg.startswith("--port=") and arg[7:].isdigit():
+            return int(arg[7:])
+    return COMFY_PORT
+
+
+def _is_package_launch(argv):
+    """`smacle package ...`, or only options (`smacle --port 8189`): a launcher starting SMACLE as a package.
+    `smacle --port 8189 tunnel` keeps working as before, because a command word follows."""
+    rest = list(argv[1:])
+    if rest and rest[0] == "package":
+        return True
+    if not rest or not rest[0].startswith("--") or rest[0] in ("--help", "--version"):
+        return False
+    # a word that is not an option and not an option's value ("--port 8189", "--preview-method auto") is a command
+    words = [a for i, a in enumerate(rest) if not a.startswith("--") and not (i and rest[i - 1].startswith("--"))]
+    return not words
+
+
+def _console():
+    """The screen without terminal.txt: lines from ComfyUI's log on the instance go here only, because they can
+    hold text from a workflow (requirement: prompts are never written to the log)."""
+    return getattr(sys.stdout, "stream", sys.stdout)
+
+
+# The cost line (0.58.0): the same facts as the strip at the top of SMACLE Generate, as one line at the bottom of the
+# launcher's console, rewritten in place once a minute. A line that starts with "\r" replaces the current line in
+# Stability Matrix's console (ConsoleViewModel.cs 255 ff., ProcessOutput.cs 85, public main 54c66e2) and in a normal
+# console. Anything else printed first ends the cost line, so it is never written over; the next minute it starts again
+# at the bottom. Not kept in terminal.txt.
+COST_TICKER_SECONDS = 60
+_console_lock = threading.RLock()
+
+
+class _TickerConsole:
+    """sys.stdout in package mode: normal printing as before, plus one line that can be rewritten in place."""
+
+    def __init__(self, inner):
+        self.inner, self.open_len = inner, 0
+
+    def _raw(self):
+        return getattr(self.inner, "stream", self.inner)
+
+    def _close(self):
+        if self.open_len:
+            self._raw().write("\n")
+            self.open_len = 0
+
+    def write(self, text):
+        with _console_lock:
+            if text:
+                self._close()
+            return self.inner.write(text)
+
+    def console_only(self, text):
+        with _console_lock:
+            self._close()
+            raw = self._raw()
+            raw.write(text)
+            raw.flush()
+
+    def ticker(self, text):
+        with _console_lock:
+            raw = self._raw()
+            raw.write("\r" + text + " " * max(0, self.open_len - len(text)))
+            raw.flush()
+            self.open_len = max(len(text), 1)
+
+    def flush(self):
+        self.inner.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def _console_write(text):
+    out = sys.stdout
+    if isinstance(out, _TickerConsole):
+        out.console_only(text)
+    else:
+        raw = _console()
+        raw.write(text)
+        raw.flush()
+
+
+def cost_ticker_text(instance_id):
+    """One line: GPU and price, spent since this launch, balance, auto top-up, automatic stop."""
+    stamp = datetime.datetime.now().strftime("%H:%M")
+    try:
+        inst = next((i for i in get_instances() if str(i.get("id")) == str(instance_id)), {})
+        costs = ui_costs()
+    except (Exception, SystemExit):
+        return "[SMACLE] Costs: Vast.ai could not be asked just now (tried %s)." % stamp
+    price = inst.get("dph_total")
+    parts = ["%sx %s" % (inst.get("num_gpus", 1), inst.get("gpu_name", "?"))
+             + (" $%.3f/h" % price if isinstance(price, (int, float)) else "")]
+    parts.append("this launch $%.3f" % costs["spent"])
+    parts.append("balance $%.2f" % costs["balance"] + (" (about %s h)" % costs["hours_left"] if costs["hours_left"] is not None else ""))
+    parts.append("auto top-up %s" % ("on" if costs["auto_topup"] else "OFF"))
+    enabled, minutes = auto_stop_settings()
+    parts.append("auto-stop %s" % ("on, %d min (works while SMACLE's own window is open)" % minutes if enabled else "off"))
+    return "[SMACLE] " + " | ".join(parts) + " | %s" % stamp
+
+
+def cost_ticker(instance_id):
+    while True:
+        text = cost_ticker_text(instance_id)
+        out = sys.stdout
+        if isinstance(out, _TickerConsole):
+            out.ticker(text)
+        else:
+            print(text, flush=True)
+        time.sleep(COST_TICKER_SECONDS)
+
+
+def package_tunnel_command(instance_id, port):
+    options, target = ssh_target(instance_id)
+    return ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (port, remote_comfy_port(instance_id)),
+                                "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
+                                # quiet: otherwise every knock while ComfyUI is still starting
+                                # prints "channel N: open failed: connect failed: Connection refused"
+                                "-o", "LogLevel=QUIET", target]
+
+
+def announce_notes(name):
+    """Print the maker's notes for a model that was just loaded (once per model per session), read only."""
+    try:
+        notes = ui_maker_notes({"model": name})
+    except UiError as err:
+        if "identify" in str(err):
+            print("[SMACLE] No Civitai page known for %s yet: open SMACLE Generate, choose it under Model and press "
+                  "\"Identify via Civitai\" once; from then on its notes show here." % name, flush=True)
+        else:
+            print("[SMACLE] Maker's notes for %s: %s" % (name, err), flush=True)
+        return
+    except (Exception, SystemExit) as err:
+        print("[SMACLE] Maker's notes for %s could not be read (%s)." % (name, err), flush=True)
+        return
+    print("[SMACLE] Maker's notes for %s (%s), shown only:" % (notes["name"], notes["page"]), flush=True)
+    for line in notes["lines"] or ["(the description does not seem to mention settings)"]:
+        print("[SMACLE]   " + line, flush=True)
+    ex = notes["examples"]
+    if ex["settings"]:
+        print("[SMACLE]   Example images (%d): %s" % (ex["count"], "; ".join("%s %s" % (k, v) for k, v in ex["settings"])),
+              flush=True)
+
+
+def package_log_line(line):
+    """One line of ComfyUI's log, as the launcher's console shows it. ComfyUI's own ready line is reworded:
+    the launcher must only see SMACLE's, which comes when the tunnel works."""
+    if READY_WORDS in line:
+        line = line.replace(READY_WORDS, "ComfyUI on the instance is ready at")
+    return "[instance] " + line
+
+
+LOG_NOW = "SMACLE-LOG-NOW"
+# Plain ASCII, so every console shows it the same way
+NEW_LAUNCH_BANNER = "\n".join(["=" * 72] + ["||" + text.ljust(68) + "||" for text in (
+    "",
+    "   NEW LAUNCH.  The lines ABOVE were already in ComfyUI's log",
+    "   when SMACLE started following it.  New lines follow BELOW.",
+    "")] + ["=" * 72])
+
+
+def follow_log_command(log_path, backlog=15):
+    """The last `backlog` lines from before this launch, a marker, then new lines as they come."""
+    q = shlex.quote(log_path)
+    if not backlog:                       # a reconnect: no old lines, and no new-launch banner either
+        return "tail -n 0 -F %s 2>/dev/null" % q
+    return "tail -n %d %s 2>/dev/null; echo %s; tail -n 0 -F %s 2>/dev/null" % (backlog, q, LOG_NOW, q)
+
+
+_fallback_said = set()
+
+
+def attention_fallback_notice(line):
+    """Once per launch: the chosen attention failed and ComfyUI fell back (the error repeats for every step)."""
+    found = ATTENTION_FALLBACK.search(line)
+    if not found:
+        return None
+    which = "FlashAttention" if "flash" in found.group(0).lower() else "SageAttention"
+    if which in _fallback_said:
+        return None
+    _fallback_said.add(which)
+    return ("[SMACLE] %s failed on the instance; ComfyUI used its normal attention instead (slower, same image). "
+            "Shown once per launch." % which)
+
+
+def follow_log(instance_id):
+    """Pass ComfyUI's log on the instance on to the console, line by line, as it grows."""
+    options, target = ssh_target(instance_id)
+    base = ["ssh"] + options + ["-T", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", target]
+    backlog = 15
+    while True:
+        cmd = base + [follow_log_command(comfy_log_path(instance_id), backlog)]
+        backlog = 0                       # after a dropped connection: only new lines, no repeats
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        pending = b""
+        # progress bars rewrite their line with \r; show each update as its own line
+        for chunk in iter(lambda: proc.stdout.read1(4096), b""):
+            parts = re.split(rb"[\r\n]", pending + chunk)
+            pending = parts.pop()
+            for raw in parts:
+                line = raw.decode("utf-8", "replace").rstrip()
+                if not line:
+                    continue
+                if line == LOG_NOW:
+                    print(NEW_LAUNCH_BANNER, flush=True)
+                    continue
+                _console_write(package_log_line(line) + "\n")
+                notice = attention_fallback_notice(line)
+                if notice:
+                    print(notice, flush=True)
+                loaded = MODEL_LOADED.search(line)
+                if loaded and loaded.group(1) not in _announced:
+                    _announced.add(loaded.group(1))
+                    threading.Thread(target=announce_notes, args=(loaded.group(1),), daemon=True).start()
+        proc.wait()
+        time.sleep(5)                     # connection dropped: follow again
+
+
+def package_clean_script(instance_id):
+    """Only ComfyUI's temp folder: a launcher's workflow that ends with a PreviewImage node (Stability Matrix's
+    Inference does) writes there, and the launcher fetches its copy right away. The output folder is left
+    alone, so images made another way are never deleted from here."""
+    dirs = " ".join(shlex.quote(d) for d in output_dirs(instance_id) if d.rstrip("/").endswith("/temp"))
+    return ("for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' "
+            "-mmin +%d -print -delete; done 2>/dev/null | wc -l" % (dirs, PACKAGE_CLEAN_MINUTES))
+
+
+def package_clean(instance_id):
+    """Every minute: delete files in ComfyUI's temp folder on the instance older than PACKAGE_CLEAN_MINUTES."""
+    while True:
+        time.sleep(60)
+        try:
+            code, out = run_remote(instance_id, package_clean_script(instance_id), timeout=60)
+            count = _last_line(out, str.isdigit)
+            if code == 0 and count.isdigit() and int(count):
+                print("[SMACLE] Removed %s image(s) older than %d minutes from the instance's temp folder "
+                      "(the launcher keeps its own copy)." % (count, PACKAGE_CLEAN_MINUTES), flush=True)
+        except (Exception, SystemExit):
+            pass                                  # instance busy or unreachable: try again next minute
+
+
+# Live preview for a launcher on Vast.ai's image (0.55.0). TEMPORARY, until the launcher asks ComfyUI for a preview
+# with every job (`extra_data.preview_method`, as SMACLE Generate does): to be removed then, by the developers or an
+# AI assistant working on this file. Stability Matrix passes `--preview-method auto` to the package, but does not ask
+# per job (ComfyClient.QueuePromptAsync, 54c66e2); ComfyUI then uses the method it was started with (latent_preview.py
+# set_preview_method, 74eb0c4), and Vast.ai's image starts it without one (comfyui.sh 30, 99db19e). That script reads
+# ${WORKSPACE}/.env each start (utils/environment.sh), so SMACLE puts one marked line there that adds the option to
+# the image's own arguments (kept, not replaced), and restarts ComfyUI once if it runs without it and is idle.
+PREVIEW_METHODS = ("none", "auto", "latent2rgb", "taesd")
+PREVIEW_MARK = "# SMACLE: live preview for Stability Matrix (temporary)"
+VAST_DEFAULT_ARGS = "--disable-auto-launch --port 18188 --enable-cors-header"
+
+
+def launch_option(argv, name):
+    """The value of `--name value` or `--name=value` in the launcher's options, or None."""
+    for i, arg in enumerate(argv):
+        if arg == name and i + 1 < len(argv):
+            return argv[i + 1]
+        if arg.startswith(name + "="):
+            return arg[len(name) + 1:]
+    return None
+
+
+def vast_env_script(mark, flags_word, env_file="/workspace/.env"):
+    """Shell: replace SMACLE's line with this mark in the image's .env file. `flags_word` is one shell word (quoted
+    literal or "$VAR"); its flags are added to ComfyUI's arguments, the image's own (or a custom COMFYUI_ARGS) kept.
+    Empty: the line is only removed. Each mark has its own line, so the preview and the attention choice never
+    overwrite each other."""
+    q = shlex.quote
+    f, m = q(env_file), q(mark)
+    fmt = q('COMFYUI_ARGS="${COMFYUI_ARGS:-%s} %s"  %s\\n')
+    return ("touch %s && { grep -vF %s %s 2>/dev/null > %s.smacle; FL=%s; "
+            "if [ -n \"$FL\" ]; then printf %s %s \"$FL\" %s >> %s.smacle; fi; "
+            "cat %s.smacle > %s && rm -f %s.smacle && echo ENV_OK; }"
+            % (f, m, f, f, flags_word, fmt, q(VAST_DEFAULT_ARGS), m, f, f, f, f))
+
+
+def vast_preview_env_script(method, env_file="/workspace/.env"):
+    """Shell: the live-preview line (package mode); no method = the line is removed."""
+    return vast_env_script(PREVIEW_MARK, shlex.quote("--preview-method %s" % method if method else ""), env_file)
+
+
+VAST_PREVIEW_CHECK = r"""
+s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }
+[ -n "$s" ] || { echo NOTRUNNING; exit 0; }
+printf '%s' "$s" | /venv/main/bin/python -c 'import json,sys; a=json.load(sys.stdin)["system"]["argv"]; m=[a[i+1] for i in range(len(a)-1) if a[i]=="--preview-method"]; print("METHOD=" + (m[-1] if m else "none"))'
+q=$(curl -s -m 5 http://127.0.0.1:18188/queue)
+printf '%s' "$q" | /venv/main/bin/python -c 'import json,sys; d=json.load(sys.stdin); print("QUEUE=%d" % (len(d.get("queue_running") or []) + len(d.get("queue_pending") or [])))'
+"""
+
+
+def vast_package_preview(instance_id, method, restart_anyway=False):
+    """Make ComfyUI on Vast.ai's image use the launcher's preview method. Returns a short word for the console.
+    restart_anyway: something else that loads only at start changed (RES4LYF just installed)."""
+    if method is not None and method not in PREVIEW_METHODS:
+        print("Live preview: '%s' is not a preview method ComfyUI knows; left as it is." % method, flush=True)
+        return "unknown"
+    code, out = run_remote(instance_id, vast_preview_env_script(method), timeout=60)
+    if "ENV_OK" not in out:
+        print("Live preview: could not set it up on the instance (%s)." % (out.strip()[-200:] or code), flush=True)
+        return "failed"
+    if method is None:
+        return "removed"
+    code, out = run_remote(instance_id, VAST_PREVIEW_CHECK, timeout=60)
+    running = _last_line(out, lambda l: l.startswith("METHOD="))
+    if not running:
+        return "next-start"                           # not running yet: it starts with the option
+    if running[7:] == method and not restart_anyway:
+        return "already"
+    queue = _last_line(out, lambda l: l.startswith("QUEUE="))
+    if queue != "QUEUE=0":
+        print("Live preview: ComfyUI on the instance is busy; the preview starts with its next restart.", flush=True)
+        return "busy"
+    run_remote(instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true", timeout=60)
+    print("ComfyUI on the instance is restarted once to switch on: %s." % ", ".join(
+        (["live preview (%s)" % method] if running[7:] != method else []) + (["RES4LYF"] if restart_anyway else [])), flush=True)
+    return "restarted"
+
+
+def used_launch_options(argv, used):
+    """The launcher's options SMACLE uses, with their values, for the console."""
+    out = []
+    for i, arg in enumerate(argv):
+        if arg in used and i + 1 < len(argv):
+            out += [arg, argv[i + 1]]
+        elif any(arg.startswith(name + "=") for name in used):
+            out.append(arg)
+    return out
+
+
+def unused_launch_options(argv, used):
+    """The launcher's options SMACLE does not use, for the console. `used` options are left out with their value."""
+    skip, out = False, []
+    for arg in argv:
+        if skip:
+            skip = False
+            continue
+        if arg == "package" or arg in used:
+            skip = arg != "package"
+            continue
+        if any(arg.startswith(name + "=") for name in used):
+            continue
+        out.append(arg)
+    return out
+
+
+def run_package(argv, before_ready=None):
+    """Package mode (see the contract above). before_ready(instance_id, port) runs after ComfyUI answers and
+    before the ready line; the stand-in smacle_sm uses it for its temporary mirror."""
+    port = launch_port(argv)
+    print("SMACLE %s, package mode, port %d." % (VERSION, port), flush=True)
+    try:
+        running = [i for i in get_instances() if is_running(i) and ssh_address(i)]
+    except SystemExit as err:
+        if "No API key" in str(err):
+            sys.exit("SMACLE has no Vast.ai API key yet. Open SMACLE's own screen once (double-click smacle.bat) and "
+                     "paste it there, then launch again.")
+        sys.exit("Could not ask Vast.ai for your instances: %s" % err)
+    if not running:
+        sys.exit("No running Vast.ai instance with SSH. Start one in SMACLE first, then launch again.")
+    iid = str(running[0]["id"])
+    if len(running) > 1:
+        print("Several instances are running; using instance %s." % iid, flush=True)
+    print("Starting ComfyUI on instance %s if needed ..." % iid, flush=True)
+    try:
+        kind = instance_kind(iid)
+        used = ("--port", "--preview-method") if kind == "vast" else ("--port",)
+        ignored = unused_launch_options(argv, used)
+        taken = used_launch_options(argv, used)
+        if taken:
+            print("Launch options used by SMACLE: %s" % " ".join(taken), flush=True)
+        if ignored:
+            print("Launch options not used by SMACLE: %s" % " ".join(ignored), flush=True)
+        if kind == "vast":
+            # first everything ComfyUI reads at start (RES4LYF, attention, preview), then at most one restart
+            code, out = run_remote(iid, vast_prepare_script(), timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+            _vast_prepare_report(iid, out)
+            vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway="R4LINSTALLED" in out)
+        state = start_comfy(iid)
+    except SystemExit as err:
+        sys.exit("Could not reach instance %s over SSH: %s" % (iid, err))
+    if state == "missing":
+        sys.exit("ComfyUI was not found on instance %s. If it has only just started, wait a minute and launch again; "
+                 "on a Stability Matrix image, install ComfyUI once with Stability Matrix there." % iid)
+    if state == "failed":
+        sys.exit("ComfyUI could not be started on instance %s (see above)." % iid)
+    proc = subprocess.Popen(package_tunnel_command(iid, port), stdin=subprocess.DEVNULL)
+    print("Private tunnel to instance %s opening on port %d ..." % (iid, port), flush=True)
+    if state == "started":
+        print("ComfyUI is starting on the instance; this usually takes about a minute. Please wait.", flush=True)
+    if state == "provisioning":
+        print("The instance is still setting itself up (first start: installing and downloading). ComfyUI starts "
+              "there by itself when that is done; this can take several minutes. Please wait.", flush=True)
+    waited = 0
+    while proc.poll() is None and not comfy_answers(port):
+        time.sleep(1)
+        waited += 1
+        if waited % 15 == 0:
+            print("Still waiting for ComfyUI on the instance (%d s) ..." % waited, flush=True)
+    if proc.poll() is not None:
+        sys.exit("The tunnel stopped (ssh exit code %s). Is port %d already in use, for example by "
+                 "SMACLE's own tunnel?" % (proc.returncode, port))
+    if before_ready:
+        try:
+            before_ready(iid, port)
+        except (Exception, SystemExit) as err:
+            print("Before connecting: %s (carrying on)." % err, flush=True)
+    # The same words ComfyUI uses: the launcher waits for this line, then connects.
+    print("%s: http://127.0.0.1:%d" % (READY_WORDS, port), flush=True)
+    try:
+        name, fell_back = attention_in_use(iid)
+        print("[SMACLE] ComfyUI uses: %s (from ComfyUI's own log on the instance)."
+              % (attention_text(name, fell_back) or "not known yet; its log does not say"), flush=True)
+    except (Exception, SystemExit):
+        print("[SMACLE] Which attention ComfyUI uses could not be read from its log.", flush=True)
+    print("ComfyUI's log on the instance follows below (lines start with [instance]; shown here, not kept in "
+          "terminal.txt).", flush=True)
+    plain_stdout = sys.stdout
+    sys.stdout = _TickerConsole(plain_stdout)
+    threading.Thread(target=follow_log, args=(iid,), daemon=True).start()
+    threading.Thread(target=package_clean, args=(iid,), daemon=True).start()
+    threading.Thread(target=cost_ticker, args=(iid,), daemon=True).start()
+    try:
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+    print("Tunnel closed (ssh exit code %s). ComfyUI keeps running on the instance." % proc.returncode, flush=True)
+    sys.stdout = plain_stdout
+    return proc.returncode
+
+
 def main(argv):
     if len(argv) < 2 or argv[1] == "ui":
         cmd_ui()   # double-clicking smacle.bat opens the screen
@@ -5188,6 +5809,9 @@ def main(argv):
     if argv[1] in ("-h", "--help", "help"):
         print("SMACLE version %s" % VERSION)
         print(__doc__)
+        return
+    if _is_package_launch(argv):
+        run_package(argv[1:])
         return
     argv = list(argv)
     local_port = COMFY_PORT

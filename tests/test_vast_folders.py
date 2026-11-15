@@ -96,4 +96,18 @@ sm._collect("p1")
 here = HOME / "home-pictures" / "Text2Img" / "SMACLE_1_00001_.png"
 check(here.is_file() and here.stat().st_size == 300 and not (VAST / "output" / "SMACLE_1_00001_.png").exists(),
       "Generate's image is on this PC and removed from the instance, with automatic bringing-home off")
+
+# 0.53.0: bringing home is not a setting any more; straight to this PC is the default; the folder is chosen in Generate
+check(sm.fetch_settings() is True and sm.GEN_DEFAULTS["ws_save"] is True,
+      "bringing home is always on, and images go straight to this PC by default")
+new = HOME / "chosen folder"
+msg = sm.ui_save_outputs_folder({"folder": str(new)})
+check(new.is_dir() and sm.outputs_folder() == new, "a chosen save folder is created and used: %s" % msg)
+try:
+    sm.ui_save_outputs_folder({"folder": "relative/folder"}); refused = False
+except sm.UiError:
+    refused = True
+sm.ui_save_outputs_folder({"folder": ""})
+check(refused and sm.outputs_folder() == HOME / "Pictures" / "SMACLE",
+      "a relative path is refused, and an empty one means the default folder again")
 finish()

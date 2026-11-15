@@ -4,6 +4,14 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.11.1 - 15 November 2026
+- The Anima link now also works on Vast.ai's image (`models/checkpoints` -> `models/diffusion_models`); before, it only knew the Stability Matrix image's folders. Seen on a real instance of the template: with Workflow "Anima", Inference sends `UNETLoader`, which answered "WAI-ANIMA1.safetensors not in []". With the link, the mirror also puts a stand-in in `Data\Models\DiffusionModels`, so Stability Matrix picks the Anima loader for that model by itself. Tested: 2 new checks (both kinds, run in a local bash); not yet on the real instance.
+
+## 0.11.0 - 15 November 2026
+- Now a thin, temporary layer over SMACLE 0.54.0's package mode (`run_package` in smacle.py): finding the instance, starting ComfyUI, the tunnel, the ready line, the live log, the maker's notes and the clean-up are SMACLE's now, so a real Stability Matrix package can start `smacle.py --port <port>` directly. What stays here is only what such a package would not need: running from a swapped `main.py`, the mirror's stand-in files and the Anima links. Needs SMACLE 0.54.0 or newer (it says so otherwise).
+- Changed on the way: the clean-up now also works on Vast.ai's image (its temp folder), and the `[instance]` log lines are shown but not kept in `terminal.txt`.
+- Tested: the chain from a fake Stability Matrix folder up to the first question to Vast.ai, and SMACLE's package mode with a simulated instance (tests/test_package.py). Not yet run in Stability Matrix.
+
 ## 0.10.0 - 11 November 2026
 - Fixed file names, as SMACLE 0.48.0: the stand-in is `smacle_sm.py` and loads `smacle.py` from the same folder (no
   longer the newest numbered copy). `smacle_sm_main.py` (the stand-in for ComfyUI's `main.py` in Stability Matrix)

@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """
-SMACLE for Stability Matrix - experiment (separate from SMACLE itself)
+SMACLE for Stability Matrix - experiment (separate from SMACLE itself). TEMPORARY.
+
+Since 0.11.0 (with SMACLE 0.54.0) the work itself is done by SMACLE's package mode (python smacle.py
+--port <port>), which a real Stability Matrix package can start directly, without swapping main.py and without
+writing anything into Stability Matrix's Models folder. What is left here is only what such a package would
+not need: running from a swapped main.py, the stand-in files of the mirror and the Anima links (both are
+workarounds for lists that Stability Matrix fills from local folders only). This file goes once Stability
+Matrix can start SMACLE as a package.
 
 Lets Stability Matrix's Inference use ComfyUI on your Vast.ai instance, without any change to
 Stability Matrix. The trick: in a ComfyUI package installed in Stability Matrix, ComfyUI's own
@@ -39,8 +46,9 @@ ends its workflow with a PreviewImage node). Every minute, files there older tha
 (requirement 2: images end up on your PC, not on the instance). ComfyUI's output folders are left alone.
 
 Instance kinds (0.8.1): the tunnel and the live log follow SMACLE's instance kind (Stability Matrix image, or
-Vast.ai's own ComfyUI image: port 18188 and its own log there). The mirror, the Anima links and the clean-up
-still only know the Stability Matrix image's folders; on Vast.ai's image they find nothing and do nothing.
+Vast.ai's own ComfyUI image: port 18188 and its own log there); since 0.11.0 the clean-up and the maker's
+notes do too (they are in SMACLE now). Since 0.11.1 the Anima links do too
+(models/checkpoints -> models/diffusion_models on Vast.ai's image).
 
 Maker's notes (0.7.0): when ComfyUI on the instance loads a model for the first time this session, the
 maker's notes from its Civitai page (the lines about settings, and what the example images used) are shown
@@ -54,13 +62,10 @@ import importlib.util
 import json
 import re
 import urllib.request
-import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
-VERSION = "0.10.0"
+VERSION = "0.11.1"
 HERE = Path(__file__).resolve().parent
 
 
@@ -77,16 +82,6 @@ def load_smacle():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def launch_port(argv):
-    """The port Stability Matrix connects to: its --port launch option, else ComfyUI's default."""
-    for i, arg in enumerate(argv):
-        if arg == "--port" and i + 1 < len(argv) and argv[i + 1].isdigit():
-            return int(argv[i + 1])
-        if arg.startswith("--port=") and arg[7:].isdigit():
-            return int(arg[7:])
-    return 8188
 
 
 MIRROR_MARK = ".smacle-mirror"      # in every custom node stand-in folder
@@ -114,6 +109,18 @@ def node_options(port, node, field):
     return spec[0] if isinstance(spec[0], list) else spec[1].get("options", [])
 
 
+def anima_link_script(sm, instance_id, names):
+    """Shell script: for each checkpoint name, a symbolic link in the diffusion-model folder, on either instance kind
+    (Stability Matrix image: Models/StableDiffusion -> Models/DiffusionModels; Vast.ai's image:
+    models/checkpoints -> models/diffusion_models, since 0.11.1)."""
+    root = sm.models_root(instance_id)
+    source = "%s/%s" % (root, sm.model_folder("StableDiffusion", instance_id))
+    target = "%s/%s" % (root, sm.model_folder("DiffusionModels", instance_id))
+    q = sm.shlex.quote
+    return "".join('s=%s/%s; t=%s/%s; [ -f "$s" ] && [ ! -e "$t" ] && mkdir -p "$(dirname "$t")" && ln -s "$s" "$t" '
+                   '&& echo LINKED %s; ' % (q(source), q(c), q(target), q(c), q(c)) for c in names) + "true"
+
+
 def link_anima_checkpoints(sm, instance_id, port):
     """Anima checkpoints in StableDiffusion: a symbolic link in DiffusionModels, for UNETLoader."""
     try:
@@ -127,11 +134,7 @@ def link_anima_checkpoints(sm, instance_id, port):
               and str((known.get(c) or {}).get("base") or "").lower().startswith("anima")]
     if not wanted:
         return
-    script = "".join('s="%s/Models/StableDiffusion"/%s; t="%s/Models/DiffusionModels"/%s; '
-                     '[ -f "$s" ] && [ ! -e "$t" ] && mkdir -p "$(dirname "$t")" && ln -s "$s" "$t" && echo LINKED %s; '
-                     % (sm.SM_DATA, sm.shlex.quote(c), sm.SM_DATA, sm.shlex.quote(c), sm.shlex.quote(c))
-                     for c in wanted)
-    code, out = sm.run_remote(instance_id, script + "true", timeout=60)
+    code, out = sm.run_remote(instance_id, anima_link_script(sm, instance_id, wanted), timeout=60)
     linked = [line[7:] for line in out.splitlines() if line.startswith("LINKED ")]
     if linked:
         print("Anima: %d checkpoint(s) also offered to UNETLoader (for Stability Matrix's Anima workflow): %s"
@@ -261,150 +264,22 @@ def mirror(sm, instance_id, port, package):
           % ", ".join("%d %s(s)" % (n, label) for label, n in counts.items()), flush=True)
 
 
-READY_WORDS = "To see the GUI go to"
-# ComfyUI logs the file of every model it loads, e.g. "... paths=['/workspace/.../StableDiffusion/x.safetensors']"
-MODEL_LOADED = re.compile(r"paths=\['[^']*/Models/(?:StableDiffusion|DiffusionModels)/([^']+)'\]")
-_announced = set()
-
-
-def announce_notes(sm, name):
-    """Print the maker's notes for a model that was just loaded (once per model per session)."""
-    try:
-        notes = sm.ui_maker_notes({"model": name})
-    except sm.UiError as err:
-        if "identify" in str(err):
-            print("[SMACLE] No Civitai page known for %s yet: open SMACLE Generate, choose it under Model and press "
-                  "\"Identify via Civitai\" once; from then on its notes show here." % name, flush=True)
-        else:
-            print("[SMACLE] Maker's notes for %s: %s" % (name, err), flush=True)
-        return
-    except Exception as err:
-        print("[SMACLE] Maker's notes for %s could not be read (%s)." % (name, err), flush=True)
-        return
-    print("[SMACLE] Maker's notes for %s (%s), shown only:" % (notes["name"], notes["page"]), flush=True)
-    for line in notes["lines"] or ["(the description does not seem to mention settings)"]:
-        print("[SMACLE]   " + line, flush=True)
-    ex = notes["examples"]
-    if ex["settings"]:
-        print("[SMACLE]   Example images (%d): %s" % (ex["count"], "; ".join("%s %s" % (k, v) for k, v in ex["settings"])),
-              flush=True)
-
-
-def follow_log(sm, instance_id):
-    """Pass ComfyUI's log on the instance on to this console, line by line, as it grows.
-    Its own "To see the GUI go to" line is reworded: Stability Matrix must only see ours."""
-    options, target = sm.ssh_target(instance_id)
-    cmd = ["ssh"] + options + ["-T", "-o", "BatchMode=yes", target,
-                               "tail -n 15 -F %s 2>/dev/null" % sm.shlex.quote(sm.comfy_log_path(instance_id))]
-    while True:
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        pending = b""
-        # progress bars rewrite their line with \r; show each update as its own line
-        for chunk in iter(lambda: proc.stdout.read1(4096), b""):
-            parts = re.split(rb"[\r\n]", pending + chunk)
-            pending = parts.pop()
-            for raw in parts:
-                line = raw.decode("utf-8", "replace").rstrip()
-                if not line:
-                    continue
-                if READY_WORDS in line:
-                    line = line.replace(READY_WORDS, "ComfyUI on the instance is ready at")
-                print("[instance] " + line, flush=True)
-                loaded = MODEL_LOADED.search(line)
-                if loaded and loaded.group(1) not in _announced:
-                    _announced.add(loaded.group(1))
-                    threading.Thread(target=announce_notes, args=(sm, loaded.group(1)), daemon=True).start()
-        proc.wait()
-        time.sleep(5)                     # connection dropped: follow again
-
-
-CLEAN_AFTER_MINUTES = 3
-
-
-def clean_outputs(sm, instance_id):
-    """Every minute: delete generated images on the instance that are older than CLEAN_AFTER_MINUTES."""
-    # Only ComfyUI's temp folder: Stability Matrix's Inference ends its workflow with a PreviewImage node, which
-    # writes there. The output folders are left alone, so images made another way are never deleted from here.
-    dirs = " ".join(sm.shlex.quote(d) for d in sm.OUTPUT_DIRS if d.rstrip("/").endswith("/temp"))
-    script = ("for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' "
-              "-mmin +%d -print -delete; done 2>/dev/null | wc -l" % (dirs, CLEAN_AFTER_MINUTES))
-    while True:
-        time.sleep(60)
-        try:
-            code, out = sm.run_remote(instance_id, script, timeout=60)
-            count = out.strip().splitlines()[-1] if out.strip() else ""
-            if code == 0 and count.isdigit() and int(count):
-                print("[SMACLE] Removed %s image(s) older than %d minutes from the instance "
-                      "(Stability Matrix keeps its own copy)." % (count, CLEAN_AFTER_MINUTES), flush=True)
-        except (Exception, SystemExit):
-            pass                                  # instance busy or unreachable: try again next minute
-
-
-def tunnel_command(sm, instance_id, port):
-    options, target = sm.ssh_target(instance_id)
-    return ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (port, sm.remote_comfy_port(instance_id)),
-                                "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
-                                # quiet: otherwise every knock while ComfyUI is still starting
-                                # prints "channel N: open failed: connect failed: Connection refused"
-                                "-o", "LogLevel=QUIET", target]
-
-
 def main(argv):
-    print("SMACLE for Stability Matrix %s" % VERSION, flush=True)
-    port = launch_port(argv)
+    print("SMACLE for Stability Matrix %s (temporary stand-in)" % VERSION, flush=True)
     sm = load_smacle()
-    print("Using SMACLE %s." % sm.VERSION, flush=True)
-    try:
-        running = [i for i in sm.get_instances() if sm.is_running(i) and sm.ssh_address(i)]
-    except SystemExit as err:
-        sys.exit("Could not ask Vast.ai for your instances: %s" % err)
-    if not running:
-        sys.exit("No running Vast.ai instance with SSH. Start one in SMACLE first, then launch again.")
-    iid = str(running[0]["id"])
-    if len(running) > 1:
-        print("Several instances are running; using instance %s." % iid, flush=True)
-    print("Starting ComfyUI on instance %s if needed ..." % iid, flush=True)
-    try:
-        state = sm.start_comfy(iid)
-    except SystemExit as err:
-        sys.exit("Could not reach instance %s over SSH: %s" % (iid, err))
-    if state == "missing":
-        sys.exit("ComfyUI was not found on instance %s. If it has only just started, wait a minute and launch again; "
-                 "on a Stability Matrix image, install ComfyUI once with Stability Matrix there." % iid)
-    if state == "failed":
-        sys.exit("ComfyUI could not be started on instance %s (see above)." % iid)
-    proc = subprocess.Popen(tunnel_command(sm, iid, port), stdin=subprocess.DEVNULL)
-    print("Private tunnel to instance %s opening on port %d ..." % (iid, port), flush=True)
-    if state == "started":
-        print("ComfyUI is starting on the instance; this usually takes about a minute. Please wait.", flush=True)
-    if state == "provisioning":
-        print("The instance is still setting itself up (first start: installing and downloading). ComfyUI starts "
-              "there by itself when that is done; this can take several minutes. Please wait.", flush=True)
-    waited = 0
-    while proc.poll() is None and not sm.comfy_answers(port):
-        time.sleep(1)
-        waited += 1
-        if waited % 15 == 0:
-            print("Still waiting for ComfyUI on the instance (%d s) ..." % waited, flush=True)
-    if proc.poll() is not None:
-        sys.exit("The tunnel stopped (ssh exit code %s). Is port %d already in use, for example by "
-                 "SMACLE's own tunnel?" % (proc.returncode, port))
-    link_anima_checkpoints(sm, iid, port)          # first: the mirror below then sees the new links too
-    package = package_folder()
-    if package is None:
-        print("Mirror: the ComfyUI package folder was not found; VAEs and custom nodes are not mirrored.", flush=True)
-    else:
-        mirror(sm, iid, port, package)
-    # The same words ComfyUI uses: Stability Matrix waits for this line, then connects Inference.
-    print("To see the GUI go to: http://127.0.0.1:%d" % port, flush=True)
-    print("ComfyUI's log on the instance follows below (lines start with [instance]).", flush=True)
-    threading.Thread(target=follow_log, args=(sm, iid), daemon=True).start()
-    threading.Thread(target=clean_outputs, args=(sm, iid), daemon=True).start()
-    try:
-        proc.wait()
-    except KeyboardInterrupt:
-        proc.terminate()
-    print("Tunnel closed (ssh exit code %s). ComfyUI keeps running on the instance." % proc.returncode, flush=True)
+    if not hasattr(sm, "run_package"):
+        sys.exit("This stand-in needs SMACLE 0.54.0 or newer (smacle.py in %s is %s)." % (HERE, sm.VERSION))
+
+    def before_ready(instance_id, port):
+        link_anima_checkpoints(sm, instance_id, port)   # first: the mirror below then sees the new links too
+        package = package_folder()
+        if package is None:
+            print("Mirror: the ComfyUI package folder was not found; VAEs and custom nodes are not mirrored.",
+                  flush=True)
+        else:
+            mirror(sm, instance_id, port, package)
+
+    sm.run_package(argv, before_ready=before_ready)
 
 
 if __name__ == "__main__":

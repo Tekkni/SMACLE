@@ -40,8 +40,9 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    ComfyUI if needed and waits until it answers. On a fresh Vast.ai-template instance the screen says it is still
    setting itself up, and keeps checking.
 2. Press **Open SMACLE Generate**. Choose a model, type a prompt, press **Generate**. A live preview appears.
-3. Tick "Send images straight here (nothing saved on the instance)" under Seed and batch if you want the images
-   to come directly to your PC (folder `Pictures\SMACLE`). Otherwise use **Bring images home** on the main screen.
+3. Your images come straight to your PC (folder `Pictures\SMACLE`; change it under **Where your images go** in
+   SMACLE Generate). Nothing is left on the instance. If sending straight here ever fails, choose **Via the instance**
+   there: the image is then saved on the instance first, copied here and removed there.
 
 Models: paste a Civitai or Hugging Face link in the model list on the main screen and press **Download selected to
 instance**. SMACLE puts each file in the right folder for the kind of instance (on route A ComfyUI's own `models`

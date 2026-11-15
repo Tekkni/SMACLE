@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 11 November 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 15 November 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -12,7 +12,10 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 - `smacle.py`: everything. One file, Python standard library only. Serves its screen on 127.0.0.1:8190.
   Ports: 8189 = tunnel to ComfyUI, 8191 = tunnel to the instance's desktop.
-- `smacle_sm.py` + `smacle_sm_main.py`: the stand-in. `smacle_sm_main.py` replaces `main.py` of a ComfyUI package
+- Package mode (0.54.0): `python smacle.py --port <port>` is how a launcher starts SMACLE (contract in
+  `docs/DEVELOPER_BRIEF.md`): instance, ComfyUI, tunnel, then ComfyUI's ready line. No `main.py` swap.
+- `smacle_sm.py` + `smacle_sm_main.py`: the stand-in, temporary: a thin layer over package mode that only adds the
+  `main.py` swap, the mirror's stand-in files and the Anima links. `smacle_sm_main.py` replaces `main.py` of a ComfyUI package
   inside Stability Matrix and runs `smacle_sm.py` from the first folder above it that has it, which imports
   `smacle.py` from the same folder as a module.
 - Keys, tokens and settings: `%USERPROFILE%\.smacle\` (outside the repository). Log: `terminal.txt` next to the script.
@@ -40,15 +43,26 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 - **No assumptions about other people's code.** A statement about Stability Matrix, ComfyUI, Vast.ai or Civitai
   names the file, line and commit (or the documentation page), and is checked by searching the source, not recalled.
   Add it to `docs/SOURCE_REFERENCES.md`. This project's assistant has been wrong before; seven corrections are listed
-  there. The public Stability Matrix repository is not the build the author runs (2.17.0-dev.3+812b9d8): say so.
+  there. The public Stability Matrix repository is not the build the author runs (a development build; 2.17.0-dev.3+812b9d8
+  until it updated itself on 13 November 2026): say so.
 - Keep three things apart in every report: verified on a real instance / tested with a simulated instance / read in
   the source and not run. Say plainly what is not known.
+- **No claim without a successful check** (the author, 15 November 2026: wrong guesses cost rented GPU time and
+  money). A cause, a fix or "this works" is stated only after a check that succeeded; reading the source gives a
+  suspicion, named as one. What the assistant cannot check itself (Stability Matrix, a real instance), the author
+  checks: give the exact steps and what to look for, and wait for the result before building on it.
 - Reproduce a bug with a test before fixing it, and run the test again after.
 - Every change: new version (SemVer) in the `VERSION` constant, an entry in the changelog saying what was and was
   not tested, and for SMACLE a git tag `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates
   from tags). File names stay fixed; no version in a file name (that was the rule until 0.47.1).
   The assistant's session cannot create tags (pushing a tag and the refs API are refused); the author makes them
   on GitHub under Releases, "Draft a new release", new tag `<version>` on `main`.
+- **The developers work without the author** (the author, 15 November 2026). Whatever is pushed must be usable by
+  the Stability Matrix developers (collaborators on the repository) without asking him: complete documents, no
+  knowledge that lives only in a conversation. They are encouraged to change things; patches and minor versions are
+  theirs to make, a new MAJOR version is the author's. SMACLE and Stability Matrix must stay independent: never
+  require a matching release of the other; the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") is the
+  only shared surface and does not change within a MAJOR version.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
 - Shell commands sent to the instance: quote every name with `shlex.quote`; file names from websites, links and
@@ -57,9 +71,9 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 11 November 2026
+## State on 15 November 2026
 
-SMACLE 0.52.1, SMACLE for Stability Matrix 0.10.0.
+SMACLE 0.58.2, SMACLE for Stability Matrix 0.11.1.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -69,11 +83,15 @@ console, and the model picker keeping its choice (0.9.0).
 
 Verified on real instances of Vast.ai's own ComfyUI template (image `vastai/comfy`, 11 and 15 Nov 2026): kind detected,
 tunnel, downloads into ComfyUI's folders, Generate (Anima + text encoder), live preview (asked per job, calm), "Straight
-to this PC" with ComfyUI's own output folder empty afterwards (`/internal/files/output`).
+to this PC" and "Via the instance" (0.52.1: Generate removes its own images there), both with ComfyUI's own output
+folder empty afterwards (`/internal/files/output`).
 
-Not yet seen on a real instance: on the Vast template, "Via the instance" with Generate removing its own images (0.52.0);
-bringing home images made outside Generate; the stand-in's
-temp-only clean-up (0.8.0); stand-ins for text encoders and upscalers (0.9.1).
+Not yet seen on a real instance: bringing home images made outside Generate on the Vast template; stand-ins for text encoders and upscalers (0.9.1); package
+mode started directly by a launcher (only seen through the stand-in so far). Package mode through the stand-in
+verified on the Vast template from Stability Matrix (15 Nov, 0.54.5 / 0.11.1): tunnel, ready line, Inference with the
+Anima workflow (UNETLoader through the Anima link), live log with the new-launch banner, mirror, maker's notes, and
+the temp-folder clean-up ("Removed 1 image(s) older than 3 minutes"; Inference's image goes to temp, not to output),
+and (0.55.0) the live preview in Inference, also with HiresFix.
 
 Open puzzles:
 - 10 Nov: a download was started on the instance (the file arrived) but the SSH answer never reached SMACLE, and the
@@ -84,17 +102,20 @@ Open puzzles:
   of 3. Not proven to be the cause; a single SSH connection for everything would be the real fix.
 - What refreshes Stability Matrix's model index after a generation was not traced.
 
-Known gaps: for instance kind "vast" no RES4LYF, attention choice or desktop button; `/workspace` and port 18188 are fixed; the stand-in's mirror, Anima links and clean-up only know the
-Stability Matrix image's folders. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
-pages. Maker's notes flatten a table from the model page into one line. RES4LYF is on by default and cloned unpinned.
+Temporary, to be removed by the developers or an assistant when Stability Matrix asks per job for a preview:
+package mode's `.env` line for the live preview on Vast.ai's image (0.55.0; `docs/DEVELOPER_BRIEF.md`, "Package mode").
 
-Parked ideas: an opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the cost
-line, disclaimer and first-start notice visible in the Stability Matrix route; a "copy volume to another machine"
+Known gaps: for instance kind "vast" no desktop button (RES4LYF and SageAttention there since 0.56.0, verified on a real instance on 15 Nov); `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for SM's local-only lists. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
+pages. Maker's notes flatten a table from the model page into one line. RES4LYF is opt-in and pinned to one commit
+(`RES4LYF_COMMIT`, 0.56.0); moving to a newer one is a deliberate change, tried on a real instance first.
+
+Parked ideas: an opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the
+disclaimer and first-start notice visible in the Stability Matrix route (the cost line is there since 0.58.0); a "copy volume to another machine"
 button; a walk-through for a first-time user.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py` and `test_timeouts.py`, 44 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 103 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
-before every push. Not covered yet: `smacle_sm`, and the security fixes of 0.46.0 (tested by hand scripts so far).
+before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).

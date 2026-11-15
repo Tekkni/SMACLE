@@ -7,6 +7,7 @@ python tests/test_core.py
 python tests/test_instance_kinds.py
 python tests/test_vast_folders.py
 python tests/test_timeouts.py
+python tests/test_package.py
 ```
 
 Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new
