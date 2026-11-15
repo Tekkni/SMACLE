@@ -59,7 +59,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 11 November 2026
 
-SMACLE 0.50.1, SMACLE for Stability Matrix 0.10.0.
+SMACLE 0.52.1, SMACLE for Stability Matrix 0.10.0.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -67,8 +67,12 @@ Cancel and Stop all, bringing images home, "Send images straight here" (websocke
 notes; through the stand-in: Inference with HiresFix, LoRAs, embeddings, upscalers, live log, maker's notes in the
 console, and the model picker keeping its choice (0.9.0).
 
-Not yet seen on a real instance: Vast.ai's own ComfyUI image (instance kind "vast", since 0.45.0; image `vastai/comfy`),
-including its model and image folders (0.49.0); the stand-in's
+Verified on real instances of Vast.ai's own ComfyUI template (image `vastai/comfy`, 11 and 15 Nov 2026): kind detected,
+tunnel, downloads into ComfyUI's folders, Generate (Anima + text encoder), live preview (asked per job, calm), "Straight
+to this PC" with ComfyUI's own output folder empty afterwards (`/internal/files/output`).
+
+Not yet seen on a real instance: on the Vast template, "Via the instance" with Generate removing its own images (0.52.0);
+bringing home images made outside Generate; the stand-in's
 temp-only clean-up (0.8.0); stand-ins for text encoders and upscalers (0.9.1).
 
 Open puzzles:
@@ -90,7 +94,7 @@ button; a walk-through for a first-time user.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py` and `test_timeouts.py`, 43 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py` and `test_timeouts.py`, 44 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`, and the security fixes of 0.46.0 (tested by hand scripts so far).

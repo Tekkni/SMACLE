@@ -78,4 +78,22 @@ check(not (VAST / "temp" / "preview.png").exists() and (VAST / "output" / "_outp
 req = sm._prompt_request({"1": {}}, "cid")
 check(req["extra_data"].get("preview_method") == "auto" and req["prompt"] == {"1": {}} and req["client_id"] == "cid",
       "every job asks ComfyUI for a live preview")
+
+# Generate's own images ("via the instance"): copied to this PC, then removed from the instance at once,
+# also when the main screen's automatic bringing-home is off
+(VAST / "output" / "SMACLE_1_00001_.png").write_bytes(b"IMG" * 100)
+sm.set_settings(auto_fetch=False, outputs_folder=str(HOME / "home-pictures"))
+sm._tunnel["instance"] = "v"
+sm._gen["ours"].append("p1")
+def fake_comfy(path, payload=None, timeout=15, raw=False):
+    if path.startswith("/history/"):
+        return {"p1": {"outputs": {"8": {"images": [{"filename": "SMACLE_1_00001_.png", "subfolder": "", "type": "output"}]}}}}
+    if path.startswith("/view"):
+        return (VAST / "output" / "SMACLE_1_00001_.png").read_bytes()
+    return {}
+sm.comfy_request = fake_comfy
+sm._collect("p1")
+here = HOME / "home-pictures" / "Text2Img" / "SMACLE_1_00001_.png"
+check(here.is_file() and here.stat().st_size == 300 and not (VAST / "output" / "SMACLE_1_00001_.png").exists(),
+      "Generate's image is on this PC and removed from the instance, with automatic bringing-home off")
 finish()

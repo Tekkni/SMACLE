@@ -5,6 +5,21 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.52.1 - 15 November 2026
+- First-start window: the disclaimer and the notice about the live preview are clearly two things now (the author's request). The disclaimer has its own heading and the line "This disclaimer also stays at the bottom of every SMACLE screen" right under it; the preview notice stands apart in its own framed block with a warning heading ("LIVE PREVIEW: IMAGES THAT CHANGE"). Before, one line at the end said "this text stays at the bottom", which could be read as covering the preview notice too. Checked in a browser.
+
+## 0.52.0 - 15 November 2026
+- One rule, whatever the settings: images made in SMACLE Generate never stay on the instance. With "Via the instance", Generate copies each finished image to this PC, checks the copy, and removes it from the instance right away. Before, that removal was left to the main screen's automatic bringing-home; with that switched off, images stayed on the rented machine (paid storage) until "Bring images home" or "Delete images on instance" was pressed.
+- The main screen's setting is renamed to what it is now for: "Also bring home images made outside SMACLE Generate, automatically" (for example images made in ComfyUI's own screen), with a text that says Generate's images do not need it.
+- Tested: a new check (the image is on this PC and gone from the simulated instance, with automatic bringing-home off) plus the 43 earlier ones. Not yet on a real instance.
+
+## 0.51.0 - 15 November 2026
+- SMACLE Generate: "where your images go" is now a clear choice between two options, **Straight to this PC** (nothing saved on the instance) and **Via the instance** (saved there, copied here, removed there), in its own framed block under Seed and batch, with a sentence for each. Before, it was one small tick box on a line of its own above its text: on a real instance the box was on while the author (and the assistant) took it to be off, and a whole test round went the other way than intended. The status line under Generate now also says which way images go.
+- Tested in a real browser (Chromium): both choices are shown, the stored choice is restored, and the page sends exactly what is chosen. The 43 checks still pass.
+
+## 0.50.2 - 15 November 2026
+- The log says for every job which way its images go ("images straight to this PC, nothing saved on the instance" or "saved on the instance, then copied to this PC"). On a real instance of Vast.ai's template ComfyUI's own history showed a job with the websocket save while the tick box looked off; in a browser test the page sends exactly what the box shows, so the cause is not found yet. This line makes it visible per job.
+
 ## 0.50.1 - 15 November 2026
 - The "Live preview" choice under the image was squeezed to a fixed narrow width by the page's style for labels, so it read "cal" (seen on a real instance). It now takes the room it needs.
 

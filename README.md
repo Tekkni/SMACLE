@@ -33,11 +33,11 @@ Two kinds of instance are recognised (one look over SSH when the tunnel opens):
 
 | | Stability Matrix image with an SSH server | Vast.ai's own "ComfyUI" template (image `vastai/comfy`) |
 | --- | --- | --- |
-| Status | **Used daily on real instances** | **Built from Vast.ai's sources, tested with simulated instances only** |
-| Tunnel, start / restart ComfyUI, ComfyUI log | yes | yes (ComfyUI is a service there, port 18188) |
-| SMACLE Generate | yes | expected to work; not tried on a real instance |
-| Model downloads to the instance, model list | yes | yes since 0.49.0, into ComfyUI's own `models` folders (simulated only) |
-| Bring images home, delete them on the instance | yes | yes since 0.49.0, from ComfyUI's `output` / `temp` (simulated only) |
+| Status | **Used daily on real instances** | **Tested on real instances, 11 and 15 November 2026** (RTX 3090 / 5080) |
+| Tunnel, start / restart ComfyUI, ComfyUI log | yes | yes, verified (ComfyUI is a service there, port 18188) |
+| SMACLE Generate | yes | yes, verified (Anima with a separate text encoder; calm live preview) |
+| Model downloads to the instance, model list | yes | yes, verified (into ComfyUI's own `models` folders) |
+| Bring images home, delete them on the instance | yes | "Straight to this PC" verified (nothing left on the instance, confirmed by ComfyUI); "Via the instance" tested with a simulated instance only |
 | RES4LYF, attention choice, desktop button | yes | not yet (the image has SageAttention pre-installed, no desktop, and an Instance Portal) |
 | Stability Matrix Inference through `smacle_sm` | yes, verified (images, HiresFix, VAE / LoRA / embedding suggestions, live log, clean-up) | tunnel and log only; mirror and clean-up not yet |
 

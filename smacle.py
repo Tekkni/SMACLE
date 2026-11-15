@@ -78,7 +78,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.50.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.52.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -1893,7 +1893,9 @@ def ui_gen_start(o):
                 while len(_gen["ws_saves"]) > 200:          # old jobs: finished long ago
                     del _gen["ws_saves"][next(iter(_gen["ws_saves"]))]
         ids.append(pid)
-    print("Generate: %d job(s) sent to ComfyUI (model %s)." % (len(ids), o["model"]))
+    print("Generate: %d job(s) sent to ComfyUI (model %s; %s)." % (
+        len(ids), o["model"], "images straight to this PC, nothing saved on the instance" if o.get("ws_save")
+        else "saved on the instance, then copied to this PC"))
     return {"queued": len(ids)}
 
 
@@ -1963,9 +1965,26 @@ def ui_gen_status():
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention}
 
 
+def _remove_collected(instance_id, names):
+    """Generate's own images, now safely on this PC: remove them from the instance straight away, whatever
+    the main screen's setting for bringing images home (that one is for images made outside Generate)."""
+    folder = fetch_dirs(instance_id)["Text2Img"]
+    paths = []
+    for subfolder, filename in names:
+        rel = _safe_filename("%s/%s" % (subfolder, filename) if subfolder else filename, "")
+        if rel:
+            paths.append(shlex.quote("%s/%s" % (folder, rel)))
+    if paths:
+        code, out = run_remote(instance_id, "rm -f -- %s" % " ".join(paths), timeout=60)
+        if code != 0:
+            print("Generate: could not remove %d image(s) from the instance yet (%s); \"Bring images home\" "
+                  "or \"Delete images on instance\" can do it later." % (len(paths), out.strip()[-120:] or code))
+
+
 def _collect(pid):
-    """A job finished: copy its images to this PC straight away (the background bringing-home
-    then sees they are already here, and removes them from the instance)."""
+    """A job finished: copy its images to this PC straight away, check each copy, and then remove
+    them from the instance (requirement 2: nothing left on the rented machine)."""
+    on_pc = []
     try:
         history = comfy_request("/history/%s" % pid).get(pid, {})
         root = outputs_folder()
@@ -1984,6 +2003,8 @@ def _collect(pid):
                 if not (local.exists() and local.stat().st_size == len(data)):
                     local = _free_name(local)
                     local.write_bytes(data)
+                if local.is_file() and local.stat().st_size == len(data):
+                    on_pc.append((img.get("subfolder") or "", img["filename"]))
                 with _gen_lock:
                     _gen["results"].append({"path": local.relative_to(root.resolve()).as_posix(),
                                             "seed": _gen["seeds"].get(pid)})
@@ -1992,6 +2013,11 @@ def _collect(pid):
         with _gen_lock:
             _gen["error"] = "Could not fetch the result: %s" % err
     finally:
+        if on_pc and _tunnel["instance"]:
+            try:
+                _remove_collected(_tunnel["instance"], on_pc)
+            except (Exception, SystemExit) as err:
+                print("Generate: could not remove images from the instance yet (%s)." % err)
         with _gen_lock:
             if pid in _gen["ours"]:
                 _gen["ours"].remove(pid)
@@ -3561,6 +3587,10 @@ GEN_PAGE = r"""<!doctype html>
   .stage img.fade { animation: smacle-fade .35s ease-out; }
   @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
   @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
+  .saveway { margin-top:10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  .saveway label { display:flex; gap:8px; align-items:flex-start; margin-top:6px; color:var(--muted); font-size:13px; cursor:pointer; }
+  .saveway label b { color:var(--fg, inherit); }
+  .saveway input[type=radio] { width:auto; padding:0; margin:3px 0 0; flex:0 0 auto; border:0; }
   .row > label.previewpick { flex:0 0 auto; display:flex; gap:6px; align-items:center; white-space:nowrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
   .thumbs img { height:84px; border-radius:6px; border:2px solid transparent; cursor:pointer; }
@@ -3662,9 +3692,13 @@ GEN_PAGE = r"""<!doctype html>
         <div class="row"><label>Batch count</label><input id="batch_count" class="num" inputmode="numeric">
           <span class="muted">runs after each other</span></div>
         <div class="muted">Seed -1 = a new random seed each time.</div>
-        <label class="row muted" style="margin-top:8px; gap:6px" id="ws-save-row"
-          title="ComfyUI sends the finished image back like a preview; it is never saved on the instance. The workflow is written into the image here.">
-          <input type="checkbox" id="ws_save"> Send images straight here (nothing saved on the instance)</label>
+        <div class="saveway" id="ws-save-row">
+          <b>Where your images go</b>
+          <label><input type="radio" name="saveway" id="ws_save"><span><b>Straight to this PC.</b> Nothing is saved on the
+            instance; ComfyUI sends the finished image back like a preview, and SMACLE writes the workflow into it.</span></label>
+          <label><input type="radio" name="saveway" id="ws_save_off"><span><b>Via the instance.</b> ComfyUI saves the image
+            there first; SMACLE copies it here and removes it there right away.</span></label>
+        </div>
       </section>
       <section class="card" id="getmodels">
         <h2>Get models from Civitai</h2>
@@ -3921,8 +3955,8 @@ async function load() {
   fill("model", opts.checkpoints, s.model); fill("sampler", opts.samplers, s.sampler); fill("scheduler", opts.schedulers, s.scheduler);
   fillOpt("text_encoder", opts.text_encoders, s.text_encoder);
   fill("te_type", opts.te_types, s.te_type);
-  { const w = document.getElementById("ws_save"); w.checked = !!s.ws_save; w.disabled = !opts.ws_save_available;
-    document.getElementById("ws-save-row").style.opacity = opts.ws_save_available ? 1 : 0.5;
+  { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
+    w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
     if (!opts.ws_save_available) w.parentNode.title = "This ComfyUI does not have the SaveImageWebsocket node."; }
   fillOpt("vae", opts.vaes, s.vae);
   teTypeRow();
@@ -4192,7 +4226,9 @@ async function poll() {
   document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";
   document.getElementById("status").innerHTML = st.error ? '<span class="bad">' + esc(st.error) + "</span>"
     : st.running ? "Generating" + (st.max ? ": step " + st.value + " of " + st.max : "…") + (st.jobs > 1 ? " · " + st.jobs + " runs to go" : "")
-    : (st.tunnel_ready ? "Ready. Images are saved on this PC in your SMACLE folder." : "The tunnel is closed; open it on the main SMACLE screen.");
+    : (st.tunnel_ready ? "Ready. Images go " + (settings().ws_save ? "straight to this PC (nothing is saved on the instance)."
+                                                 : "via the instance to this PC (copied here, then removed there).")
+                       : "The tunnel is closed; open it on the main SMACLE screen.");
   document.getElementById("go").disabled = st.running || !st.tunnel_ready;
   document.getElementById("stop").disabled = !st.running;
   lastStatus = st; drawTicker(st);
@@ -4490,10 +4526,12 @@ UI_PAGE = r"""<!doctype html>
     <h2>Your images</h2>
     <div class="row">
       <label class="row" style="gap:6px"><input type="checkbox" id="af-on" onchange="saveAutoFetch()">
-        Bring new images home automatically while the tunnel is open</label>
+        Also bring home images made outside SMACLE Generate, automatically</label>
     </div>
-    <p class="muted" style="margin:8px 0 0">Every half minute, finished images are copied to this PC, each copy is checked,
-      and only then are they removed from the instance (less paid storage). Previews in ComfyUI are not affected.</p>
+    <p class="muted" style="margin:8px 0 0">Images from SMACLE Generate always come to this PC and are removed from the
+      instance right away; this setting is not needed for them. It is for images made another way, for example in
+      ComfyUI's own screen: while the tunnel is open, every half minute they are copied here, each copy is checked, and
+      only then are they removed from the instance (less paid storage).</p>
     <div class="row" style="margin-top:8px">
       <span class="grow">Saved in: <b id="af-folder">…</b></span>
       <button onclick="act('open-outputs-folder')">Open folder</button>
@@ -4867,15 +4905,19 @@ function showDisclaimer() {
   d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:30; display:flex; align-items:center; justify-content:center";
   d.innerHTML = '<div class="card" style="max-width:560px; margin:0; border:2px solid var(--warn)">' +
     '<h2 style="font-size:18px">Before you start</h2>' +
+    '<h3 style="font-size:15px; margin:12px 0 4px">Disclaimer</h3>' +
     "<p>SMACLE is provided <b>\"as is\"</b>, without warranty of any kind.</p>" +
     "<p>You, the end user, are <b>solely responsible</b> for your actions, your input and your output, including " +
     "<b>all costs on your Vast.ai account</b> and anything you generate. The authors accept no liability of any kind.</p>" +
     "<p>Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent tool and is not " +
     "affiliated with or endorsed by Vast.ai.</p>" +
-    "<p>While an image is made, SMACLE Generate shows a <b>live preview that changes</b>. If fast-changing images bother " +
-    "you, set <b>Live preview</b> under the image to <b>off</b>. It is calm by default, and off when your system is set " +
-    "to reduce animations.</p>" +
-    '<p class="muted">This text stays at the bottom of the screen too. You see this window once per installation.</p>' +
+    '<p class="muted">This disclaimer also stays at the bottom of every SMACLE screen.</p>' +
+    '<div style="margin:14px 0; padding:10px 12px; border:2px solid var(--warn); border-radius:8px">' +
+    '<h2 style="font-size:16px; margin:0 0 6px; color:var(--warn)">&#9888; LIVE PREVIEW: IMAGES THAT CHANGE</h2>' +
+    "<p style=\"margin:0\">While an image is made, SMACLE Generate shows a <b>live preview that keeps changing</b>. " +
+    "If fast-changing or flashing images bother you, set <b>Live preview</b> under the image to <b>off</b>. " +
+    "It is calm by default, and off when your system is set to reduce animations.</p></div>" +
+    '<p class="muted">You see this window once per installation.</p>' +
     '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
   document.body.appendChild(d);
   document.getElementById("disclaimer-ok").onclick = async () => {
