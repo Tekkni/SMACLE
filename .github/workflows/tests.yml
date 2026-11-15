@@ -22,3 +22,5 @@ jobs:
         run: python tests/test_instance_kinds.py
       - name: Model and image folders per instance kind
         run: python tests/test_vast_folders.py
+      - name: Time limits on commands to the instance
+        run: python tests/test_timeouts.py

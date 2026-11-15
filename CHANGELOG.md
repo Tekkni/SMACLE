@@ -5,6 +5,25 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.50.1 - 15 November 2026
+- The "Live preview" choice under the image was squeezed to a fixed narrow width by the page's style for labels, so it read "cal" (seen on a real instance). It now takes the room it needs.
+
+## 0.50.0 - 15 November 2026
+- A calmer live preview in SMACLE Generate, for people who are sensitive to flashing images (the author's request after seeing the preview on a real instance). Fast-changing images with strong contrast can bother them; the usual guideline is no more than three flashes a second (WCAG 2.3.1). Now:
+  - **calm** is the default: at most one preview picture a second, and each new one fades in softly instead of jumping;
+  - a **Live preview: calm / fast / off** choice under the image; "fast" shows every picture that comes in (at most about 2.5 a second), "off" shows only the finished image; the choice is remembered in the browser;
+  - when the system asks for less motion (Windows: Settings > Accessibility > Visual effects > Animation effects off), the preview starts **off**, and the fade is never used;
+  - the first-start window says that the preview changes while an image is made, and where to switch it off.
+- Tested in a real browser (Chromium) with a simulated running job: calm showed 4 pictures in 4 seconds with the fade, fast 10, off none and the text instead, and with "reduce motion" the preview started off. The 43 checks still pass. Not yet seen on a real instance.
+
+## 0.49.2 - 15 November 2026
+- Live preview on Vast.ai's ComfyUI template. There was none: ComfyUI's own default is no previews, and only a ComfyUI that SMACLE starts itself (Stability Matrix image) got `--preview-method auto`; on Vast.ai's image the image starts ComfyUI. SMACLE now asks for the preview with every job (`extra_data.preview_method`, which ComfyUI reads in `execution.py`), so it no longer depends on how ComfyUI was started. Seen missing on a real instance of the template; the fix is tested with one new check, not yet seen working on a real instance.
+
+## 0.49.1 - 15 November 2026
+- Commands to the instance that never get an answer no longer block SMACLE. On a real instance of Vast.ai's template (15 Nov) a download was started, then Cancel showed "stopping…" for a long time and the rest of the queue stayed on "waiting": SSH calls to the instance did not come back. Every command to the instance now has a time limit (2 minutes; installs and cleaning the uv cache 30 minutes); before, ten of them had none, Cancel and the check after each download among them. Cancel answers within a minute even when the instance does not, and the download stays marked to stop. Bringing images home gives up after 2 minutes too.
+- Download progress is looked at every 10 seconds instead of every 3: each look is a new SSH connection, and the suspicion (not proven) is that many new connections in a row get held up. This was seen twice now, on two different hosts.
+- Tested: 4 new checks (`tests/test_timeouts.py`, with a fake ssh that never answers; they fail on 0.49.0) plus the 38 earlier ones. Not yet run on a real instance.
+
 ## 0.49.0 - 11 November 2026
 - Vast.ai's own ComfyUI template (image `vastai/comfy`): model downloads and bringing images home now work there too, the author's choice of route for a public release. On that image ComfyUI keeps everything in `/workspace/ComfyUI`: your list's categories are put in ComfyUI's own folders (StableDiffusion in `models/checkpoints`, Lora and LyCORIS in `models/loras`, Embeddings, VAE, ESRGAN in `models/upscale_models`, ControlNet, TextEncoders in `models/text_encoders`, DiffusionModels in `models/diffusion_models`; names from ComfyUI's `folder_paths.py`). The same goes for the model list check, the check before deleting an instance, "Identify via Civitai", cancelling and Stop all. Images are brought home from ComfyUI's `output` folder into the same `Text2Img` folder on your PC as before; "Delete images on instance" empties `output` and `temp`. Stability Matrix images work exactly as before.
 - Still not for Vast.ai's image: RES4LYF, the attention choice, the desktop button.

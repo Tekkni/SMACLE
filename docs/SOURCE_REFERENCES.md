@@ -97,6 +97,7 @@ of this has been seen on a running instance by SMACLE yet.
 | --- | --- | --- |
 | C1 | Model folder names: `checkpoints`, `loras`, `vae`, `text_encoders` (also `clip`), `diffusion_models` (also `unet`), `embeddings`, `controlnet`, `upscale_models`, under `<base>/models`. | `folder_paths.py` 23-41 |
 | C2 | Output and temp folders: `<base>/output`, `<base>/temp`. | `folder_paths.py` 69-70 |
+| C3 | Previews are off by default (`--preview-method` default `none`), and a job can ask for one: `extra_data.preview_method` (`none`, `auto`, `latent2rgb`, `taesd`). | `comfy/cli_args.py` 123-136; `execution.py` 739; `latent_preview.py` 142-148. Observed: no preview on a real instance of Vast.ai's template, whose ComfyUI 0.43.0 logged "per-queue preview override detected" |
 
 Fixed in SMACLE although the image lets them vary: `/workspace` (V3, V6) and port 18188 (V3).
 

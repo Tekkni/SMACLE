@@ -73,4 +73,9 @@ check(count == 1 and home.is_file() and home.stat().st_size == 2000 and not (VAS
 local("v", sm._outputs_delete_cmd("v"))
 check(not (VAST / "temp" / "preview.png").exists() and (VAST / "output" / "_output_images_will_be_put_here").exists(),
       "vast: delete empties output and temp, keeps ComfyUI's marker file")
+
+# live preview: asked for with every job, because Vast.ai's image starts ComfyUI without a preview method
+req = sm._prompt_request({"1": {}}, "cid")
+check(req["extra_data"].get("preview_method") == "auto" and req["prompt"] == {"1": {}} and req["client_id"] == "cid",
+      "every job asks ComfyUI for a live preview")
 finish()

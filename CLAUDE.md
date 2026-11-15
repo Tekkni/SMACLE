@@ -32,6 +32,8 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
    Images stay on the user's PC, as few copies as possible, nothing left on the rented machine.
 8. No personal names, addresses, instance numbers or account details in code or documents.
 9. The disclaimer is accepted once per installation and stays at the bottom of every page.
+10. Mind people who are sensitive to flashing images: the live preview is calm by default (at most one picture a
+   second, soft fade), can be switched off, and is off when the system asks for reduced motion.
 
 ## How to work here
 
@@ -52,11 +54,12 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 - Shell commands sent to the instance: quote every name with `shlex.quote`; file names from websites, links and
   imported lists go through `_safe_filename`. `pkill -f` patterns must not match their own shell (`_not_self`).
 - Settings are changed only through `changing_settings()` / `set_settings()` / `_change_models()` (lock, atomic write).
-- Commands to the instance should have a time limit; a download is started detached and followed by polling.
+- Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
+  detached and followed by polling.
 
 ## State on 11 November 2026
 
-SMACLE 0.49.0, SMACLE for Stability Matrix 0.10.0.
+SMACLE 0.50.1, SMACLE for Stability Matrix 0.10.0.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -72,7 +75,9 @@ Open puzzles:
 - 10 Nov: a download was started on the instance (the file arrived) but the SSH answer never reached SMACLE, and the
   queue waited. Same evening: an SSH time-out in the stand-in while SMACLE's own tunnel was open. Suspicion, unproven:
   that host limits simultaneous SSH connections. SMACLE opens a new connection per command. 0.46.2 / 0.46.3 only make
-  it visible and survivable.
+  it visible and survivable. 15 Nov, on a real instance of Vast.ai's template (another host): the same again (Cancel
+  hung, the queue stayed on "waiting"). 0.49.1: a time limit on every command, progress looked at every 10 s instead
+  of 3. Not proven to be the cause; a single SSH connection for everything would be the real fix.
 - What refreshes Stability Matrix's model index after a generation was not traced.
 
 Known gaps: for instance kind "vast" no RES4LYF, attention choice or desktop button; `/workspace` and port 18188 are fixed; the stand-in's mirror, Anima links and clean-up only know the
@@ -85,7 +90,7 @@ button; a walk-through for a first-time user.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py` and `test_vast_folders.py`, 38 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py` and `test_timeouts.py`, 43 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`, and the security fixes of 0.46.0 (tested by hand scripts so far).

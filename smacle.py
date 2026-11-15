@@ -78,7 +78,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.49.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.50.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -525,9 +525,13 @@ def _not_self(pattern):
     return shlex.quote("[%s]%s" % (pattern[0], pattern[1:]))
 
 
-def run_remote(instance_id, command, timeout=None):
-    """Run a command on the instance and return (exit code, output). With timeout (seconds):
-    give up after that long and return (124, "timed out")."""
+REMOTE_TIMEOUT = 120          # seconds; longer jobs (installs, cache clean) pass their own limit
+SLOW_REMOTE_TIMEOUT = 1800
+
+
+def run_remote(instance_id, command, timeout=REMOTE_TIMEOUT):
+    """Run a command on the instance and return (exit code, output). Gives up after `timeout`
+    seconds and returns (124, "timed out"): an SSH call that never answers must not block SMACLE."""
     options, target = ssh_target(instance_id)
     try:
         result = subprocess.run(["ssh"] + options + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", target, command],
@@ -575,7 +579,7 @@ def cmd_uv_clean(instance_id):
     if not confirm("Clean it?"):
         print("Cancelled, nothing has been changed.")
         return
-    code, out = run_remote(instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE))
+    code, out = run_remote(instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE), SLOW_REMOTE_TIMEOUT)
     if code != 0:
         sys.exit("Cleaning failed:\n%s" % out.strip())
     print("Done: the uv cache on instance %s has been cleaned." % instance_id)
@@ -975,7 +979,7 @@ def ui_install_sage():
               '"$C/venv/bin/python" -m pip install -q sageattention==1.0.6 2>&1 || '
               'UV_CACHE_DIR=%s/Assets/uv/cache %s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" sageattention==1.0.6 2>&1; '
               '"$C/venv/bin/python" -c "import sageattention" && echo SAGEOK') % (SM_DATA, SM_DATA, SM_DATA)
-    code, out = guarded(run_remote, iid, script)
+    code, out = guarded(run_remote, iid, script, SLOW_REMOTE_TIMEOUT)
     if "SAGEOK" not in out:
         raise UiError("Installing SageAttention failed: %s" % out.strip()[-200:])
     print("SageAttention 1.0.6 installed on instance %s." % iid)
@@ -999,7 +1003,7 @@ def start_comfy(instance_id):
         return _start_vast_comfy(instance_id)
     flag, module = ATTENTIONS.get(attention_choice(), ("", ""))[1:3]
     prefix = "R4L=%d\nATTN=%s\nATTN_MOD=%s\n" % (1 if res4lyf_wanted() else 0, shlex.quote(flag), shlex.quote(module))
-    code, out = run_remote(instance_id, prefix + COMFY_START)
+    code, out = run_remote(instance_id, prefix + COMFY_START, SLOW_REMOTE_TIMEOUT)   # may install RES4LYF
     if "NOATTN" in out:
         print("Attention '%s' is not installed on instance %s; ComfyUI started with its default." % (attention_choice(), instance_id))
     if "R4LINSTALLED" in out:
@@ -1211,11 +1215,14 @@ def fetch_outputs(instance_id, command_for=None):
     folders = fetch_dirs(instance_id)
     with _fetch_lock:
         # 1. What is there? (size, path) per finished file, NUL-separated.
-        listing = subprocess.run(command_for(
+        try:
+            listing = subprocess.run(command_for(
             "for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' ! -newermt '%d seconds ago' "
             "-printf '%%s\\t%%p\\0'; done; true"
             % (" ".join(shlex.quote(d) for d in folders.values()), FETCH_SETTLE_SECONDS)),
-            capture_output=True, stdin=subprocess.DEVNULL)
+            capture_output=True, stdin=subprocess.DEVNULL, timeout=REMOTE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise UiError("The instance did not answer in time. Try again in a moment.")
         if listing.returncode != 0:
             raise UiError("Could not look at the instance. Is it running?")
         wanted = {}
@@ -1269,9 +1276,12 @@ def fetch_outputs(instance_id, command_for=None):
             proc.wait()
         # 3. Delete on the instance only what is safely on this PC.
         if verified:
-            subprocess.run(command_for("xargs -0 rm -f --"),
-                           input=b"".join(v.encode("utf-8") + b"\0" for v in verified),
-                           capture_output=True)
+            try:
+                subprocess.run(command_for("xargs -0 rm -f --"),
+                               input=b"".join(v.encode("utf-8") + b"\0" for v in verified),
+                               capture_output=True, timeout=REMOTE_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                pass        # they stay on the instance; the next round finds them already home and removes them
         return len(verified), total, len(wanted) - len(verified)
 
 
@@ -1340,7 +1350,8 @@ def ui_uv_info(instance_id):
 
 
 def ui_uv_clean(instance_id):
-    code, out = guarded(run_remote, instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE))
+    code, out = guarded(run_remote, instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE),
+                        SLOW_REMOTE_TIMEOUT)
     if code != 0:
         raise UiError("Cleaning the cache failed: %s" % out.strip()[:200])
     print("uv cache cleaned on instance %s." % instance_id)
@@ -1842,6 +1853,14 @@ def _check_gen_settings(o):
         raise UiError("Batch size must be 1-8 and batch count 1-50.")
 
 
+def _prompt_request(graph, client_id):
+    """What is sent to ComfyUI's /prompt. The live preview is asked for per job: ComfyUI's own default is
+    no previews (--preview-method none), and only a ComfyUI that SMACLE starts itself gets that option;
+    on Vast.ai's image ComfyUI is started by the image. ComfyUI reads extra_data.preview_method
+    (execution.py, set_preview_method); versions without it ignore the field."""
+    return {"prompt": graph, "client_id": client_id, "extra_data": {"preview_method": "auto"}}
+
+
 def ui_gen_start(o):
     _check_gen_settings(o)
     for key, label in (("positive", "<prompt>"), ("negative", "<negative prompt>")):
@@ -1859,7 +1878,7 @@ def ui_gen_start(o):
         prefix = "%s_%s_%d" % (GEN_PREFIX, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), i + 1)
         graph = build_graph(o, seed, prefix)
         try:
-            answer = comfy_request("/prompt", {"prompt": graph, "client_id": _gen["cid"]})
+            answer = comfy_request("/prompt", _prompt_request(graph, _gen["cid"]))
         except UiError as err:
             print("Generate: %s" % err)
             raise
@@ -2185,6 +2204,7 @@ CIVITAI_TYPES = {"Checkpoint": "StableDiffusion", "LORA": "Lora", "LoCon": "Lora
                  "Controlnet": "ControlNet"}
 TOKEN_FILES = {"civitai": Path.home() / ".smacle" / "civitai_token.txt",
                "hf": Path.home() / ".smacle" / "hf_token.txt"}
+DL_POLL_SECONDS = 10      # progress of a running download; each look is a new SSH connection
 DL_DIR = "/workspace/.smacle-downloads"           # progress and exit files of downloads
 _dl = {"jobs": {}, "queue": [], "thread": None, "present": {}, "free": None}
 _dl_lock = threading.Lock()
@@ -2837,7 +2857,7 @@ def _download_one(job, m):
             job.update(status="cancelled", done=0, error=None)
             print("Models: download of %s cancelled." % m["filename"])
             return
-        time.sleep(3)
+        time.sleep(DL_POLL_SECONDS)
         if job.get("cancel"):
             continue
         code, out = run_remote(iid, "if [ -f %s/%s.prog ]; then sed 's/^/PROG/' %s/%s.prog; echo; else stat -c SIZE%%s %s 2>/dev/null; fi; "
@@ -3010,7 +3030,11 @@ def ui_models_cancel(body):
         m = next((x for x in _models() if x["id"] == job["id"]), None)
     if m is not None:
         # stop it on the instance straight away, without waiting for the progress check
-        guarded(run_remote, job["instance"], _stop_download_cmd(job["id"], _remote_path(m, job["instance"]) + ".part"))
+        code, _out = guarded(run_remote, job["instance"], _stop_download_cmd(job["id"], _remote_path(m, job["instance"]) + ".part"),
+                             60)
+        if code == 124:
+            return ("The instance did not answer in time. The download is marked to stop; SMACLE tries again "
+                    "at its next look.")
     print("Models: cancelling the download of %s." % (m["filename"] if m else job["id"]))
     return "Download stopped; the partial file on the instance is removed."
 
@@ -3534,6 +3558,10 @@ GEN_PAGE = r"""<!doctype html>
   .stage { display:flex; justify-content:center; align-items:center; min-height:420px; position:relative; background:var(--bg);
            border-radius:8px; border:1px solid var(--line); overflow:hidden; }
   .stage img { max-width:100%; max-height:72vh; display:block; }
+  .stage img.fade { animation: smacle-fade .35s ease-out; }
+  @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
+  .row > label.previewpick { flex:0 0 auto; display:flex; gap:6px; align-items:center; white-space:nowrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
   .thumbs img { height:84px; border-radius:6px; border:2px solid transparent; cursor:pointer; }
   .thumbs img.sel { border-color:var(--accent); }
@@ -3696,6 +3724,10 @@ GEN_PAGE = r"""<!doctype html>
         <div class="stage" id="stage"><span class="muted">Your image appears here, with a live preview while it is made.</span></div>
         <div class="row" style="margin-top:8px">
           <span class="muted grow" id="info"></span>
+          <label class="previewpick muted" title="The live preview changes while the image is made. Calm shows at most one picture a second, with a soft change; Off shows only the finished image.">Live preview
+            <select id="previewmode" onchange="setPreviewMode(this.value)">
+              <option value="calm">calm</option><option value="fast">fast</option><option value="off">off</option>
+            </select></label>
           <button onclick="reuseSeed()" id="reuse" disabled>Use this seed</button>
           <button onclick="act('open-outputs-folder')">Open folder</button>
         </div>
@@ -3733,6 +3765,37 @@ const PRESETS = [["1024 x 1024 (SDXL square)",1024,1024],["832 x 1216 (SDXL port
   ["1152 x 896 (SDXL landscape)",1152,896],["1344 x 768 (SDXL wide)",1344,768],["512 x 512 (SD 1.5)",512,512],
   ["512 x 768 (SD 1.5 portrait)",512,768],["768 x 512 (SD 1.5 landscape)",768,512]];
 let opts = null, lastBox = null, selected = null, shownSeq = 0, seenResults = 0, pollTimer = null;
+// Live preview: images that change fast with strong contrast can bother people who are sensitive to flashing
+// (guideline: no more than three flashes a second, WCAG 2.3.1). "calm" (the default) shows at most one picture
+// a second with a soft change; "off" shows only the finished image. When the system asks for less motion
+// (Windows: Accessibility > Visual effects > Animation effects off), the preview starts off. The person's own
+// choice is remembered in this browser.
+const PREVIEW_CALM_MS = 1000;
+let lastPreviewAt = 0;
+function storedPreviewMode() { try { return localStorage.getItem("smacle-preview"); } catch (e) { return null; } }
+function systemWantsLessMotion() {
+  try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; }
+}
+let previewMode = (["calm", "fast", "off"].includes(storedPreviewMode()) ? storedPreviewMode()
+                   : (systemWantsLessMotion() ? "off" : "calm"));
+function setPreviewMode(mode) {
+  previewMode = mode;
+  try { localStorage.setItem("smacle-preview", mode); } catch (e) {}
+}
+function showPreview(src) {
+  const stage = document.getElementById("stage");
+  const img = new Image();
+  img.onload = () => {
+    if (previewMode === "off") return;
+    const old = stage.querySelector("img.live");
+    img.className = "live" + (previewMode === "calm" && old ? " fade" : "");
+    if (!old) { stage.innerHTML = ""; stage.appendChild(img); return; }
+    img.style.position = "absolute";               // the new picture fades in on top of the old one
+    stage.appendChild(img);
+    setTimeout(() => { old.remove(); img.style.position = ""; }, previewMode === "calm" ? 380 : 0);
+  };
+  img.src = src;
+}
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function say(text, kind) {
@@ -4095,6 +4158,7 @@ async function generate() {
   poll();
 }
 async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
+document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {
   selected = r;
   document.getElementById("stage").innerHTML = '<img src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">';
@@ -4107,9 +4171,14 @@ async function poll() {
   clearTimeout(pollTimer);
   let st;
   try { st = await get("/api/gen/status"); } catch (e) { pollTimer = setTimeout(poll, 2000); return; }
-  if (st.preview_seq !== shownSeq && st.running) {
+  if (st.running && previewMode === "off" && !document.getElementById("nopreview")) {
+    document.getElementById("stage").innerHTML = '<span class="muted" id="nopreview">Making your image… ' +
+      "(the live preview is off; you can switch it on under the image)</span>";
+  } else if (st.preview_seq !== shownSeq && st.running && previewMode !== "off"
+             && (previewMode === "fast" || Date.now() - lastPreviewAt >= PREVIEW_CALM_MS)) {
     shownSeq = st.preview_seq;
-    document.getElementById("stage").innerHTML = '<img src="/api/gen/preview?seq=' + shownSeq + '">';
+    lastPreviewAt = Date.now();
+    showPreview("/api/gen/preview?seq=" + shownSeq);
   }
   if (st.results.length !== seenResults) {
     const t = document.getElementById("thumbs");
@@ -4803,6 +4872,9 @@ function showDisclaimer() {
     "<b>all costs on your Vast.ai account</b> and anything you generate. The authors accept no liability of any kind.</p>" +
     "<p>Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent tool and is not " +
     "affiliated with or endorsed by Vast.ai.</p>" +
+    "<p>While an image is made, SMACLE Generate shows a <b>live preview that changes</b>. If fast-changing images bother " +
+    "you, set <b>Live preview</b> under the image to <b>off</b>. It is calm by default, and off when your system is set " +
+    "to reduce animations.</p>" +
     '<p class="muted">This text stays at the bottom of the screen too. You see this window once per installation.</p>' +
     '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
   document.body.appendChild(d);
