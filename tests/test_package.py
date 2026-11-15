@@ -315,6 +315,22 @@ check("not an official Stability Matrix product" in sm.DISCLAIMER_HTML
       and "not an official Stability Matrix product" in (ROOT / "DISCLAIMER.md").read_text(encoding="utf-8"),
       "the disclaimer says SMACLE is not an official Stability Matrix product (screen, first start, DISCLAIMER.md)")
 
+# 16. 0.59.0: the image folder: chosen at first start; on Linux it follows the desktop's own pictures folder
+xdg = HOME / "bin3"
+xdg.mkdir()
+(xdg / "xdg-user-dir").write_text("#!/bin/sh\necho %s/Afbeeldingen\n" % HOME)
+(xdg / "xdg-user-dir").chmod(0o755)
+saved_path = os.environ["PATH"]
+os.environ["PATH"] = str(xdg) + os.pathsep + saved_path
+check(sm.default_pictures_folder() == HOME / "Afbeeldingen" / "SMACLE", "Linux: the desktop's pictures folder (e.g. Afbeeldingen)")
+os.environ["PATH"] = "/nonexistent"
+check(sm.default_pictures_folder() == HOME / "Pictures" / "SMACLE", "without xdg-user-dir: Pictures, as before")
+os.environ["PATH"] = saved_path
+first = sm.UI_PAGE[sm.UI_PAGE.index("function showDisclaimer"):]
+first = first[:first.index("// ---- Attention choice ----")]
+check('id="first-folder"' in first and first.index('act("outputs-folder"') < first.index('act("accept-disclaimer")'),
+      "the first-start window asks for the image folder and saves it before accepting")
+
 # 6. The stand-in is a thin layer over package mode now
 stand_in = (ROOT / "smacle_sm.py").read_text(encoding="utf-8")
 check("run_package(" in stand_in and "def follow_log" not in stand_in and "def tunnel_command" not in stand_in,

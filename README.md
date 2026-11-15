@@ -37,8 +37,9 @@ SMACLE creates these while running; none of them is in this folder: `%USERPROFIL
 key, tokens and settings), and next to the program `disclaimer_accepted.txt` and `terminal.txt` (a troubleshooting
 log; read it before you share it).
 
-**Platform: Windows only** (tested on Windows 11, with its built-in OpenSSH client). The tests also run on Linux; macOS was
-never tried.
+**Platforms:** Windows (tested on Windows 11, with its built-in OpenSSH client) for everyone; **Linux for advanced
+users**: it works (first run on 15 November 2026), but starting SMACLE and attaching its SSH key to an instance that
+already exists still need a terminal, and more testing is under way. macOS was never tried.
 
 ## What works, and how sure that is
 

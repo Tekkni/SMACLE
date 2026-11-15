@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.58.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.59.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -1304,9 +1304,22 @@ def remote_cmd(instance_id, command):
     return ["ssh"] + options + ["-T", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", target, command]
 
 
+def default_pictures_folder():
+    """The SMACLE folder inside the user's own pictures folder. On Linux that is the folder the desktop names
+    (xdg-user-dir PICTURES, e.g. ~/Afbeeldingen on a Dutch system); elsewhere, and as a fallback, ~/Pictures."""
+    if sys.platform.startswith("linux") and shutil.which("xdg-user-dir"):
+        try:
+            found = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True, timeout=5).stdout.strip()
+            if found and Path(found).is_absolute() and Path(found) != Path.home():
+                return Path(found) / "SMACLE"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return Path.home() / "Pictures" / "SMACLE"
+
+
 def outputs_folder():
     folder = load_settings().get("outputs_folder")
-    return Path(folder) if folder else Path.home() / "Pictures" / "SMACLE"
+    return Path(folder) if folder else default_pictures_folder()
 
 
 def _free_name(path):
@@ -1742,7 +1755,7 @@ def ui_gen_options():
             "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
             "embeddings": embeddings, "settings": settings, "known": known_checkpoints(), "lora_info": known_loras(),
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
-            "default_folder": str(Path.home() / "Pictures" / "SMACLE")}
+            "default_folder": str(default_pictures_folder())}
 
 
 def _has_node(name):
@@ -3556,6 +3569,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "balance_alert": balance_alert(),
                 "civitai_site": civitai_site(),
                 "disclaimer_accepted": DISCLAIMER_FILE.is_file(),
+                "outputs_folder": str(outputs_folder()),
             })
         if self.path == "/api/instances":
             return self._json(ui_instances)
@@ -5083,10 +5097,20 @@ function showDisclaimer() {
     "<p style=\"margin:0\">While an image is made, SMACLE Generate shows a <b>live preview that keeps changing</b>. " +
     "If fast-changing or flashing images bother you, set <b>Live preview</b> under the image to <b>off</b>. " +
     "It is calm by default, and off when your system is set to reduce animations.</p></div>" +
+    '<h3 style="font-size:15px; margin:12px 0 4px">Where your images go</h3>' +
+    '<p style="margin:0 0 6px">Your images are saved on this PC, in this folder. You can change it later in SMACLE Generate, ' +
+    'under <b>Where your images go</b>.</p>' +
+    '<input id="first-folder" spellcheck="false" style="width:100%" title="A full folder path on this PC">' +
     '<p class="muted">You see this window once per installation.</p>' +
     '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
   document.body.appendChild(d);
+  const folder = document.getElementById("first-folder");
+  folder.value = state.outputs_folder || "";
   document.getElementById("disclaimer-ok").onclick = async () => {
+    const chosen = folder.value.trim();
+    if (chosen && chosen !== state.outputs_folder) {
+      try { await act("outputs-folder", { folder: chosen }); } catch (e) { return; }   // a folder SMACLE cannot use: say so, stay open
+    }
     try { await act("accept-disclaimer"); } catch (e) { return; }
     d.remove(); state.disclaimer_accepted = true;
   };

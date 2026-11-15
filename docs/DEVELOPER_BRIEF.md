@@ -167,7 +167,14 @@ The checklist itself can only be ticked by the author, not annotated, so the mea
 - **Done:** licence (AGPL-3.0), name (no longer reads as an official Stability Matrix product), fixed file names with version tags, a public image route (Vast.ai's own ComfyUI template), tests in CI.
 - **RES4LYF: ticked = done.** Off unless switched on, pinned to one commit, on both kinds of instance; verified on a real instance (0.56.0).
 - **Cost line in the console: ticked = done on SMACLE's side** (0.58.0, package mode). Whether it should also live in Stability Matrix's own interface is in "Open questions".
-- **Platforms: ticked = Windows only** (the author's decision, 15 November 2026). That is what end users get and what is tested on real instances. The Python core runs on Linux in the tests (GitHub CI); macOS was never tried.
+- **Platforms: ticked = Windows for everyone, Linux for advanced users** (the author's decision, 15 November 2026). Windows is what end users get and what is tested most on real instances. Linux works (first run below) but still needs a terminal here and there; research continues. macOS was never tried.
+- **Linux, first run (15 November 2026; Bazzite live ISO, Firefox, the release ZIP of 0.58.3, a fresh user folder):** the screen, API key, costs, SSH key, tunnel and SMACLE Generate with images saved on the PC all worked. Found on the way, for whoever takes Linux further:
+  1. No button to attach SMACLE's SSH key to an instance that already existed (Vast.ai puts account keys only on new instances); it needed `smacle.py ssh-attach` in a terminal. This applies to a second Windows PC too.
+  2. No double-click starter on Linux (`smacle.bat` is Windows only); end users must not need a terminal.
+  3. The default image folder ignored the desktop's own pictures folder: fixed in 0.59.0.
+  4. The message when `ssh-keygen` is missing speaks of Windows' OpenSSH Client.
+  5. Firefox: the RES4LYF checkbox label wraps oddly.
+  6. The first press of "Create and register" said the key was "already on your Vast.ai account", although it was new (the account then had exactly one new key). Not explained, not reproduced.
 
 ## Package mode: the launch contract (SMACLE 0.54.0)
 
