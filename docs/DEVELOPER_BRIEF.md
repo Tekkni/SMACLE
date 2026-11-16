@@ -241,10 +241,15 @@ Answers from Mohnjiles (7 Nov 2026): do not subclass `ComfyUI` unless the packag
 
 ## Open questions
 
+**Important to the author: Stability Matrix's model browser and a remote backend.** When SMACLE is the backend, everything runs in the cloud, so a model downloaded through Stability Matrix's own model browser (Civitai / Hugging Face) belongs on the instance, not in the local Models folder, where the instance cannot use it and it only takes disk space. It should then also appear in SMACLE's model list, so SMACLE can place it on the instance. The author considers this the right way of working for a remote backend, not an extra. Two ways seem possible; nothing has been looked into yet:
+1. Stability Matrix lets the package provide a download target (or hands the download over to the package) when a remote backend is connected.
+2. Stability Matrix lets SMACLE see such downloads (a hook, an event, or a file it can watch), and SMACLE catches them and offers them for the instance.
+
+Which would the developers prefer, or is there a better way?
+
 - `unetModelsSource` in `ResetSharedProperties`: would the SM developers take the same `if (!IsConnected)` guard there as for checkpoints? (Details under "More findings".)
 
 - Inference reads the VAE list, the LoRA / embedding prompt completion and custom nodes from local folders only, and resets several other lists to local-only on every index refresh. For a remote backend, would the SM developers rather have Inference ask the connected ComfyUI (`/object_info`), or is a package-provided list the better fit? The stand-in's empty files are a workaround, not a proposal.
-- With a remote backend connected, a model downloaded through Stability Matrix's own model browser should go to the instance, not to the local Models folder, and appear in SMACLE's model list. The author considers this the right way of working for a remote backend, not an extra. How would the developers like to do it: a download target the package provides, or a hook SMACLE can pick up? Nothing has been looked into yet.
 - Would Inference send `extra_data.preview_method` with each job? Then the live preview works on any remote ComfyUI however it was started, and SMACLE's temporary `.env` route (see "Package mode") can go.
 - **Important to the author:** would Inference end its workflow with `SaveImageWebsocket` for a remote backend, so nothing is left on the rented machine? Today SMACLE cleans ComfyUI's temp folder after three minutes instead (see "Package mode"); SMACLE Generate already works this way.
 - In the SM route the cost line, the disclaimer and the one-time first-start notice must stay visible; today they only exist on SMACLE's own screen.

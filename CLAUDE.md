@@ -64,6 +64,8 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
   theirs to make, a new MAJOR version is the author's. SMACLE and Stability Matrix must stay independent: never
   require a matching release of the other; the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") is the
   only shared surface and does not change within a MAJOR version.
+- Commit messages and pull requests: no `Claude-Session: <link>` line (the author, 15 November 2026: the link is
+  useless to anyone but him). A `Co-Authored-By` line is fine.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
 - Shell commands sent to the instance: quote every name with `shlex.quote`; file names from websites, links and
