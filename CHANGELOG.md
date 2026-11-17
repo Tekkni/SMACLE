@@ -5,6 +5,9 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.59.1 - 17 November 2026
+- Documents only, the program is unchanged. What it would take for Stability Matrix's Inference to use `SaveImageWebsocket` (nothing left on the instance), read in both sources and not run: ComfyUI's node sends the final image exactly like a preview and leaves nothing in the history; Stability Matrix's `ComfyClient` treats every binary message as a preview and takes final images only from the history. The three missing steps, and that SMACLE Generate already does them, are in `docs/DEVELOPER_BRIEF.md`; the references in `docs/SOURCE_REFERENCES.md` (33, 34, C7).
+
 ## 0.59.0 - 15 November 2026
 - **The first-start window asks where images go** (the author's request after the Linux test): a folder field, filled in with the suggested folder, under the disclaimer. Changing it there saves it (SMACLE checks it can write there, as in SMACLE Generate); a folder it cannot use is reported and the window stays open. It can still be changed later in SMACLE Generate.
 - **On Linux the suggested folder follows the desktop's own pictures folder** (`xdg-user-dir PICTURES`; on a Dutch system for example `~/Afbeeldingen/SMACLE`) instead of always `~/Pictures/SMACLE`. Windows is unchanged (its pictures folder is `Pictures` on disk in every language).
