@@ -247,19 +247,19 @@ needs a change in Stability Matrix first, in the order the author would like it.
 
 **A. SMACLE, now**
 1. A button "Attach SMACLE's key" at an instance: an instance that already existed does not know a new SSH key, and
-   today only `smacle.py ssh-attach` in a terminal fixes that (rule 6). Seen on Linux; applies to a second Windows PC.
+   today only `smacle.py ssh-attach` in a terminal fixes that (rule 6). Seen on Linux; applies to a second Windows PC. **Done in 0.60.0.**
 2. A calm one-time notice for the moment of panic (an unwanted image: prompts are never in SMACLE's log, the image is
    only on this PC, delete it and it is gone), and a one-time notice the first time someone sets a batch: try the
-   prompt on a single image first.
+   prompt on a single image first. **Done in 0.60.0.**
 3. "Put everything in its place" on the instance: check each model's folder whatever its Civitai type says (text
    encoders arrive as "Checkpoint"), and move Anima models to the diffusion-model folder instead of linking them, so
    they are no longer listed twice in Stability Matrix.
-4. Hide "Open instance desktop" on Vast.ai's image (it has no desktop).
-5. Model list: select / deselect all, and an undo for the remove button.
+4. Hide "Open instance desktop" on Vast.ai's image (it has no desktop). **Done in 0.60.0.**
+5. Model list: select / deselect all, and an undo for the remove button. **Done in 0.60.0.**
 6. Drag an image into SMACLE Generate to fill in its settings (SMACLE's own, ComfyUI's and Inference's PNGs; see
    "Parked ideas" in CLAUDE.md), and an option to save images without generation data.
-7. "Use these settings" from the maker's notes, only on the user's click.
-8. A small Ko-fi link in the first-start window, the main screen and Generate (before a public release).
+7. "Use these settings" from the maker's notes, only on the user's click. **Done in 0.60.0.**
+8. A small Ko-fi link in the first-start window, the main screen and Generate (before a public release). **Done in 0.60.0.**
 9. Linux for advanced users: a double-click starter, the `ssh-keygen` message (it speaks of Windows), the RES4LYF
    label in Firefox.
 10. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one.

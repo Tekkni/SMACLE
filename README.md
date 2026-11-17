@@ -3,8 +3,8 @@
 > SMACLE's own repository, private for now, in which Stability Matrix's developers take part. All 0.x versions are
 > work in progress.
 
-**SMACLE is its own program, by its own author.** It is made to work with Stability Matrix's Inference, but it is not
-part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
+**SMACLE is its own program, by its own author.** It is made to work with Stability Matrix's Inference, or to be used
+by itself as a simple text-to-image tool (SMACLE Generate), but it is not part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
 collaborators and advisers, not as SMACLE's authors.
 
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).

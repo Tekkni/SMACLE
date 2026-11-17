@@ -2,6 +2,7 @@
 without swapping ComfyUI's main.py. The instance is simulated: a small local web server stands in for ComfyUI
 behind the tunnel, a fake `ssh` stands in for the connection that follows ComfyUI's log."""
 import io
+import json
 import os
 import socket
 import stat
@@ -331,8 +332,151 @@ first = first[:first.index("// ---- Attention choice ----")]
 check('id="first-folder"' in first and first.index('act("outputs-folder"') < first.index('act("accept-disclaimer")'),
       "the first-start window asks for the image folder and saves it before accepting")
 
+# 17. 0.60.0: attaching SMACLE's key to an instance that existed before it, from the screen
+check('id="keybox"' in sm.UI_PAGE and ">Attach SMACLE's key</button>" in sm.UI_PAGE and 'act("attach-key"' in sm.UI_PAGE
+      and '\\"' not in sm.UI_PAGE[sm.UI_PAGE.index('id="keybox"'):sm.UI_PAGE.index('</details>', sm.UI_PAGE.index('id="keybox"'))],
+      "the main screen has its own section, with an explanation, to attach SMACLE's key to an instance")
+check("kb.open = true" in sm.UI_PAGE, "the key section opens by itself when SMACLE shows the key hint")
+check("Attach SMACLE's key" in sm.ssh_key_hint("root@1.2.3.4: Permission denied (publickey).")
+      and sm.ssh_key_hint("Connection timed out") == "", "a refused key points to that button, other errors do not")
+sm._kinds.pop("21", None)
+sm.run_remote = lambda iid, cmd, timeout=None: (255, "root@1.2.3.4: Permission denied (publickey).")
+try:
+    sm.instance_kind("21")
+    check(False, "a refused key should stop")
+except SystemExit as err:
+    check("Attach SMACLE's key" in str(err.code), "looking at an instance that refuses the key says what to do")
+sm.run_remote = real_remote
+
 # 6. The stand-in is a thin layer over package mode now
 stand_in = (ROOT / "smacle_sm.py").read_text(encoding="utf-8")
 check("run_package(" in stand_in and "def follow_log" not in stand_in and "def tunnel_command" not in stand_in,
       "smacle_sm uses SMACLE's package mode instead of its own copy")
+
+# 18. 0.60.0: one-time notices in SMACLE Generate (an unwanted image; the first batch), remembered per installation
+sm.save_settings({})
+sm.notice_seen("unwanted"); sm.notice_seen("unwanted"); sm.notice_seen("batch")
+check(sm.load_settings().get("notices_seen") == ["unwanted", "batch"], "a seen notice is remembered once, per installation")
+try:
+    sm.notice_seen("../anything"); bad = False
+except sm.UiError:
+    bad = True
+check(bad and sm.load_settings().get("notices_seen") == ["unwanted", "batch"], "an unknown notice name is refused")
+check('id="notice-unwanted"' in sm.GEN_PAGE and 'id="notice-batch"' in sm.GEN_PAGE and "Only for images made in SMACLE Generate"
+      in sm.GEN_PAGE and 'oninput="batchNotice()"' in sm.GEN_PAGE, "Generate has both notices, the first saying what it covers")
+
+# 19. 0.60.0: model list - select / deselect all, and one step of undo for the remove button
+sm.save_settings({"models": [{"id": "a", "name": "A", "selected": False}, {"id": "b", "name": "B", "selected": True},
+                             {"id": "c", "name": "C", "selected": False}]})
+sm.ui_models_select_all({"selected": True, "ids": ["a", "c"]})
+check([m["selected"] for m in sm.load_settings()["models"]] == [True, False, True],
+      "Select all ticks only the models the screen names (not the ones already on the instance)")
+sm.ui_models_select_all({"selected": False})
+check(not any(m["selected"] for m in sm.load_settings()["models"]), "Deselect all unticks every model")
+sm.ui_models_remove({"id": "b"})
+check([m["id"] for m in sm.load_settings()["models"]] == ["a", "c"], "remove takes the model out of the list")
+check("B is back" in sm.ui_models_undo_remove() and [m["id"] for m in sm.load_settings()["models"]] == ["a", "b", "c"],
+      "undo puts it back in its old place")
+try:
+    sm.ui_models_undo_remove(); twice = False
+except sm.UiError:
+    twice = True
+check(twice and len(sm.load_settings()["models"]) == 3, "undo works once; a second undo adds nothing")
+check('id="m-sort"' in sm.UI_PAGE and 'typesize: (a, b) => typ(a) - typ(b) || big(a, b)' in sm.UI_PAGE,
+      "the model list can be sorted by size, type, and type then size")
+
+# 20. 0.60.0: ticked models download smallest first (unknown sizes last)
+sm.save_settings({"models": [{"id": "big", "size": 7e9, "filename": "big.safetensors"},
+                             {"id": "nos", "filename": "nos.safetensors"},
+                             {"id": "small", "size": 2e8, "filename": "small.safetensors"}]})
+sm._model_target = lambda: "1"
+sm._upload_token_headers = lambda iid: None
+sm._dl["queue"].clear(); sm._dl["jobs"].clear()
+real_thread = sm.threading.Thread
+sm.threading.Thread = lambda *a, **k: type("T", (), {"start": lambda self: None, "is_alive": lambda self: True})()
+try:
+    sm.ui_models_download({"ids": ["big", "nos", "small"]})
+finally:
+    sm.threading.Thread = real_thread
+check(sm._dl["queue"] == ["small", "big", "nos"], "ticked models download smallest first, unknown sizes last")
+
+# 21. 0.60.0: maker's notes for a LoRA: only the page's numbers are used, the request goes to SMACLE's own Civitai site
+asked = []
+real_web = sm._web
+sm._web = lambda url, token=None, **k: (asked.append(url) or (200, {}, json.dumps({"name": "L", "description": "<p>Recommended weight 0.8</p><p>Nice dog</p>",
+                                        "modelVersions": [{"id": 22, "name": "v1", "images": []}]}).encode()))
+sm.save_settings({})
+try:
+    notes = sm.ui_maker_notes({"page": "https://evil.example/models/11?modelVersionId=22"})
+finally:
+    sm._web = real_web
+check(asked == ["https://civitai.com/api/v1/models/11"] and notes["page"].startswith("https://civitai.com/models/11?")
+      and notes["lines"] == ["Recommended weight 0.8"], "a LoRA's maker's notes are read from Civitai itself, with the settings lines")
+try:
+    sm.ui_maker_notes({"page": "https://huggingface.co/x/y/blob/main/l.safetensors"}); refused = False
+except sm.UiError as e:
+    refused = "LoRA" in str(e)
+check(refused, "a LoRA page that is not on Civitai gives a plain message")
+check("showNotes(' +" in sm.GEN_PAGE and 'id="lora-notes"' in sm.GEN_PAGE, "each LoRA with a known page has a notes link")
+check("full text</summary>" not in sm.GEN_PAGE and "Checkpoint maker's notes" in sm.GEN_PAGE
+      and sm.GEN_PAGE.count("hideLoraNotes()") >= 3, "notes show only settings lines (else: see the model page), the "
+      "checkpoint button says what it is for, and changing the LoRAs closes their notes")
+check("function loraRange(name)" in sm.GEN_PAGE and "smacle-lora-range" in sm.GEN_PAGE and 'loraRangeSet(sel.value, "user"' in sm.GEN_PAGE,
+      "a slider LoRA's range follows the maker's notes or the user's own bigger value, remembered per LoRA")
+
+# 22. 0.60.0: no desktop button on Vast.ai's own image (it has no desktop)
+sm.get_instances = lambda: [{"id": 5, "actual_status": "running", "num_gpus": 1, "gpu_name": "X"}]
+sm.is_running = lambda i: True
+sm.ssh_address = lambda i: ("h", 1)
+sm._kinds.clear()
+k_before = sm.ui_instances()[0]["kind"]
+sm._kinds["5"] = "vast"
+check(k_before is None and sm.ui_instances()[0]["kind"] == "vast" and 'i.kind === "vast" ? ""' in sm.UI_PAGE,
+      "the instance list says which kind SMACLE found, and hides the desktop button for Vast.ai's image")
+
+# 23. 0.60.0: "Use these settings" (A7): only the example images' values, in ComfyUI's own names
+check(sm.comfy_sampler("DPM++ 2M Karras") == ("dpmpp_2m", "karras") and sm.comfy_sampler("Euler a") == ("euler_ancestral", None)
+      and sm.comfy_sampler("Some Unknown Sampler") == (None, None), "Civitai's sampler names become ComfyUI's; unknown ones fill nothing")
+use = sm._example_use([{"sampler": "DPM++ 2M Karras", "steps": 30, "cfgScale": "5.5", "Size": "832x1216", "Clip skip": "2",
+                        "prompt": "never taken"}])
+check(use == {"sampler": "dpmpp_2m", "scheduler": "karras", "steps": 30, "cfg": 5.5, "clip_skip": 2, "width": 832, "height": 1216},
+      "the most common example values are offered as Generate's fields, and never a prompt")
+check("useExampleSettings(ex.use)" in sm.GEN_PAGE and "!loraPage && ex.use" in sm.GEN_PAGE,
+      "the button is only in the checkpoint's notes and acts only on a click")
+
+# 24. 0.60.0: opt-in auto-start with SMACLE Generate
+opened = []
+real_open = sm.ui_open_tunnel
+sm.ui_open_tunnel = lambda iid: opened.append(iid)
+sm.save_settings({})
+check(sm.autostart_page("U") == "U" and not opened, "auto-start is off by default: the main screen opens")
+sm.set_autostart("5")
+sm.get_instances = lambda: [{"id": 5}]
+sm.is_running = lambda i: True
+sm.ssh_address = lambda i: ("h", 1)
+check(sm.autostart_page("U") == "U/generate" and opened == ["5"], "with a running chosen instance: tunnel and Generate")
+sm.is_running = lambda i: False
+opened.clear()
+check(sm.autostart_page("U") == "U" and not opened and sm.load_settings().get("autostart") == "5",
+      "a stopped instance is never started: the main screen opens, the choice stays")
+sm.get_instances = lambda: []
+check(sm.autostart_page("U") == "U" and sm.load_settings().get("autostart") is None,
+      "a deleted instance switches auto-start off")
+sm.ui_open_tunnel = real_open
+check('id="working-on"' in sm.GEN_PAGE and "https://cloud.vast.ai/instances/" in sm.GEN_PAGE,
+      "SMACLE Generate says which instance it works on, with a link to Vast.ai's instance overview")
+check("left after the download: <b>" in sm.UI_PAGE and "Free on the instance afterwards" in sm.UI_PAGE,
+      "the model list shows what is left on the instance after the ticked downloads")
+
+# 25. 0.60.0: a settings line that stops before its value takes the value from the next line(s)
+check(sm._settings_lines(sm._html_text("<p>The recommended number of sampling steps is</p><ul><li>30-50</li></ul>"))
+      == ["The recommended number of sampling steps is 30-50"], "a sentence that ends before its number gets the number")
+check(sm._settings_lines(sm._html_text("<table><tr><td>Steps</td></tr><tr><td>35</td></tr></table>")) == ["Steps 35"],
+      "a table cell with only the setting's name gets the next cell's value")
+check(sm._settings_lines(sm._html_text("<p>Sampler: er_sde</p><p>Nice art</p>")) == ["Sampler: er_sde"],
+      "a complete line is not glued to the next one")
+
+# 26. 0.60.0: a small Ko-fi link (A8) at the bottom of both pages and in the first-start window
+check(sm.UI_PAGE.count("__KOFI__") == 1 and sm.GEN_PAGE.count("__KOFI__") == 1 and "ko-fi.com/thetekknician" in sm.KOFI_HTML
+      and "ko-fi.com/thetekknician" in sm.UI_PAGE, "both pages and the first-start window have the Ko-fi link")
 finish()

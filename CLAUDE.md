@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 15 November 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 17 November 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -52,6 +52,9 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
   money). A cause, a fix or "this works" is stated only after a check that succeeded; reading the source gives a
   suspicion, named as one. What the assistant cannot check itself (Stability Matrix, a real instance), the author
   checks: give the exact steps and what to look for, and wait for the result before building on it.
+- An assistant that copies files to the author's PC through the desktop app's bridge checks each copy afterwards
+  (md5 of the file on the PC against its own): on 17 November 2026 the bridge reported "written" twice while the old
+  file stayed, and the author tested an old version without knowing it. A fresh source file name per copy avoided it.
 - Reproduce a bug with a test before fixing it, and run the test again after.
 - Every change: new version (SemVer) in the `VERSION` constant, an entry in the changelog saying what was and was
   not tested, and for SMACLE a git tag `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates
@@ -74,9 +77,9 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 15 November 2026
+## State on 17 November 2026
 
-SMACLE 0.59.1, SMACLE for Stability Matrix 0.11.2.
+SMACLE 0.60.0, SMACLE for Stability Matrix 0.11.2.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -108,8 +111,11 @@ Open puzzles:
 Temporary, to be removed by the developers or an assistant when Stability Matrix asks per job for a preview:
 package mode's `.env` line for the live preview on Vast.ai's image (0.55.0; `docs/DEVELOPER_BRIEF.md`, "Package mode").
 
-Known gaps: for instance kind "vast" no desktop button (RES4LYF and SageAttention there since 0.56.0, verified on a real instance on 15 Nov); `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for SM's local-only lists. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
-pages. Maker's notes flatten a table from the model page into one line. RES4LYF is opt-in and pinned to one commit
+Known gaps: instance kind "vast" has no desktop (its button is hidden since 0.60.0; RES4LYF and SageAttention there since 0.56.0, verified on a real instance on 15 Nov); `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for SM's local-only lists. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
+pages. Maker's notes flatten a table from the model page into one line (since 0.60.0 a cell with only a setting's name takes the next cell's value). A line drawn (the author, 17 Nov): makers write
+their pages freely, in several languages and sometimes playfully, so the notes stay a read-only aid with the model
+page as the fallback; no more rules for edge cases. "Use these settings" uses only Civitai's data of the example
+images, never the maker's free text. RES4LYF is opt-in and pinned to one commit
 (`RES4LYF_COMMIT`, 0.56.0); moving to a newer one is a deliberate change, tried on a real instance first.
 
 Parked ideas: an opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the
@@ -118,11 +124,17 @@ button; a walk-through for a first-time user; dragging an image into SMACLE Gene
 PNG's own data (SMACLE's websocket saves, ComfyUI's SaveImage, and Stability Matrix Inference images, which carry
 `parameters`, `parameters-json` and `smproj` text chunks: `StabilityMatrix.Avalonia/Helpers/PngDataHelper.cs` 108-124
 at 54c66e2; PNG first, the prompt only into the field, never logged); an option to save images without generation
-data (sharing an image would otherwise share its prompt).
+data (sharing an image would otherwise share its prompt); community recommendations (well-liked models on Civitai) that fit
+the instance: within its GPU memory, and within the free disk space next to what is already there, not only from
+Civitai (the author, 17 Nov). Parked deep, no priority: a language model that reads web pages to make those
+recommendations, or to point out a trend; one of SMACLE's own features. It would never see what the user types as
+a prompt (rule 5). Also parked deep: several instances at once (one tunnel and
+one SMACLE Generate tab per instance); today there is one tunnel at a time, and every Generate tab works on that
+instance (the author, 17 Nov: not expected soon, if ever).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 107 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 140 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).

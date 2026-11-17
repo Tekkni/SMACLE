@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.59.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.60.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -401,6 +401,16 @@ def cmd_pubkey():
     print("Vast.ai template (Vast.ai requires quotes around values with spaces):")
     print()
     print('"%s"' % SSH_PUB.read_text(encoding="utf-8").strip())
+
+
+def ssh_key_hint(text):
+    """A sentence for people when SSH refused SMACLE's key: the instance existed before this key (Vast.ai puts the
+    account's keys only on instances made after them), so the key has to be attached to it once."""
+    if "Permission denied (publickey)" in (text or ""):
+        return (" This instance does not know SMACLE's key yet (for example because it was made before this "
+                "installation). Open \"Using SMACLE on another PC, or after reinstalling?\" under Your instances, pick this "
+                "instance, press \"Attach SMACLE's key\", wait half a minute, and try again.")
+    return ""
 
 
 def cmd_ssh_attach(instance_id):
@@ -783,6 +793,7 @@ def ui_instances():
                      if is_running(inst) else "stopped: storage costs only",
             "ssh": bool(ssh_address(inst)),
             "label": inst.get("label") or "",
+            "kind": _kinds.get(str(inst.get("id"))),   # known once SMACLE has looked (no extra SSH call here)
         })
     return rows
 
@@ -861,7 +872,7 @@ def instance_kind(instance_id):
         code, out = run_remote(iid, KIND_PROBE, timeout=60)
         found = re.search(r"KIND=(\w+)", out)
         if code != 0 or not found:
-            sys.exit("Could not look at instance %s over SSH: %s" % (iid, out.strip()[-200:] or "no answer"))
+            sys.exit("Could not look at instance %s over SSH: %s%s" % (iid, out.strip()[-200:] or "no answer", ssh_key_hint(out)))
         if found.group(1) == "unknown":
             return "sm"                     # nothing recognised yet (e.g. SM not installed yet): ask again next time
         _kinds[iid] = found.group(1)
@@ -993,6 +1004,9 @@ def _start_vast_comfy(instance_id):
 # Accepted per installation: the note lives next to the program, not in .smacle, so a new
 # installation shows the disclaimer again even when the user's .smacle folder stayed.
 DISCLAIMER_FILE = Path(__file__).resolve().parent / "disclaimer_accepted.txt"
+KOFI_URL = "https://ko-fi.com/thetekknician"   # the author's own page (rule 8: his handle may be named)
+KOFI_HTML = ('<div style="margin-top:6px">Like SMACLE? <a href="%s" target="_blank" rel="noopener">Support its author '
+             'on Ko-fi &#8599;</a> (entirely voluntary; SMACLE does everything without it).</div>' % KOFI_URL)
 
 
 def ui_accept_disclaimer():
@@ -1192,6 +1206,36 @@ def ui_tunnel_state():
             # stop waiting (and asking) after a while; the screen then says so
             "timeout": bool(_tunnel["proc"] is not None and not _tunnel["ready"]
                             and time.time() - _tunnel.get("opened", time.time()) > READY_TIMEOUT), "url": "http://127.0.0.1:%d" % TUNNEL_PORT}
+
+
+def set_autostart(instance_id):
+    """Opt-in: at SMACLE's start, open the tunnel to this instance and show SMACLE Generate (None = off)."""
+    set_settings(autostart=str(instance_id) if instance_id else None)
+    return ("At start, SMACLE now opens the tunnel to instance %s and shows SMACLE Generate." % instance_id
+            if instance_id else "At start, SMACLE shows its main screen again.")
+
+
+def autostart_page(url):
+    """The extra page to open at start, next to the main screen: SMACLE Generate with the tunnel opening, when the
+    chosen instance runs; otherwise just the main screen's own URL. Never starts a stopped instance (it costs money)."""
+    iid = load_settings().get("autostart")
+    if not iid:
+        return url
+    try:
+        inst = next((i for i in get_instances() if str(i.get("id")) == iid), None)
+        if inst is None:
+            set_settings(autostart=None)
+            print("Auto-start: instance %s no longer exists; showing the main screen (auto-start switched off)." % iid)
+            return url
+        if not (is_running(inst) and ssh_address(inst)):
+            print("Auto-start: instance %s is not running; showing the main screen." % iid)
+            return url
+        ui_open_tunnel(iid)
+        print("Auto-start: opening SMACLE Generate with instance %s." % iid)
+        return url + "/generate"
+    except (Exception, SystemExit) as err:
+        print("Auto-start: could not open the tunnel (%s); showing the main screen." % (err if str(err) else "no answer"))
+        return url
 
 
 def ui_open_tunnel(instance_id):
@@ -1804,10 +1848,31 @@ def ui_identify_model(body):
     return info
 
 
-SETTING_WORDS = re.compile(r"\b(cfg|steps?|sampler|scheduler|clip ?skip|resolution|size|hi-?res|hires ?fix|denois\w*|"
+SETTING_WORDS = re.compile(r"\b(cfg|steps?|weights?|strength|trigger\w*|sampler|scheduler|clip ?skip|resolution|size|hi-?res|hires ?fix|denois\w*|"
                            r"upscal\w*|euler|dpm\+*|karras|res_multistep|er_sde|beta ?57|uni_?pc|lcm|"
                            r"\d{3,4} ?[x\u00d7] ?\d{3,4})\b", re.I)
 _notes_cache = {}
+
+
+def _settings_lines(text):
+    """The lines of a maker's text that are about settings. A line that stops before its value ("The recommended
+    number of sampling steps is", "Steps", "CFG:") takes the next lines with it until a number comes (a list or a
+    table cell usually holds the value), at most three lines and 240 characters."""
+    rows = [r.strip() for r in (text or "").splitlines() if r.strip()]
+    found, taken = [], set()
+    for i, row in enumerate(rows):
+        if i in taken or not SETTING_WORDS.search(row):
+            continue
+        line = row
+        for nxt in rows[i + 1:i + 4]:
+            unfinished = re.search(r"(:|\b(is|are|of|to|at|around|about|between|from|use|set|cfg|steps?|sampler|"
+                                   r"scheduler|clip ?skip|resolution|size|weights?|strength|denois\w*))\s*$", line, re.I)
+            if re.search(r"\d", line) or not unfinished:
+                break
+            line += " " + nxt.lstrip("- ").strip()
+            taken.add(rows.index(nxt, i + 1))
+        found.append(line[:240])
+    return found
 
 
 def _html_text(html):
@@ -1843,6 +1908,52 @@ def _html_text(html):
     return "\n".join(text).strip()
 
 
+_CIVITAI_SAMPLERS = {"euler a": "euler_ancestral", "euler": "euler", "heun": "heun", "lms": "lms", "ddim": "ddim",
+                     "dpm2": "dpm_2", "dpm2 a": "dpm_2_ancestral", "dpm++ 2s a": "dpmpp_2s_ancestral",
+                     "dpm++ 2m": "dpmpp_2m", "dpm++ sde": "dpmpp_sde", "dpm++ 2m sde": "dpmpp_2m_sde",
+                     "dpm++ 3m sde": "dpmpp_3m_sde", "unipc": "uni_pc", "uni_pc": "uni_pc", "lcm": "lcm",
+                     "dpm fast": "dpm_fast", "dpm adaptive": "dpm_adaptive"}
+_CIVITAI_SCHEDULERS = ("karras", "exponential", "sgm_uniform", "simple", "normal", "beta", "ddim_uniform")
+
+
+def comfy_sampler(name, scheduler=None):
+    """Civitai's sampler names (A1111 style, e.g. "DPM++ 2M Karras") as ComfyUI's sampler and scheduler.
+    Unknown names come back as None, so nothing wrong is filled in."""
+    low = re.sub(r"\s+", " ", str(name or "").strip().lower())
+    sched = str(scheduler or "").strip().lower().replace(" ", "_") or None
+    for word in _CIVITAI_SCHEDULERS:
+        if low.endswith(" " + word.replace("_", " ")):
+            low, sched = low[:-len(word) - 1].strip(), sched or word
+    sampler = _CIVITAI_SAMPLERS.get(low) or (low if re.fullmatch(r"[a-z0-9_]+", low) else None)
+    return sampler, (sched if sched in _CIVITAI_SCHEDULERS else None)
+
+
+def _example_use(metas):
+    """The most common example-image values as Generate's own fields (for "Use these settings")."""
+    def common(key):
+        counts = {}
+        for meta in metas:
+            if meta.get(key) not in (None, ""):
+                counts[str(meta[key])] = counts.get(str(meta[key]), 0) + 1
+        return max(counts.items(), key=lambda kv: kv[1])[0] if counts else None
+    use = {}
+    sampler, sched = comfy_sampler(common("sampler"), common("scheduler"))
+    if sampler:
+        use["sampler"] = sampler
+    if sched:
+        use["scheduler"] = sched
+    for key, field, kind in (("steps", "steps", int), ("cfgScale", "cfg", float), ("Clip skip", "clip_skip", int)):
+        try:
+            if common(key) is not None:
+                use[field] = kind(float(common(key)))
+        except ValueError:
+            pass
+    size = re.fullmatch(r"(\d{3,4}) ?[x\u00d7] ?(\d{3,4})", common("Size") or "")
+    if size:
+        use["width"], use["height"] = int(size.group(1)), int(size.group(2))
+    return use
+
+
 def _example_settings(images):
     """What the maker's example images were made with: the most common values per setting."""
     fields = [("sampler", "Sampler"), ("scheduler", "Scheduler"), ("steps", "Steps"), ("cfgScale", "CFG"),
@@ -1858,7 +1969,7 @@ def _example_settings(images):
         if counts:
             ranked = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
             found.append([label, ", ".join("%s (%d\u00d7)" % kv if len(counts) > 1 else kv[0] for kv in ranked)])
-    return {"count": len(metas), "settings": found}
+    return {"count": len(metas), "settings": found, "use": _example_use(metas)}
 
 
 def ui_maker_notes(body):
@@ -1866,7 +1977,12 @@ def ui_maker_notes(body):
     what the example images used, and the full description. Shown only; nothing is filled in."""
     name = body.get("model") or ""
     page = (known_checkpoints().get(name) or {}).get("page") or ""
+    if body.get("page"):   # a LoRA's page, as SMACLE found it; only its numbers are used, the host is always ours
+        ids = re.search(r"/models/(\d+)\?modelVersionId=(\d+)", str(body["page"]))
+        page = "https://%s/models/%s?modelVersionId=%s" % ((civitai_site(),) + ids.groups()) if ids else ""
     found = re.search(r"/models/(\d+)\?modelVersionId=(\d+)", page)
+    if not found and body.get("page"):
+        raise UiError("This LoRA's page is not a Civitai model page, so there are no maker's notes to read.")
     if not found:
         raise UiError("SMACLE does not know this model's Civitai page yet: identify it first (under Model).")
     model_id, version_id = int(found.group(1)), int(found.group(2))
@@ -1881,9 +1997,9 @@ def ui_maker_notes(body):
     texts = [("This version", _html_text(version.get("description"))), ("The model", _html_text(model.get("description")))]
     lines = []
     for _label, text in texts:
-        for line in text.splitlines():
-            if SETTING_WORDS.search(line) and line not in lines:
-                lines.append(line[:240])
+        for line in _settings_lines(text):
+            if line not in lines:
+                lines.append(line)
     notes = {"name": "%s - %s" % (model.get("name") or "?", version.get("name") or ""), "page": page,
              "lines": lines[:20], "examples": _example_settings(version.get("images")),
              "texts": [[label, text[:6000]] for label, text in texts if text]}
@@ -2120,6 +2236,19 @@ def _attention():
     return _gpu["attention"]
 
 
+NOTICES = ("unwanted", "batch")   # one-time notices in SMACLE Generate, remembered per installation
+
+
+def notice_seen(name):
+    if name not in NOTICES:
+        raise UiError("Unknown notice.")
+    with changing_settings() as settings:
+        seen = [n for n in settings.get("notices_seen", []) if n in NOTICES]
+        if name not in seen:
+            seen.append(name)
+        settings["notices_seen"] = seen
+
+
 def ui_gen_status():
     ready = bool(_tunnel["ready"]) or comfy_answers(TUNNEL_PORT)
     gpu = _gpu_info() if ready else None
@@ -2133,7 +2262,8 @@ def ui_gen_status():
                 "results": _gen["results"][-60:], "tunnel_ready": ready, "instance": _tunnel["instance"],
                 "rate": round(rate, 2) if rate else None, "eta": eta,
                 "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
-                "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention}
+                "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
+                "notices_seen": [n for n in load_settings().get("notices_seen", []) if n in NOTICES]}
 
 
 def _remove_collected(instance_id, names):
@@ -2847,11 +2977,42 @@ def ui_models_adopt(body):
     return {"added": added, "unknown": unknown}
 
 
+_last_removed = {"model": None, "index": 0}   # one step of undo for the remove button, until SMACLE stops
+
+
 def ui_models_remove(body):
     def change(models):
+        for i, m in enumerate(models):
+            if m["id"] == body.get("id"):
+                _last_removed.update(model=dict(m), index=i)
         models[:] = [m for m in models if m["id"] != body.get("id")]
     _change_models(change)
     return "Removed from your list (files on the instance are not touched)."
+
+
+def ui_models_undo_remove():
+    """Put the last removed model back where it was (once)."""
+    m = _last_removed["model"]
+    if not m:
+        raise UiError("There is nothing to undo.")
+
+    def change(models):
+        if not any(x["id"] == m["id"] for x in models):
+            models.insert(min(_last_removed["index"], len(models)), m)
+    _change_models(change)
+    _last_removed["model"] = None
+    return "%s is back in your list." % (m.get("name") or m.get("filename") or "The model")
+
+
+def ui_models_select_all(body):
+    """Untick every model, or tick the ones the screen names: those not on the instance yet."""
+    on = bool(body.get("selected"))
+    ids = set(body.get("ids") or [])
+
+    def change(models):
+        for m in models:
+            m["selected"] = on and m["id"] in ids
+    _change_models(change)
 
 
 def _model_target():
@@ -3266,6 +3427,7 @@ def ui_models_download(body):
     wanted = [m for m in _models() if m["id"] in set(body.get("ids") or [])]
     if not wanted:
         raise UiError("Tick the models you want first.")
+    wanted.sort(key=lambda m: (not m.get("size"), m.get("size") or 0))   # smallest first; unknown sizes last
     with _hdr["lock"]:              # so the clean-up after the last download cannot remove them in between
         guarded(_upload_token_headers, iid)
         with _dl_lock:
@@ -3424,8 +3586,10 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "start": lambda b: ui_set_state(b["id"], "running"),
     "stop": lambda b: ui_set_state(b["id"], "stopped"),
     "destroy": lambda b: ui_destroy(b["id"], b.get("confirm")),
+    "notice-seen": lambda b: notice_seen(b.get("name")),
     "attach-key": lambda b: (guarded(cmd_ssh_attach, b["id"]), "SMACLE's key is now attached to this instance.")[1],
     "tunnel-open": lambda b: ui_open_tunnel(b["id"]),
+    "autostart": lambda b: set_autostart(b.get("id")),
     "tunnel-close": lambda b: ui_close_tunnel(),
     "outputs-info": lambda b: ui_outputs_info(b["id"]),
     "outputs-delete": lambda b: ui_delete_outputs(b["id"]),
@@ -3448,6 +3612,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "models-import": lambda b: ui_models_import(b),
     "models-update": lambda b: ui_models_update(b),
     "models-remove": lambda b: ui_models_remove(b),
+    "models-undo-remove": lambda b: ui_models_undo_remove(),
+    "models-select-all": lambda b: ui_models_select_all(b),
     "models-check": lambda b: ui_models_check(),
     "models-updates": lambda b: ui_models_updates(),
     "models-take-update": lambda b: ui_models_take_update(b),
@@ -3554,7 +3720,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._send(403, "{}")
         if self.path == "/":
             return self._send(200, UI_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
-                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML), "text/html")
         if self.path == "/api/state":
             return self._json(lambda: {
                 "setup": ui_setup_state(),
@@ -3569,6 +3735,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "balance_alert": balance_alert(),
                 "civitai_site": civitai_site(),
                 "disclaimer_accepted": DISCLAIMER_FILE.is_file(),
+                "autostart": load_settings().get("autostart"),
                 "outputs_folder": str(outputs_folder()),
             })
         if self.path == "/api/instances":
@@ -3577,7 +3744,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._json(ui_costs)
         if self.path == "/generate":
             return self._send(200, GEN_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
-                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML), "text/html")
         route, _, query = self.path.partition("?")
         if route == "/api/models":
             return self._json(ui_models_state)
@@ -3693,7 +3860,13 @@ def cmd_ui():
     except Exception as err:
         print("Models: could not check the list for double entries (%s)." % err)
     print("Keep this window open while you use SMACLE; close it to stop SMACLE.")
-    threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    def _open_pages():
+        webbrowser.open(url)                    # the main screen always opens
+        page = autostart_page(url)
+        if page != url:                         # auto-start: SMACLE Generate in a tab of its own, next to it
+            time.sleep(1)
+            webbrowser.open(page)
+    threading.Timer(0.5, _open_pages).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -3713,7 +3886,7 @@ DISCLAIMER_HTML = """<b>Disclaimer.</b> SMACLE is provided "as is", without warr
     are solely responsible for your actions, your input and your output, including all costs on your
     Vast.ai account and anything you generate. The authors accept no liability of any kind.
     Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent
-    tool and is not affiliated with or endorsed by Vast.ai. SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference."""
+    tool and is not affiliated with or endorsed by Vast.ai. SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference, or to be used by itself as a simple text-to-image tool (SMACLE Generate)."""
 
 
 GEN_PAGE = r"""<!doctype html>
@@ -3734,7 +3907,7 @@ GEN_PAGE = r"""<!doctype html>
   footer { color:var(--muted); font-size:12px; margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
   header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
   h1 { font-size:20px; margin:0; } h2 { font-size:14px; margin:0 0 8px; }
-  .grid { display:grid; grid-template-columns: 340px 1fr; gap:14px; align-items:start; }
+  .grid { display:grid; grid-template-columns: 420px 1fr; gap:14px; align-items:start; }
   @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
@@ -3769,6 +3942,9 @@ GEN_PAGE = r"""<!doctype html>
   .saveway input[type=radio] { width:auto; padding:0; margin:3px 0 0; flex:0 0 auto; border:0; }
   .row > label.previewpick { flex:0 0 auto; display:flex; gap:6px; align-items:center; white-space:nowrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .notice { margin-top:8px; padding:8px 10px; border:1px solid var(--line); border-left:3px solid var(--accent);
+            border-radius:6px; font-size:13px; line-height:1.45; }
+  .notice button { margin-left:6px; }
   .thumbs img { height:84px; border-radius:6px; border:2px solid transparent; cursor:pointer; }
   .thumbs img.sel { border-color:var(--accent); }
   #strip { font-size:13px; color:var(--muted); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
@@ -3808,6 +3984,7 @@ GEN_PAGE = r"""<!doctype html>
   <header>
     <h1>SMACLE Generate</h1>
     <span class="muted">text to image on your cloud GPU &middot; version __VERSION__</span>
+    <span id="working-on" style="font-size:13px"></span>
     <span class="grow"></span>
     <button onclick="toggleLog()" id="log-btn">ComfyUI log</button>
     <button onclick="restartComfy()" title="Stop and start ComfyUI on the instance">Restart ComfyUI</button>
@@ -3815,8 +3992,9 @@ GEN_PAGE = r"""<!doctype html>
   </header>
   <div id="msg" class="card"></div>
   <div id="notready" class="card" style="display:none">
-    <b>ComfyUI is not reachable yet.</b> On the main SMACLE screen, press <b>Open tunnel to ComfyUI</b> on your
-    instance and wait until its link appears; this screen then fills itself.
+    <b>ComfyUI is not reachable yet.</b> If SMACLE is opening the tunnel by itself (auto-start), just wait: this
+    usually takes under a minute, and this screen then fills itself. Otherwise, on the main SMACLE screen, press
+    <b>Open tunnel to ComfyUI</b> on your instance and wait until its link appears.
   </div>
 
   <div class="grid" id="app" style="display:none">
@@ -3837,8 +4015,9 @@ GEN_PAGE = r"""<!doctype html>
       <section class="card">
         <h2>LoRAs</h2>
         <div id="loras"></div>
+        <div id="lora-notes" style="display:none; margin-top:8px"></div>
         <button onclick="addLora()">+ Add LoRA</button>
-        <div class="muted" style="margin-top:6px">Weight 1 = full strength; 0.5-0.8 is often nicer. Trigger words go in the prompt.</div>
+        <div class="muted" style="margin-top:6px">Weight 1 = full strength. The right weight differs per LoRA (turbo and slider LoRAs especially): see its notes. Trigger words go in the prompt.</div>
       </section>
       <section class="card">
         <h2>Sampler</h2>
@@ -3847,7 +4026,7 @@ GEN_PAGE = r"""<!doctype html>
         <div class="row"><label>Steps</label><input id="steps" class="num" inputmode="numeric">
           <label style="flex-basis:auto">CFG</label><input id="cfg" class="num" inputmode="decimal"></div>
         <button onclick="showPresets()">Suggested settings</button>
-        <button onclick="showNotes()" title="What the maker writes on the model's Civitai page about settings">Maker's notes</button>
+        <button onclick="showNotes()" title="What the maker writes on the checkpoint's Civitai page about settings">Checkpoint maker's notes</button>
         <div id="presets" style="display:none; margin-top:8px"></div>
         <div id="notes" style="display:none; margin-top:8px"></div>
       </section>
@@ -3863,10 +4042,13 @@ GEN_PAGE = r"""<!doctype html>
         <h2>Seed and batch</h2>
         <div class="row"><label>Seed</label><input id="seed" inputmode="numeric" style="width:120px">
           <button onclick="document.getElementById('seed').value=-1" title="Random">&#127922; Random</button></div>
-        <div class="row"><label>Batch size</label><input id="batch_size" class="num" inputmode="numeric">
+        <div class="row"><label>Batch size</label><input id="batch_size" class="num" inputmode="numeric" oninput="batchNotice()">
           <span class="muted">images at once</span></div>
-        <div class="row"><label>Batch count</label><input id="batch_count" class="num" inputmode="numeric">
+        <div class="row"><label>Batch count</label><input id="batch_count" class="num" inputmode="numeric" oninput="batchNotice()">
           <span class="muted">runs after each other</span></div>
+        <div class="notice" id="notice-batch" style="display:none">Tip: try a new prompt on a single image first. A batch
+          repeats the same prompt, so one look first saves GPU time.
+          <button onclick="noticeSeen('batch')">Got it</button></div>
         <div class="muted">Seed -1 = a new random seed each time.</div>
       </section>
       <section class="card">
@@ -3899,6 +4081,7 @@ GEN_PAGE = r"""<!doctype html>
         </div>
         <div class="row" id="gm-search" style="display:none">
           <input id="gm-q" class="grow" placeholder="Search Civitai" onkeydown="if(event.key==='Enter')gmLoad()">
+          <label class="muted" for="gm-type">Model type</label>
           <select id="gm-type"><option value="">All</option><option value="Checkpoint">Checkpoints</option>
             <option value="LORA">LoRAs</option><option value="TextualInversion">Embeddings (Textual Inversion)</option></select>
           <button onclick="gmLoad()">Go</button>
@@ -3951,6 +4134,9 @@ GEN_PAGE = r"""<!doctype html>
         </div>
         <div id="ticker" class="ticker"></div>
         <div class="thumbs" id="thumbs"></div>
+        <div style="margin-top:6px; display:none" id="unwanted-link"><a href="#" class="muted" style="font-size:12px"
+          onclick="showUnwanted(); return false">Unwanted image?</a></div>
+        <div class="notice" id="notice-unwanted" style="display:none"></div>
       </section>
     </div>
   </div>
@@ -3960,7 +4146,7 @@ GEN_PAGE = r"""<!doctype html>
       <input type="checkbox" id="ba-on" onchange="saveBalanceAlert()"> &#9200; Warn me below
       <input id="ba-h" type="text" inputmode="decimal" style="width:48px" onchange="saveBalanceAlert()"> hours of balance</span>
   </div></section>
-  <footer>__DISCLAIMER__</footer>
+  <footer>__DISCLAIMER__ __KOFI__</footer>
 </main>
 <div id="logdrawer"><div class="row" style="padding:6px 14px; margin:0; border-bottom:1px solid var(--line)">
   <b class="grow">ComfyUI log on the instance (live)</b>
@@ -3982,7 +4168,29 @@ const PRESETS = [["1024 x 1024 (SDXL square)",1024,1024],["832 x 1216 (SDXL port
   ["896 x 1152 (SDXL portrait)",896,1152],["768 x 1344 (SDXL tall)",768,1344],["1216 x 832 (SDXL landscape)",1216,832],
   ["1152 x 896 (SDXL landscape)",1152,896],["1344 x 768 (SDXL wide)",1344,768],["512 x 512 (SD 1.5)",512,512],
   ["512 x 768 (SD 1.5 portrait)",512,768],["768 x 512 (SD 1.5 landscape)",768,512]];
-let opts = null, lastBox = null, selected = null, shownSeq = 0, seenResults = 0, pollTimer = null;
+let opts = null, lastBox = null, selected = null, shownSeq = 0, seenResults = 0, pollTimer = null, noticesSeen = [], noticesKnown = false;
+// One-time notices (A2): shown once per installation, then only on request. Prompts never go into them.
+function showUnwanted() {
+  const box = document.getElementById("notice-unwanted");
+  box.innerHTML = settings().ws_save
+    ? "<b>Only for images made in SMACLE Generate with \"Straight to this PC\".</b><br>Got an image you did not want? " +
+      "No harm done. What you type as a prompt is never written to SMACLE's log. The image is only on this PC: delete " +
+      "it and it is gone. Nothing of it was saved on the rented machine."
+    : "<b>Only for images made in SMACLE Generate.</b><br>With \"Via the instance\", an image passes through the " +
+      "rented machine first; SMACLE Generate removes it there after bringing it home. What you type as a prompt is " +
+      "never written to SMACLE's log.";
+  box.innerHTML += ' <button onclick="noticeSeen(\'unwanted\')">Got it</button>';
+  box.style.display = "block";
+}
+async function noticeSeen(name) {
+  document.getElementById("notice-" + name).style.display = "none";
+  if (noticesSeen.indexOf(name) < 0) noticesSeen.push(name);
+  try { await act("notice-seen", { name: name }); } catch (e) {}
+}
+function batchNotice() {
+  const many = ["batch_size", "batch_count"].some(id => parseInt(document.getElementById(id).value, 10) > 1);
+  if (many && noticesKnown && noticesSeen.indexOf("batch") < 0) document.getElementById("notice-batch").style.display = "block";
+}
 // Live preview: images that change fast with strong contrast can bother people who are sensitive to flashing
 // (guideline: no more than three flashes a second, WCAG 2.3.1). "calm" (the default) shows at most one picture
 // a second with a soft change; "off" shows only the finished image. When the system asks for less motion
@@ -4061,7 +4269,38 @@ async function lookUpLora(name) {
                                : { triggers: [], failed: true };
   document.querySelectorAll("#loras .lora").forEach(el => { if (el._draw) el._draw(el.querySelector("input.w").value); });
 }
+// Slider LoRAs: -3..+3 unless the maker's notes mention a wider weight, or the user typed a bigger number.
+// Remembered per LoRA file in this browser; a failed look-up just keeps -3..+3, without a message.
+function loraKey(name) { return String(name).split(/[\\/]/).pop(); }
+function loraRanges() { try { return JSON.parse(localStorage.getItem("smacle-lora-range") || "{}"); } catch (e) { return {}; } }
+function loraRangeSet(name, how, value) {
+  const all = loraRanges(), k = loraKey(name), old = all[k] || {};
+  old[how] = value; all[k] = old;
+  try { localStorage.setItem("smacle-lora-range", JSON.stringify(all)); } catch (e) {}
+}
+function loraRange(name) {
+  const r = loraRanges()[loraKey(name)] || {};
+  return Math.max(3, r.user || 0, r.maker || 0);
+}
+function weightFromNotes(lines) {
+  let top = 0;
+  (lines || []).filter(l => /weight|strength/i.test(l)).forEach(l =>
+    (l.match(/[-+]?\d+(?:\.\d+)?/g) || []).map(Number).forEach(n => { if (Math.abs(n) <= 20 && Math.abs(n) > top) top = Math.abs(n); }));
+  return Math.ceil(top);
+}
+async function loraDetectRange(name, page, redraw) {
+  loraRangeSet(name, "maker", 0);                          // asked once per LoRA file
+  try {
+    const r = await fetch("/api/maker-notes", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify({ page: page }) });
+    const j = await r.json();
+    const top = j.ok ? weightFromNotes(j.result.lines) : 0;
+    if (top > 3) { loraRangeSet(name, "maker", top); redraw(); }
+  } catch (e) {}
+}
+function hideLoraNotes() { const b = document.getElementById("lora-notes"); if (b) { b.style.display = "none"; b.dataset.page = ""; } }
 function addLora(name, weight) {
+  hideLoraNotes();
   if (!opts.loras.length) { say("There are no LoRAs on the instance.", "bad"); return; }
   const d = document.createElement("div"); d.className = "lora"; d.style.flexWrap = "wrap";
   const sel = document.createElement("select");
@@ -4074,24 +4313,41 @@ function addLora(name, weight) {
     const info = loraInfo(sel.value);
     const val = w !== undefined ? w : (info.slider ? 0 : 1);
     rest.innerHTML = (info.slider
-      ? '<input type="range" min="-3" max="3" step="0.05" value="' + Math.max(-3, Math.min(3, val)) + '" style="flex:1 1 90px" title="Slider LoRA: -3 to +3 (type a bigger number in the box if the LoRA supports it)">'
+      ? '<input type="range" min="' + (-loraRange(sel.value)) + '" max="' + loraRange(sel.value) + '" step="0.05" value="' +
+        Math.max(-loraRange(sel.value), Math.min(loraRange(sel.value), val)) + '" style="flex:1 1 90px" title="Slider LoRA: -' +
+        loraRange(sel.value) + ' to +' + loraRange(sel.value) + ' (type a bigger number in the box and the slider follows)">'
       : "") +
       '<input type="text" inputmode="decimal" class="w" value="' + val + '" title="Weight" style="width:56px">' +
       (info.page ? '<a href="' + esc(info.page) + '" target="_blank" title="' + esc(info.name || "Model page") +
-        '" style="white-space:nowrap">model page &#8599;</a>'
+        '" style="white-space:nowrap">model page &#8599;</a>' +
+        ' <a href="#" style="white-space:nowrap" title="What the maker writes on this LoRA\'s Civitai page" onclick="showNotes(' +
+        esc(JSON.stringify(info.page)) + '); return false">notes</a>'
         : !info.known ? '<span class="muted" style="font-size:12px; white-space:nowrap">finding page…</span>'
         : (opts.lora_info[sel.value.split(/[\\/]/).pop()] || {}).notfound
           ? '<span class="muted" style="font-size:12px; white-space:nowrap" title="SMACLE fingerprinted this file; Civitai does not know it">not on Civitai</span>' : "") +
-      '<button title="Remove" onclick="this.closest(\'.lora\').remove()">&times;</button>' +
+      '<button title="Remove" onclick="this.closest(\'.lora\').remove(); hideLoraNotes()">&times;</button>' +
       (info.triggers.length ? '<div class="muted" style="flex-basis:100%; font-size:12px">Trigger: ' + esc(info.triggers.join(", ")) +
         ' <a href="#" onclick="addTriggers(' + esc(JSON.stringify(info.triggers)) + '); return false">insert</a></div>' : "") +
       (info.slider ? '<div class="muted" style="flex-basis:100%; font-size:12px">Slider LoRA: 0 = no effect, negative and positive push opposite ways.</div>' : "");
     const range = rest.querySelector("input[type=range]"), box = rest.querySelector("input.w");
-    if (range) { range.oninput = () => box.value = range.value; box.oninput = () => { const n = parseFloat(box.value); if (!isNaN(n)) range.value = Math.max(-3, Math.min(3, n)); }; }
+    if (range) {
+      range.oninput = () => box.value = range.value;
+      box.oninput = () => {
+        const n = parseFloat(box.value);
+        if (isNaN(n)) return;
+        if (Math.abs(n) > loraRange(sel.value)) {             // the user goes further: the slider follows, and remembers
+          loraRangeSet(sel.value, "user", Math.ceil(Math.abs(n)));
+          range.min = -loraRange(sel.value); range.max = loraRange(sel.value);
+        }
+        range.value = n;
+      };
+      if (info.page && loraRanges()[loraKey(sel.value)] === undefined) loraDetectRange(sel.value, info.page,
+        (n => () => { if (loraKey(sel.value) === n) draw(rest.querySelector("input.w").value); })(loraKey(sel.value)));
+    }
     if (!info.known) lookUpLora(sel.value);
   };
   d._draw = draw;
-  sel.onchange = () => draw();
+  sel.onchange = () => { hideLoraNotes(); draw(); };
   draw(weight);
   document.getElementById("loras").appendChild(d);
 }
@@ -4267,17 +4523,35 @@ async function identify() {
   } catch (e) {}
   modelInfo();
 }
-async function showNotes() {
-  const box = document.getElementById("notes");
-  if (box.style.display === "block") { box.style.display = "none"; return; }       // the button opens and closes
-  document.getElementById("presets").style.display = "none";                       // one panel at a time
+// A7: on the user's click only. Takes the example images' most common values; prompts are never touched.
+function useExampleSettings(u) {
+  const names = { sampler: "sampler", scheduler: "scheduler", steps: "steps", cfg: "CFG", clip_skip: "CLIP skip",
+                  width: "width", height: "height" };
+  const filled = [], kept = [];
+  Object.keys(names).forEach(k => {
+    const el = document.getElementById(k);
+    if (!el) return;
+    const ok = u[k] !== undefined && u[k] !== null &&
+      (el.tagName !== "SELECT" || Array.from(el.options).some(o => o.value === String(u[k])));
+    if (ok) { el.value = String(u[k]); el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); filled.push(names[k]); }
+    else kept.push(names[k]);
+  });
+  say(filled.length ? "Filled in: " + filled.join(", ") + "." + (kept.length ? " Kept yours: " + kept.join(", ") +
+      " (not in the examples, or not available here)." : "") : "None of the example values fit this screen; nothing was changed.",
+      filled.length ? "ok" : "bad");
+}
+async function showNotes(loraPage) {
+  const box = document.getElementById(loraPage ? "lora-notes" : "notes");
+  if (box.style.display === "block" && box.dataset.page === (loraPage || "")) { box.style.display = "none"; return; }  // the button opens and closes
+  if (!loraPage) document.getElementById("presets").style.display = "none";        // one panel at a time
+  box.dataset.page = loraPage || "";
   box.style.display = "block";
   box.innerHTML = '<span class="muted">Reading the model page on Civitai…</span>';
   let n;
   try {
     const r = await fetch("/api/maker-notes", { method: "POST",
       headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN },
-      body: JSON.stringify({ model: document.getElementById("model").value }) });
+      body: JSON.stringify(loraPage ? { page: loraPage } : { model: document.getElementById("model").value }) });
     const j = await r.json();
     if (!j.ok) { box.innerHTML = '<span class="muted">' + esc(j.error) + "</span>"; return; }
     n = j.result;
@@ -4287,11 +4561,15 @@ async function showNotes() {
     '<div class="muted" style="margin-bottom:4px">From <a href="' + esc(n.page) + '" target="_blank">' + esc(n.name) + " &#8599;</a>. Shown only; nothing is filled in.</div>" +
     (n.lines.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>About settings, in the maker\'s words</b>' +
        n.lines.map(l => '<div style="font-size:13px; margin-top:3px">' + esc(l) + "</div>").join("") + "</div>"
-     : '<div class="muted" style="border-top:1px solid var(--line); padding:6px 0">The description does not seem to mention settings.</div>') +
+     : '<div class="muted" style="border-top:1px solid var(--line); padding:6px 0">SMACLE found no settings in the maker\'s ' +
+       'text. Have a look at the <a href="' + esc(n.page) + '" target="_blank">model page &#8599;</a> itself.</div>') +
     (ex.settings.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>Used for the ' + ex.count + ' example image(s)</b>' +
-       ex.settings.map(s => '<div style="font-size:13px; margin-top:3px"><span class="muted" style="display:inline-block; width:72px">' + esc(s[0]) + "</span>" + esc(s[1]) + "</div>").join("") + "</div>" : "") +
-    n.texts.map(t => '<details style="border-top:1px solid var(--line); padding:6px 0"><summary style="cursor:pointer">' + esc(t[0]) +
-       ': full text</summary><div style="white-space:pre-wrap; font-size:13px; margin-top:4px; max-height:320px; overflow:auto">' + esc(t[1]) + "</div></details>").join("");
+       ex.settings.map(s => '<div style="font-size:13px; margin-top:3px"><span class="muted" style="display:inline-block; width:72px">' + esc(s[0]) + "</span>" + esc(s[1]) + "</div>").join("") +
+       (!loraPage && ex.use && Object.keys(ex.use).length
+         ? '<div style="margin-top:6px"><button id="use-ex" title="Fills in only these values; your prompts are never touched">Use these settings</button></div>' : "") +
+       "</div>" : "");
+  const useBtn = document.getElementById("use-ex");
+  if (useBtn) useBtn.onclick = () => useExampleSettings(ex.use);
 }
 function showPresets() {
   const box = document.getElementById("presets");
@@ -4397,6 +4675,8 @@ async function poll() {
   clearTimeout(pollTimer);
   let st;
   try { st = await get("/api/gen/status"); } catch (e) { pollTimer = setTimeout(poll, 2000); return; }
+  (st.notices_seen || []).forEach(n => { if (noticesSeen.indexOf(n) < 0) noticesSeen.push(n); });
+  noticesKnown = true;
   if (st.running && previewMode === "off" && !document.getElementById("nopreview")) {
     document.getElementById("stage").innerHTML = '<span class="muted" id="nopreview">Making your image… ' +
       "(the live preview is off; you can switch it on under the image)</span>";
@@ -4406,12 +4686,21 @@ async function poll() {
     lastPreviewAt = Date.now();
     showPreview("/api/gen/preview?seq=" + shownSeq);
   }
+  const wo = document.getElementById("working-on"), label = st.instance ? String(st.instance) : "";
+  if (wo.dataset.inst !== label) {
+    wo.dataset.inst = label;
+    wo.innerHTML = label ? '&middot; working on instance <b>' + esc(label) + '</b> <a href="https://cloud.vast.ai/instances/" ' +
+      'target="_blank" rel="noopener" title="Your instances on the Vast.ai website">Vast.ai &#8599;</a>' : "";
+    document.title = label ? "SMACLE Generate · " + label : "SMACLE Generate";
+  }
   if (st.results.length !== seenResults) {
     const t = document.getElementById("thumbs");
     t.innerHTML = st.results.slice().reverse().map(r => '<img loading="lazy" data-path="' + esc(r.path) +
       '" src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">').join("");
     t.querySelectorAll("img").forEach((img, i) => img.onclick = () => show(st.results[st.results.length - 1 - i]));
     if (st.results.length > seenResults) show(st.results[st.results.length - 1]);
+    if (st.results.length) document.getElementById("unwanted-link").style.display = "block";
+    if (st.results.length && noticesSeen.indexOf("unwanted") < 0) showUnwanted();
     seenResults = st.results.length;
   }
   const pct = st.max ? Math.round(100 * st.value / st.max) : 0;
@@ -4722,6 +5011,16 @@ UI_PAGE = r"""<!doctype html>
       <button onclick="refresh()">Refresh</button></div>
     <div id="instances" class="muted">Loading…</div>
     <pre id="comfylog" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
+    <details id="keybox" style="margin-top:10px">
+      <summary>Using SMACLE on another PC, or after reinstalling? <span class="hint">(click to open)</span></summary>
+      <p class="muted" style="margin:8px 0">Each SMACLE installation has its own key. An instance only lets in the keys it
+        knew when it was made. If you rented the instance from another PC, or before you (re)installed SMACLE, it will
+        refuse this one ("Permission denied").</p>
+      <p class="muted" style="margin:0 0 8px">Pick the instance and press "Attach SMACLE's key". Wait about half a minute,
+        then open the tunnel. You only need to do this once for each new instance that refuses.</p>
+      <div class="row"><select id="keyinst"></select>
+        <button onclick="attachKey(document.getElementById('keyinst').value)">Attach SMACLE's key</button></div>
+    </details>
   </section>
 
   <section class="card" id="models">
@@ -4734,6 +5033,17 @@ UI_PAGE = r"""<!doctype html>
     </div>
     <details id="m-details" style="margin-top:10px">
       <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
+      <div class="row" style="margin:8px 0 0">
+        <button title="Ticks every model that is not on the instance yet" onclick="act('models-select-all',{selected:true,ids:(mState?mState.models:[]).filter(m=>m.status!=='present'&&m.status!=='done').map(m=>m.id)}).then(loadModels)">Select all</button>
+        <button onclick="act('models-select-all',{selected:false}).then(loadModels)">Deselect all</button>
+        <span class="grow"></span><label class="muted">Sort
+          <select id="m-sort" onchange="mSortSet(this.value)">
+            <option value="status">on the instance and ticked first</option>
+            <option value="size">size, biggest first</option>
+            <option value="type">type</option>
+            <option value="typesize">type, then size</option>
+          </select></label></div>
+      <div id="m-undo" style="display:none; margin-top:8px; padding:6px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px"></div>
       <div id="m-list" style="margin-top:8px" class="muted">Loading…</div>
     </details>
     <div class="row" style="margin-top:8px">
@@ -4780,7 +5090,7 @@ UI_PAGE = r"""<!doctype html>
     </details>
   </section>
 
-  <footer>__DISCLAIMER__</footer>
+  <footer>__DISCLAIMER__ __KOFI__</footer>
 </main>
 <script>
 const TOKEN = "__TOKEN__";
@@ -4801,6 +5111,8 @@ function say(text, kind) {
   m.innerHTML = '<span class="' + (kind || "") + '">' + esc(text) + "</span>";
   m.style.display = "block";
   clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 9000);
+  const kb = document.getElementById("keybox");
+  if (kb && kind === "bad" && String(text).indexOf("Attach SMACLE's key") >= 0) kb.open = true;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
@@ -4864,6 +5176,11 @@ async function saveKey() {
   await act("save-key", { key: v }); refresh();
 }
 
+async function attachKey(id) {
+  if (!id) { say("There is no running instance to attach the key to.", "bad"); return; }
+  try { await act("attach-key", { id: id }); } catch (e) { return; }
+  say("SMACLE's key is attached to this instance. Wait about half a minute before opening the tunnel.", "ok");
+}
 async function stopInstance(id) {
   if (!confirm("Stop this instance?\n\n" +
                "- The GPU costs stop. Storage keeps costing until the instance is deleted.\n" +
@@ -4905,6 +5222,11 @@ async function comfyLog(id) {
 }
 function renderInstances(rows, t) {
   const el = document.getElementById("instances");
+  const ks = document.getElementById("keyinst");
+  if (ks) { const keep = ks.value;
+    ks.innerHTML = rows.filter(i => i.running && i.ssh).map(i => '<option value="' + esc(i.id) + '">' + esc(i.gpu) +
+      ' &middot; instance ' + esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + '</option>').join("");
+    if (keep) ks.value = keep; }
   if (!rows.length) { el.className = "muted"; el.textContent = "You have no instances. Rent one on the Vast.ai website, then press Refresh."; return; }
   el.className = "";
   el.innerHTML = rows.map(i => {
@@ -4927,16 +5249,23 @@ function renderInstances(rows, t) {
       '<div class="row"><b class="grow">' + esc(i.gpu) + ' &middot; instance ' + esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + '</b>' +
       '<span class="pill ' + (i.running ? "ok" : "muted") + '">' + esc(i.status) + '</span><span class="muted">' + esc(i.price) + '</span></div>' +
       '<div class="row" style="margin-top:8px">' + tunnel + '</div>' +
+      ('<label class="muted" style="display:flex; gap:6px; align-items:center; margin-top:8px" title="Opt-in. ' +
+        'When SMACLE starts and this instance is running, SMACLE opens the tunnel and shows SMACLE Generate. A stopped ' +
+        'instance is never started by itself.">' +
+        '<input type="checkbox" ' + (state.autostart === i.id ? "checked" : "") + ' onchange="act(\'autostart\',{id:this.checked?\'' +
+        i.id + '\':null}).then(refresh)"> When SMACLE starts, go straight to SMACLE Generate with this instance</label>') +
       (i.running && state.auto_stop && state.auto_stop.enabled
         ? '<div class="muted" style="margin-top:6px">' + idleText(i.id) + '</div>' : "") +
       '<div class="row" style="margin-top:8px">' +
         (i.running ? '<button onclick="stopInstance(\'' + i.id + '\')">Stop instance</button>'
                    : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start instance</button>') +
-        (i.running && i.ssh ? '<button onclick="openDesktop(\'' + i.id + '\')" title="The instance\'s own desktop (KasmVNC), through the private tunnel">Open instance desktop</button>' +
+        (i.running && i.ssh ? (i.kind === "vast" ? "" :          // Vast.ai's own ComfyUI image has no desktop
+                                '<button onclick="openDesktop(\'' + i.id + '\')" title="The instance\'s own desktop (KasmVNC), through the private tunnel">Open instance desktop</button>') +
                               '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
                               '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' +
                               '<button onclick="uv(\'' + i.id + '\')">Clean download cache</button>' : "") +
-        '<span class="grow"></span><button class="danger" onclick="destroy(\'' + i.id + '\')">Delete instance</button>' +
+        '<div style="flex-basis:100%; display:flex; justify-content:flex-end">' +    // always its own line: same place for every kind
+          '<button class="danger" onclick="destroy(\'' + i.id + '\')">Delete instance</button></div>' +
       '</div></div>';
   }).join("");
 }
@@ -5090,7 +5419,7 @@ function showDisclaimer() {
     "<b>all costs on your Vast.ai account</b> and anything you generate. The authors accept no liability of any kind.</p>" +
     "<p>Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent tool and is not " +
     "affiliated with or endorsed by Vast.ai.</p>" +
-    "<p>SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference.</p>" +
+    "<p>SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference, or to be used by itself as a simple text-to-image tool (SMACLE Generate).</p>" +
     '<p class="muted">This disclaimer also stays at the bottom of every SMACLE screen.</p>' +
     '<div style="margin:14px 0; padding:10px 12px; border:2px solid var(--warn); border-radius:8px">' +
     '<h2 style="font-size:16px; margin:0 0 6px; color:var(--warn)">&#9888; LIVE PREVIEW: IMAGES THAT CHANGE</h2>' +
@@ -5101,7 +5430,8 @@ function showDisclaimer() {
     '<p style="margin:0 0 6px">Your images are saved on this PC, in this folder. You can change it later in SMACLE Generate, ' +
     'under <b>Where your images go</b>.</p>' +
     '<input id="first-folder" spellcheck="false" style="width:100%" title="A full folder path on this PC">' +
-    '<p class="muted">You see this window once per installation.</p>' +
+    '<p class="muted">You see this window once per installation. SMACLE is free; if you like it, you can support ' +
+    'its author on <a href="https://ko-fi.com/thetekknician" target="_blank" rel="noopener">Ko-fi &#8599;</a>.</p>' +
     '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
   document.body.appendChild(d);
   const folder = document.getElementById("first-folder");
@@ -5146,6 +5476,8 @@ async function installSage() {
 }
 // ---- Models card ----
 let mState = null, mChecked = false, mTimer = null, mShowAll = false, mOpenedOnce = false;
+let mSort = "status"; try { mSort = localStorage.getItem("smacle-model-sort") || "status"; } catch (e) {}
+function mSortSet(v) { mSort = v; try { localStorage.setItem("smacle-model-sort", v); } catch (e) {} loadModels(); }
 function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : "size unknown"; }
 async function loadModels() {
   try { mState = await get("/api/models"); } catch (e) { return; }
@@ -5166,7 +5498,12 @@ async function loadModels() {
     el.className = "";
     // At most 10 rows: models on the instance, ticked or busy first; the rest behind "Show all".
     const rank = m => (["downloading", "queued", "failed"].includes(m.status) ? 0 : m.status === "present" || m.status === "done" ? 1 : m.selected ? 2 : 3);
-    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+    const typ = m => { const i = s.categories.indexOf(m.category); return i < 0 ? 999 : i; };
+    const big = (a, b) => (b.size || 0) - (a.size || 0);
+    const how = { status: (a, b) => rank(a) - rank(b), size: big, type: (a, b) => typ(a) - typ(b),
+                  typesize: (a, b) => typ(a) - typ(b) || big(a, b) }[mSort] || ((a, b) => rank(a) - rank(b));
+    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) => how(a[0], b[0]) || a[1] - b[1]).map(x => x[0]);
+    document.getElementById("m-sort").value = mSort;
     const shown = mShowAll ? ordered : ordered.slice(0, 10);
     el.innerHTML = shown.map(m => {
       const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
@@ -5188,7 +5525,7 @@ async function loadModels() {
           ? '<button style="white-space:nowrap" title="Delete this file from the instance" onclick="delRemote(\'' + m.id + '\')">Delete on instance</button>'
           : (m.status === "downloading" || m.status === "queued") && !m.stopping
           ? '<button onclick="act(\'models-cancel\',{id:\'' + m.id + '\'}).then(loadModels)">Cancel</button>' : "") + "</span>" +
-        '<button title="Remove from your list" onclick="act(\'models-remove\',{id:\'' + m.id + '\'}).then(loadModels)">&times;</button>' +
+        '<button title="Remove from your list" onclick="removeModel(\'' + m.id + '\')">&times;</button>' +
         (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) +
           '</b></span> <button onclick="act(\'models-take-update\',{id:\'' + m.id + '\'}).then(loadModels)">Add newer version</button></div>' : "") +
         (m.status === "failed" && m.error ? '<div class="bad" style="grid-column:1/-1; font-size:13px">' + esc(m.error) + "</div>" : "") +
@@ -5200,7 +5537,7 @@ async function loadModels() {
     }).join("") +
     (s.models.length > 10
       ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
-        (mShowAll ? "Showing all " + s.models.length + " models." : "Showing 10 of " + s.models.length + " models (on the instance and ticked ones first).") +
+        (mShowAll ? "Showing all " + s.models.length + " models." : "Showing the first 10 of " + s.models.length + " models.") +
         " For a big library, Stability Matrix's own Checkpoint Manager on the instance desktop is the better place.</span>" +
         '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + s.models.length) + "</button></div>"
       : "");
@@ -5211,6 +5548,7 @@ async function loadModels() {
   if (s.free !== null && s.free !== undefined) {
     sum += " &middot; free on the instance: " + gbs(s.free);
     if (total > s.free) sum += ' <b class="bad">(not enough room)</b>';
+    else if (sel.length) sum += " &middot; left after the download: <b>" + gbs(s.free - total) + "</b>";
   }
   if (sel.length && s.storage_cost) sum += " &middot; storage about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + "/month while the instance exists";
   if (sel.length && s.down_cost) sum += " &middot; download traffic about $" + (total / 1073741824 * s.down_cost).toFixed(2);
@@ -5236,8 +5574,23 @@ async function downloadModels() {
     (s.storage_cost ? " (about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + " per month)" : "") + ".";
   if (s.down_cost) text += "\nDownload traffic: about $" + (total / 1073741824 * s.down_cost).toFixed(2) + ".";
   if (s.free !== null && total > s.free) text += "\n\nWARNING: only " + gbs(s.free) + " is free on the instance.";
+  else if (s.free !== null && s.free !== undefined) text += "\nFree on the instance afterwards: about " + gbs(s.free - total) + ".";
   if (!confirm(text)) return;
   await act("models-download", { ids: sel.map(m => m.id) });
+  loadModels();
+}
+async function removeModel(id) {
+  const m = (mState.models || []).find(x => x.id === id);
+  try { await act("models-remove", { id }); } catch (e) { return; }
+  const u = document.getElementById("m-undo");
+  u.innerHTML = "Removed <b>" + esc(m ? m.name || m.filename : "a model") + "</b> from your list. " +
+    '<button onclick="undoRemove()">Undo</button>';
+  u.style.display = "block";
+  loadModels();
+}
+async function undoRemove() {
+  document.getElementById("m-undo").style.display = "none";
+  try { await act("models-undo-remove"); } catch (e) {}
   loadModels();
 }
 async function delRemote(id) {
