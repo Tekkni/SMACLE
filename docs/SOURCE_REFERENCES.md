@@ -96,6 +96,7 @@ and not run; the author's SM was updated on 13 Nov 2026 and its exact build is n
 | 32 | A Git-based package is installed with `git clone --branch <tag or branch> <repository>`, not from a zip; before that, at least 5 GB free disk space is required. So the repository must be reachable for that clone (public, or with credentials). | `StabilityMatrix.Core/Models/Packages/BaseGitPackage.cs` 296-330, 305-312 (54c66e2) |
 | 33 | Every binary websocket message is treated as a preview image: the first 8 bytes are skipped and `PreviewImageReceived` is raised; the message type in those bytes is not read (that code is commented out). | `StabilityMatrix.Core/Inference/ComfyClient.cs` 135-141, 307-331 (public `main` 3a04b7f, 16 Nov 2026) |
 | 34 | Final images are taken only from ComfyUI's history (`/history/<prompt id>`, node outputs) and then fetched as files. | same file 442-459 (3a04b7f) |
+| 35 | Inference writes three PNG text chunks into its images: `smproj` (the project), `parameters` (A1111-style text) and `parameters-json`; iTXt is used for text that is not Latin-1. It can also save WebP with metadata. | `StabilityMatrix.Avalonia/Helpers/PngDataHelper.cs` 108-124, 197-219; `ViewModels/Base/InferenceGenerationViewModelBase.cs` 511, 539 (54c66e2) |
 
 Suggested change, for the developers to judge: `await using` for the registration, or dispose it in the `finally`.
 

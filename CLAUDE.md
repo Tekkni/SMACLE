@@ -114,7 +114,11 @@ pages. Maker's notes flatten a table from the model page into one line. RES4LYF 
 
 Parked ideas: an opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the
 disclaimer and first-start notice visible in the Stability Matrix route (the cost line is there since 0.58.0); a "copy volume to another machine"
-button; a walk-through for a first-time user.
+button; a walk-through for a first-time user; dragging an image into SMACLE Generate to fill in its settings from the
+PNG's own data (SMACLE's websocket saves, ComfyUI's SaveImage, and Stability Matrix Inference images, which carry
+`parameters`, `parameters-json` and `smproj` text chunks: `StabilityMatrix.Avalonia/Helpers/PngDataHelper.cs` 108-124
+at 54c66e2; PNG first, the prompt only into the field, never logged); an option to save images without generation
+data (sharing an image would otherwise share its prompt).
 
 ## Tests
 
