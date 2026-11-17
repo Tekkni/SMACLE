@@ -239,6 +239,50 @@ Known and left open: `known_hosts_<id>` files are never removed; some helper cod
 
 Answers from Mohnjiles (7 Nov 2026): do not subclass `ComfyUI` unless the package really is ComfyUI-derived, so the Inference check should move to something like `IsInferenceCompatible` (to be agreed); a small first-launch setup (API key, SSH key) is welcome, in SM or on the Python side; previews are wanted; any port is fine; SMACLE's own small UI is fine too.
 
+## Planned work, in order (17 November 2026)
+
+The author's order; anyone may pick an item up. A is SMACLE's own work and needs nothing from Stability Matrix. B
+needs a change in Stability Matrix first, in the order the author would like it.
+
+**A. SMACLE, now**
+1. A button "Attach SMACLE's key" at an instance: an instance that already existed does not know a new SSH key, and
+   today only `smacle.py ssh-attach` in a terminal fixes that (rule 6). Seen on Linux; applies to a second Windows PC.
+2. A calm one-time notice for the moment of panic (an unwanted image: prompts are never in SMACLE's log, the image is
+   only on this PC, delete it and it is gone), and a one-time notice the first time someone sets a batch: try the
+   prompt on a single image first.
+3. "Put everything in its place" on the instance: check each model's folder whatever its Civitai type says (text
+   encoders arrive as "Checkpoint"), and move Anima models to the diffusion-model folder instead of linking them, so
+   they are no longer listed twice in Stability Matrix.
+4. Hide "Open instance desktop" on Vast.ai's image (it has no desktop).
+5. Model list: select / deselect all, and an undo for the remove button.
+6. Drag an image into SMACLE Generate to fill in its settings (SMACLE's own, ComfyUI's and Inference's PNGs; see
+   "Parked ideas" in CLAUDE.md), and an option to save images without generation data.
+7. "Use these settings" from the maker's notes, only on the user's click.
+8. A small Ko-fi link in the first-start window, the main screen and Generate (before a public release).
+9. Linux for advanced users: a double-click starter, the `ssh-keygen` message (it speaks of Windows), the RES4LYF
+   label in Firefox.
+10. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one.
+11. ComfyUI's progress bars rewritten in place in the launcher's console, like the cost line.
+12. Opening the tunnel on Vast.ai's image takes about half a minute longer since 0.56.0 (suspicion: the attention
+    check imports PyTorch every time): only if people find it a problem.
+
+**B. Needs Stability Matrix first**
+1. Inference keeps models that exist only on the remote ComfyUI, and works with packages that are not ComfyUI
+   (`IsInferenceCompatible`). In progress on their side.
+2. The SMACLE package class in C# (installs the repository, starts `smacle.py --port`, waits for the ready line):
+   the developers welcome a pull request; it needs B1. Then the `main.py` swap and `smacle_sm` go.
+3. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
+4. Stability Matrix's model browser downloading to the instance when SMACLE is the backend ("Open questions").
+5. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
+   go entirely.
+6. The interrupt registration left behind after a failed run (SOURCE_REFERENCES 27-30): a suspicion from reading the
+   source that affects every Stability Matrix user; worth a look.
+7. Inference asking for a live preview with each job (`extra_data.preview_method`); then SMACLE's temporary `.env`
+   line goes.
+8. The Anima workflow choice and the model loader getting out of step (SOURCE_REFERENCES 23-26).
+9. Cost information inside Inference, only if the console line is not enough.
+10. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
+
 ## Open questions
 
 **Important to the author: Stability Matrix's model browser and a remote backend.** When SMACLE is the backend, everything runs in the cloud, so a model downloaded through Stability Matrix's own model browser (Civitai / Hugging Face) belongs on the instance, not in the local Models folder, where the instance cannot use it and it only takes disk space. It should then also appear in SMACLE's model list, so SMACLE can place it on the instance. The author considers this the right way of working for a remote backend, not an extra. Two ways seem possible; nothing has been looked into yet:
