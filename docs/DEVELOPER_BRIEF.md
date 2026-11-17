@@ -87,6 +87,7 @@ Why this is the main route rather than a public Stability Matrix image with an S
 - Identify a file: `/api/v1/model-versions/by-hash/<sha256>`. Trigger words are in a version's `trainedWords`.
 - A 403 on a download is not documented. Early Access versions are not always flagged in the version data, so SMACLE asks the download address of other versions (HEAD, no redirect) to find ones the user may download, same base model first.
 - Signed storage links expire; a long download that stalls needs a fresh link from the original URL. Send the API key only to Civitai / Hugging Face itself, never to the storage host it redirects to.
+- How SMACLE's downloader on the instance copes with erratic Civitai downloads (`FETCH_PY` in `smacle.py`; downloads verified on real instances): it splits the file into ranges over several connections; a connection that is silent for 30 seconds is dropped and resumed from the same byte, up to 8 times per range, each time with a fresh signed link asked from the original URL; files without a known size fall back to `curl` with retries and resume. The token travels in a short-lived header file on the instance, never on a command line. Several connections worked well from a data-centre instance; whether that holds on a home connection was not tested. Advice that sometimes circulates, to copy browser cookies into a download tool, is not followed: a session cookie gives access to the account.
 
 ## SSH server in the image (KasmVNC / s6-overlay based SM image)
 
