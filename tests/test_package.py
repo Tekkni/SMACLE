@@ -479,4 +479,45 @@ check(sm._settings_lines(sm._html_text("<p>Sampler: er_sde</p><p>Nice art</p>"))
 # 26. 0.60.0: a small Ko-fi link (A8) at the bottom of both pages and in the first-start window
 check(sm.UI_PAGE.count("__KOFI__") == 1 and sm.GEN_PAGE.count("__KOFI__") == 1 and "ko-fi.com/thetekknician" in sm.KOFI_HTML
       and "ko-fi.com/thetekknician" in sm.UI_PAGE, "both pages and the first-start window have the Ko-fi link")
+
+# 27. 0.61.0: ComfyUI's progress bars are rewritten in place in the launcher's console
+raw = io.StringIO()
+con = sm._TickerConsole(raw)
+real_out, sys.stdout = sys.stdout, con
+try:
+    pieces, rest = sm.log_pieces(b"got prompt\n\r 33%|###3      | 1/3 [00:01<00:02]\r100%|##########| 3/3 [00:03<00:00]\n"
+                                 b"Prompt executed in 3.1 seconds\nhalf")
+    for piece, end in pieces:
+        if piece.strip():
+            sm.show_log_piece(piece.decode().rstrip(), end)
+finally:
+    sys.stdout = real_out
+shown = raw.getvalue()
+check(rest == b"half" and shown.count("\n") == 3 and "\r[instance] 100%" in shown
+      and shown.endswith("[instance] Prompt executed in 3.1 seconds\n"),
+      "progress bar updates share one console line; the finished bar stays, normal lines get their own")
+
+# 28. 0.61.0: very long log lines are cut short in the console; colour codes leave the log viewer
+long = "\x1b[33m[WARNING]\x1b[0m unet unexpected: [" + "'anima.weight', " * 800 + "]"
+short = sm.package_log_line(long)
+check(len(short) < 450 and "more characters; the full line is in ComfyUI's log" in short and "\x1b" not in short,
+      "a line of thousands of characters is cut short in the console, with how much was left out")
+check(sm.package_log_line("\x1b[32m[INFO]\x1b[0m got prompt") == "[instance] \x1b[32m[INFO]\x1b[0m got prompt",
+      "normal lines keep their colours for the launcher's console")
+check(sm.ANSI_CODES.sub("", "\x1b[32m[INFO]\x1b[0m got prompt") == "[INFO] got prompt", "colour codes can be taken out")
+
+# 29. 0.61.0: Linux for advanced users
+real_platform = sm.sys.platform
+try:
+    sm.sys.platform = "linux"
+    linux = sm.ssh_tools_hint()
+    sm.sys.platform = "win32"
+    windows = sm.ssh_tools_hint()
+finally:
+    sm.sys.platform = real_platform
+check("openssh" in linux.lower() and "Windows" not in linux and "Optional features" in windows,
+      "the missing-ssh message fits the system: Windows' optional feature, or the distribution's OpenSSH package")
+check((ROOT / "smacle.sh").is_file() and "python3 smacle.py" in (ROOT / "SMACLE.desktop").read_text()
+      and "Terminal=true" in (ROOT / "SMACLE.desktop").read_text(), "Linux has a starter script and a desktop entry")
+check('<span>Install <b>RES4LYF</b>' in sm.UI_PAGE, "the RES4LYF label is one piece of text next to its tick box")
 finish()

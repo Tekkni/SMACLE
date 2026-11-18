@@ -61,6 +61,9 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
   from tags). File names stay fixed; no version in a file name (that was the rule until 0.47.1).
   The assistant's session cannot create tags (pushing a tag and the refs API are refused); the author makes them
   on GitHub under Releases, "Draft a new release", new tag `<version>` on `main`.
+  With every new tag the assistant gives the author release notes to paste into the release's description (English,
+  short: New / Changed, the number of checks, a pointer to CHANGELOG.md); otherwise the release only shows the
+  commit's first line (the author, 17 November 2026).
 - **The developers work without the author** (the author, 15 November 2026). Whatever is pushed must be usable by
   the Stability Matrix developers (collaborators on the repository) without asking him: complete documents, no
   knowledge that lives only in a conversation. They are encouraged to change things; patches and minor versions are
@@ -79,7 +82,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 17 November 2026
 
-SMACLE 0.60.0, SMACLE for Stability Matrix 0.11.2.
+SMACLE 0.61.0, SMACLE for Stability Matrix 0.11.2.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -134,7 +137,7 @@ instance (the author, 17 Nov: not expected soon, if ever).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 140 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 147 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).

@@ -240,49 +240,66 @@ Known and left open: `known_hosts_<id>` files are never removed; some helper cod
 
 Answers from Mohnjiles (7 Nov 2026): do not subclass `ComfyUI` unless the package really is ComfyUI-derived, so the Inference check should move to something like `IsInferenceCompatible` (to be agreed); a small first-launch setup (API key, SSH key) is welcome, in SM or on the Python side; previews are wanted; any port is fine; SMACLE's own small UI is fine too.
 
-## Planned work, in order (17 November 2026)
+## Planned work, by estimated effort (18 November 2026)
 
-The author's order; anyone may pick an item up. A is SMACLE's own work and needs nothing from Stability Matrix. B
-needs a change in Stability Matrix first, in the order the author would like it.
+Smallest first, as estimated by the author and his assistant (an estimate, not a measurement); anyone may pick an
+item up. A is SMACLE's own work and needs nothing from Stability Matrix. B needs a change in Stability Matrix first. The
+numbers changed on 18 November 2026; CHANGELOG.md 0.60.0 still uses the old ones (A1-A8).
+
+**Dropped until someone complains (the author, 18 November 2026):** opening the tunnel on Vast.ai's image takes
+about half a minute longer since 0.56.0 (suspicion: the attention check imports PyTorch every time; not checked).
+
+**Done in 0.60.0:** the "Attach SMACLE's key" section, the one-time notices (unwanted image, first batch), no desktop
+button on Vast.ai's image, the model list tools (select all, undo, sorting), "Use these settings" from the maker's
+notes, the Ko-fi link.
 
 **A. SMACLE, now**
-1. A button "Attach SMACLE's key" at an instance: an instance that already existed does not know a new SSH key, and
-   today only `smacle.py ssh-attach` in a terminal fixes that (rule 6). Seen on Linux; applies to a second Windows PC. **Done in 0.60.0.**
-2. A calm one-time notice for the moment of panic (an unwanted image: prompts are never in SMACLE's log, the image is
-   only on this PC, delete it and it is gone), and a one-time notice the first time someone sets a batch: try the
-   prompt on a single image first. **Done in 0.60.0.**
-3. "Put everything in its place" on the instance: check each model's folder whatever its Civitai type says (text
-   encoders arrive as "Checkpoint"), and move Anima models to the diffusion-model folder instead of linking them, so
-   they are no longer listed twice in Stability Matrix.
-4. Hide "Open instance desktop" on Vast.ai's image (it has no desktop). **Done in 0.60.0.**
-5. Model list: select / deselect all, and an undo for the remove button. **Done in 0.60.0.**
-6. Drag an image into SMACLE Generate to fill in its settings (SMACLE's own, ComfyUI's and Inference's PNGs; see
+1. ComfyUI's progress bars rewritten in place in the launcher's console, like the cost line. **Done in 0.61.0**;
+   Vast.ai's image does not write them into its log, and Inference shows the steps itself, so it shows only on images
+   that do.
+2. Linux for advanced users: a double-click starter, the `ssh-keygen` message (it speaks of Windows), the RES4LYF
+   label in Firefox. **Done in 0.61.0** (`SMACLE.desktop`, `smacle.sh`); not yet tried on a Linux desktop.
+3. Every model in its own folder on the instance, whatever its Civitai type says (text encoders arrive as
+   "Checkpoint"). The Anima half of the old item moved to B (B6).
+4. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one.
+5. Drag an image into SMACLE Generate to fill in its settings (SMACLE's own, ComfyUI's and Inference's PNGs; see
    "Parked ideas" in CLAUDE.md), and an option to save images without generation data.
-7. "Use these settings" from the maker's notes, only on the user's click. **Done in 0.60.0.**
-8. A small Ko-fi link in the first-start window, the main screen and Generate (before a public release). **Done in 0.60.0.**
-9. Linux for advanced users: a double-click starter, the `ssh-keygen` message (it speaks of Windows), the RES4LYF
-   label in Firefox.
-10. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one.
-11. ComfyUI's progress bars rewritten in place in the launcher's console, like the cost line.
-12. Opening the tunnel on Vast.ai's image takes about half a minute longer since 0.56.0 (suspicion: the attention
-    check imports PyTorch every time): only if people find it a problem.
 
 **B. Needs Stability Matrix first**
-1. Inference keeps models that exist only on the remote ComfyUI, and works with packages that are not ComfyUI
-   (`IsInferenceCompatible`). In progress on their side.
-2. The SMACLE package class in C# (installs the repository, starts `smacle.py --port`, waits for the ready line):
-   the developers welcome a pull request; it needs B1. Then the `main.py` swap and `smacle_sm` go.
-3. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
-4. Stability Matrix's model browser downloading to the instance when SMACLE is the backend ("Open questions").
-5. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
-   go entirely.
-6. The interrupt registration left behind after a failed run (SOURCE_REFERENCES 27-30): a suspicion from reading the
-   source that affects every Stability Matrix user; worth a look.
-7. Inference asking for a live preview with each job (`extra_data.preview_method`); then SMACLE's temporary `.env`
+1. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
+2. Inference asking for a live preview with each job (`extra_data.preview_method`); then SMACLE's temporary `.env`
    line goes.
-8. The Anima workflow choice and the model loader getting out of step (SOURCE_REFERENCES 23-26).
-9. Cost information inside Inference, only if the console line is not enough.
-10. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
+3. The interrupt registration left behind after a failed run (SOURCE_REFERENCES 27-30): a suspicion from reading the
+   source that affects every Stability Matrix user; worth a look.
+4. The Anima workflow choice and the model loader getting out of step (SOURCE_REFERENCES 23-26). Seen
+   again on 18 November 2026: after loading an image into Inference, the checkpoint was detected wrongly and the job
+   failed at once ("clip input is invalid: None"); switching the choice from Anima to Auto and back to Anima set
+   everything right (the author).
+5. Cost information inside Inference, only if the console line is not enough.
+6. Anima models moved to the diffusion-model folder instead of linked, so Stability Matrix no longer lists them twice.
+   Needs B7 and B9: today Inference finds Anima only through the stand-in's link (verified on a real instance on
+   15 November 2026); moving the file before Stability Matrix lists the instance's own models would, by our reading
+   (not tested), break Inference with Anima.
+7. Inference keeps models that exist only on the remote ComfyUI, and works with packages that are not ComfyUI
+   (`IsInferenceCompatible`). In progress on their side.
+8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
+9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
+   go entirely.
+10. Stability Matrix's model browser downloading to the instance when SMACLE is the backend ("Open questions").
+11. The SMACLE package class in C# (installs the repository, starts `smacle.py --port`, waits for the ready line):
+    the developers welcome a pull request; it needs B7. Then the `main.py` swap and `smacle_sm` go.
+
+**Answered on 18 November 2026:** does Stability Matrix's console show the cost line as one updating line? Yes. In
+package mode through the stand-in, after the last other line at 18:36 the console showed a single cost line reading
+18:41, with no lines for the minutes between (the author's screenshot). The `\r` rewrite works there
+(SOURCE_REFERENCES 31).
+
+**Seen on 18 November 2026 (for the developers):** restarting ComfyUI in Stability Matrix after downloading LoRAs
+to the instance through SMACLE gave Stability Matrix's "An unexpected error occurred": `ArgumentOutOfRangeException`
+("Index was out of range") in `Avalonia.Controls.Selection.SelectedItems.GetEnumerator`, from
+`InternalSelectionModel.OnSourceCollectionChangeFinished`. Stability Matrix offered "Continue". Not traced; a
+suspicion only: a list that changes under a selection (for example the stand-in's mirror files for the new LoRAs
+appearing at the restart). The author has the full details ("Copy Details" and the zipped logs).
 
 ## Open questions
 

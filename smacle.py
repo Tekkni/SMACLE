@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.60.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.61.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -365,8 +365,7 @@ def cmd_ssh_setup():
         print("SMACLE's SSH key already exists: %s" % SSH_PUB)
     else:
         if not shutil.which("ssh-keygen"):
-            sys.exit("ssh-keygen was not found. On Windows 11 it is part of the optional "
-                     "feature 'OpenSSH Client'.")
+            sys.exit("ssh-keygen was not found. " + ssh_tools_hint())
         SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
         print("Creating SMACLE's own SSH key in %s ..." % SSH_KEY.parent)
         result = subprocess.run(
@@ -425,11 +424,20 @@ COMFY_PORT = 8188  # ComfyUI's port on the instance; also the default on this PC
 READY_TIMEOUT = 180  # seconds to wait for ComfyUI to answer through the tunnel
 
 
+def ssh_tools_hint():
+    """Where to get ssh and ssh-keygen, for this computer's system."""
+    if sys.platform.startswith("win"):
+        return "On Windows 11 they come with the optional feature 'OpenSSH Client': Settings > System > Optional features."
+    if sys.platform == "darwin":
+        return "macOS normally has them; check that /usr/bin/ssh exists."
+    return ("Install your Linux distribution's OpenSSH client (the package is usually called openssh-client or "
+            "openssh), then start SMACLE again.")
+
+
 def ssh_target(instance_id):
     """Check the prerequisites and return the ssh options and user@host for an instance."""
     if not shutil.which("ssh"):
-        sys.exit("ssh was not found. On Windows 11 it is part of the optional "
-                 "feature 'OpenSSH Client'.")
+        sys.exit("ssh was not found. " + ssh_tools_hint())
     if not SSH_KEY.is_file():
         sys.exit("SMACLE has no SSH key yet. Run 'smacle ssh-setup' first.")
     inst = next((i for i in get_instances() if str(i.get("id")) == str(instance_id)), None)
@@ -742,6 +750,7 @@ def ui_setup_state():
         "key_in_project_folder": OLD_KEY_FILE.exists(),
         "ssh_key": SSH_KEY.is_file() and SSH_PUB.is_file(),
         "ssh_tools": bool(shutil.which("ssh") and shutil.which("ssh-keygen")),
+        "ssh_hint": ssh_tools_hint(),
     }
 
 
@@ -764,8 +773,7 @@ def ui_save_api_key(key):
 def ui_ssh_setup():
     if not (SSH_KEY.is_file() and SSH_PUB.is_file()):
         if not shutil.which("ssh-keygen"):
-            raise UiError("Windows' 'OpenSSH Client' is missing. Add it under Settings > System > "
-                          "Optional features, then try again.")
+            raise UiError("ssh-keygen was not found. " + ssh_tools_hint())
         SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
         result = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", str(SSH_KEY),
                                  "-N", "", "-C", "smacle"], capture_output=True)
@@ -1187,12 +1195,26 @@ def ui_comfy_live_log(instance_id):
     return {"log": out.rstrip() or "(the log is empty)"}
 
 
+ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")   # colour codes in ComfyUI's log, meant for a terminal
+CONSOLE_LINE_MAX = 300
+
+
+def shorten_for_console(line):
+    """A line of thousands of characters (ComfyUI lists every unexpected weight on one line) is cut short in the
+    console; the full line stays in ComfyUI's log on the instance."""
+    plain = ANSI_CODES.sub("", line)
+    if len(plain) <= CONSOLE_LINE_MAX:
+        return line
+    return "%s ... (and %s more characters; the full line is in ComfyUI's log on the instance)" % (
+        plain[:CONSOLE_LINE_MAX], format(len(plain) - CONSOLE_LINE_MAX, ","))
+
+
 def ui_comfy_log(instance_id):
     code, out = guarded(run_remote, instance_id,
         "f=%s; [ -f $f ] || { echo '(no log yet)'; exit 0; }; "
         "echo '== Custom nodes =='; grep -E 'IMPORT FAILED|seconds: .*custom_nodes' $f | tail -n 15; "
         "echo; echo '== Last lines =='; tail -n 40 $f" % guarded(comfy_log_path, instance_id))
-    return {"log": out.strip() or "(the log is empty)"}
+    return {"log": ANSI_CODES.sub("", out).strip() or "(the log is empty)"}
 
 
 def ui_tunnel_state():
@@ -4989,8 +5011,9 @@ UI_PAGE = r"""<!doctype html>
 
   <section class="card" id="extras">
     <h2>ComfyUI extras</h2>
-    <label class="row" style="gap:6px"><input type="checkbox" id="r4l-on" onchange="act('res4lyf',{enabled:this.checked})">
-      Install <b>RES4LYF</b> on the instance when it is missing (extra samplers and schedulers such as res_multistep and beta57)</label>
+    <label style="display:flex; gap:8px; align-items:flex-start"><input type="checkbox" id="r4l-on" style="margin-top:3px"
+      onchange="act('res4lyf',{enabled:this.checked})"><span>Install <b>RES4LYF</b> on the instance when it is missing
+      (extra samplers and schedulers such as res_multistep and beta57)</span></label>
     <p class="muted" style="margin:6px 0 0">Off unless you switch it on. RES4LYF is code by other people (not part of SMACLE or
       ComfyUI) that then runs on your instance. SMACLE always installs the same checked version (1.2.2), never a newer one
       by itself. The first time adds a minute or so; on a ComfyUI that is already running, use "Restart ComfyUI".
@@ -5147,7 +5170,7 @@ function renderSetup(s) {
        (s.api_key ? '<button onclick="act(\'ssh-setup\').then(refresh)">' + (s.ssh_key ? "Check on Vast.ai" : "Create and register") + "</button>" : "") +
        "</div>";
   if (!s.ssh_tools)
-    h += '<p class="bad">Windows\' OpenSSH Client is missing: Settings &rsaquo; System &rsaquo; Optional features &rsaquo; add "OpenSSH Client".</p>';
+    h += '<p class="bad">ssh and ssh-keygen were not found. ' + esc(s.ssh_hint || "") + '</p>';
   el.className = ""; el.innerHTML = h;
 }
 function renderAutoStop(a) {
@@ -5899,7 +5922,7 @@ def package_log_line(line):
     the launcher must only see SMACLE's, which comes when the tunnel works."""
     if READY_WORDS in line:
         line = line.replace(READY_WORDS, "ComfyUI on the instance is ready at")
-    return "[instance] " + line
+    return "[instance] " + shorten_for_console(line)
 
 
 LOG_NOW = "SMACLE-LOG-NOW"
@@ -5935,6 +5958,29 @@ def attention_fallback_notice(line):
             "Shown once per launch." % which)
 
 
+PROGRESS_BAR = re.compile(r"\d{1,3}%\|")       # tqdm, as ComfyUI prints a sampler's progress
+
+
+def log_pieces(buffer):
+    """Split what came from the log into (line, end) pieces, end being "\r" (a progress bar rewriting its line)
+    or "\n"; the unfinished rest comes back separately."""
+    parts = re.split(rb"(\r|\n)", buffer)
+    rest = parts.pop()
+    return [(parts[i], parts[i + 1]) for i in range(0, len(parts), 2)], rest
+
+
+def show_log_piece(line, end):
+    """One piece of ComfyUI's log in the console. A progress bar is rewritten in place on one line, like the cost
+    line (0.61.0); everything else gets a line of its own, as before."""
+    out = sys.stdout
+    if PROGRESS_BAR.search(line) and isinstance(out, _TickerConsole):
+        out.ticker(package_log_line(line))
+        if end == b"\n":                  # the bar is finished: keep its last state, and go on below it
+            out.console_only("")
+        return
+    _console_write(package_log_line(line) + "\n")
+
+
 def follow_log(instance_id):
     """Pass ComfyUI's log on the instance on to the console, line by line, as it grows."""
     options, target = ssh_target(instance_id)
@@ -5945,18 +5991,16 @@ def follow_log(instance_id):
         backlog = 0                       # after a dropped connection: only new lines, no repeats
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         pending = b""
-        # progress bars rewrite their line with \r; show each update as its own line
         for chunk in iter(lambda: proc.stdout.read1(4096), b""):
-            parts = re.split(rb"[\r\n]", pending + chunk)
-            pending = parts.pop()
-            for raw in parts:
+            pieces, pending = log_pieces(pending + chunk)
+            for raw, end in pieces:
                 line = raw.decode("utf-8", "replace").rstrip()
                 if not line:
                     continue
                 if line == LOG_NOW:
                     print(NEW_LAUNCH_BANNER, flush=True)
                     continue
-                _console_write(package_log_line(line) + "\n")
+                show_log_piece(line, end)
                 notice = attention_fallback_notice(line)
                 if notice:
                     print(notice, flush=True)
