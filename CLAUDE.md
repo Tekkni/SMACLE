@@ -82,7 +82,7 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 17 November 2026
 
-SMACLE 0.61.0, SMACLE for Stability Matrix 0.11.2.
+SMACLE 0.62.0, SMACLE for Stability Matrix 0.11.2.
 
 Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
 costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
@@ -108,7 +108,14 @@ Open puzzles:
   that host limits simultaneous SSH connections. SMACLE opens a new connection per command. 0.46.2 / 0.46.3 only make
   it visible and survivable. 15 Nov, on a real instance of Vast.ai's template (another host): the same again (Cancel
   hung, the queue stayed on "waiting"). 0.49.1: a time limit on every command, progress looked at every 10 s instead
-  of 3. Not proven to be the cause; a single SSH connection for everything would be the real fix.
+  of 3. Not proven to be the cause; a single SSH connection for everything would be the real fix. 19 Nov (a third
+  host): launching from Stability Matrix timed out while SMACLE's own window had its tunnel open; after "Close tunnel"
+  the launch worked at once. One observation, still not proof; since 0.62.0 the time-out message says to close it.
+  After that launch, SMACLE's own tunnel could be opened again next to it, and both kept working. New suspicion,
+  unproven: not the number of open connections but the number being set up at the same moment (sshd's MaxStartups
+  limits connections still logging in); a launch opens many in a short time. Possible remedy: SMACLE's SSH commands
+  one after another instead of side by side (sharing one connection with ControlMaster is, as far as known, not in
+  Windows' OpenSSH; not checked). Low priority (the author, 19 Nov): two tunnels to one instance are rare.
 - What refreshes Stability Matrix's model index after a generation was not traced.
 
 Temporary, to be removed by the developers or an assistant when Stability Matrix asks per job for a preview:
@@ -119,7 +126,8 @@ pages. Maker's notes flatten a table from the model page into one line (since 0.
 their pages freely, in several languages and sometimes playfully, so the notes stay a read-only aid with the model
 page as the fallback; no more rules for edge cases. "Use these settings" uses only Civitai's data of the example
 images, never the maker's free text. RES4LYF is opt-in and pinned to one commit
-(`RES4LYF_COMMIT`, 0.56.0); moving to a newer one is a deliberate change, tried on a real instance first.
+(`RES4LYF_COMMIT`, 0.56.0); moving that pin is a deliberate change, tried on a real instance first. Since 0.62.0 a
+user can choose GitHub's newest commit on purpose ("Look for a newer RES4LYF"), and go back.
 
 Parked ideas: an opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the
 disclaimer and first-start notice visible in the Stability Matrix route (the cost line is there since 0.58.0); a "copy volume to another machine"
@@ -133,11 +141,15 @@ Civitai (the author, 17 Nov). Parked deep, no priority: a language model that re
 recommendations, or to point out a trend; one of SMACLE's own features. It would never see what the user types as
 a prompt (rule 5). Also parked deep: several instances at once (one tunnel and
 one SMACLE Generate tab per instance); today there is one tunnel at a time, and every Generate tab works on that
-instance (the author, 17 Nov: not expected soon, if ever).
+instance (the author, 17 Nov: not expected soon, if ever). Upscaling: SMACLE Generate enlarges the finished image with an upscale model
+(0.62.0); a second sampling pass (hires fix) and upscaling an image afterwards are parked. Some techniques simply have
+to happen on the rented machine itself (an image must be there to work on); for those, "as few copies as possible,
+nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with Stability Matrix
+too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 147 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 167 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).

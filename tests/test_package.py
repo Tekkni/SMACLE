@@ -213,7 +213,7 @@ check(sm.unused_launch_options(opts, ("--port", "--preview-method")) == ["--lowv
 
 # 11. 0.56.0: RES4LYF off by default and pinned; RES4LYF and the attention choice on Vast.ai's image
 check(sm.res4lyf_wanted() is False, "RES4LYF is off unless switched on")
-check(sm.RES4LYF_COMMIT in sm.COMFY_START and "git clone" not in sm.COMFY_START and "R4LFAILED" in sm.COMFY_START,
+check("\"$R4L_SHA\"" in sm.COMFY_START and "git clone" not in sm.COMFY_START and "R4LFAILED" in sm.COMFY_START,
       "the Stability Matrix image fetches RES4LYF at the fixed commit, and cleans up when that fails")
 work = HOME / "prep"
 (work / "ComfyUI" / "custom_nodes").mkdir(parents=True)
@@ -517,7 +517,125 @@ finally:
     sm.sys.platform = real_platform
 check("openssh" in linux.lower() and "Windows" not in linux and "Optional features" in windows,
       "the missing-ssh message fits the system: Windows' optional feature, or the distribution's OpenSSH package")
-check((ROOT / "smacle.sh").is_file() and "python3 smacle.py" in (ROOT / "SMACLE.desktop").read_text()
-      and "Terminal=true" in (ROOT / "SMACLE.desktop").read_text(), "Linux has a starter script and a desktop entry")
+check((ROOT / "smacle.sh").is_file() and "python3 smacle.py" in (ROOT / "smacle.sh").read_text()
+      and "Terminal=true" in (ROOT / "smacle.sh").read_text() and not (ROOT / "SMACLE.desktop").exists(),
+      "Linux has a starter script that also puts SMACLE in the applications menu (no loose .desktop file)")
 check('<span>Install <b>RES4LYF</b>' in sm.UI_PAGE, "the RES4LYF label is one piece of text next to its tick box")
+
+# 30. 0.61.1: the set-up card links to Vast.ai's Keys page
+check(sm.UI_PAGE.count("VAST_KEYS_URL") >= 3 and "https://cloud.vast.ai/manage-keys/" in sm.UI_PAGE,
+      "the set-up card links to Vast.ai's Keys page for the API key and the SSH key")
+
+# 31. 0.62.0: a crash of ComfyUI on start is recognised at once (seen on 19 November 2026: the GPU had gone away)
+gpu_log = ("** ComfyUI startup time: 2026-11-19 16:30:52\nUserWarning: CUDA initialization: CUDA unknown error\n"
+           "Traceback (most recent call last):\n  File \"/workspace/ComfyUI/main.py\", line 268, in <module>\n"
+           "RuntimeError: CUDA unknown error - this may be due to an incorrectly set up environment\n")
+check("cannot find the instance's GPU" in (sm.comfy_start_problem(gpu_log) or ""), "a GPU that is gone is named as such")
+node_log = ("** ComfyUI startup time: x\nTraceback (most recent call last):\n  File \"/w/nodes.py\", line 2\n"
+            "ModuleNotFoundError: No module named 'foo'\nCannot import /w/custom_nodes/foo\n")
+check(sm.comfy_start_problem(node_log) is None, "a custom node that fails to load is not taken for a crash")
+check(sm.comfy_start_problem(gpu_log + "** ComfyUI startup time: later\nloading\n") is None
+      and sm.comfy_start_problem(gpu_log.replace("Traceback", "To see the GUI go to: x\nTraceback")) is not None,
+      "only the latest start counts")
+check("ModuleNotFoundError: No module named 'foo'" in sm.comfy_start_problem(node_log.replace("nodes.py", "main.py")),
+      "another crash shows its own error line")
+check('id="key-wait"' in sm.UI_PAGE and "Ready: open the tunnel now." in sm.UI_PAGE,
+      "attaching the key shows a half-minute countdown")
+wait_text = sm.UI_PAGE[sm.UI_PAGE.index("function waitText"):sm.UI_PAGE.index("async function comfyLog")]
+check("Show ComfyUI log" not in wait_text, "the waiting messages do not add a second Show ComfyUI log button")
+
+# 32. 0.62.0: RES4LYF - say when a newer version exists, use it only on purpose, and go back
+sm.save_settings({})
+check(sm.res4lyf_commit() == sm.RES4LYF_COMMIT, "the checked RES4LYF version is used unless the user chose otherwise")
+try:
+    sm.ui_res4lyf_use({"newest": True}); refused = False
+except sm.UiError:
+    refused = True
+check(refused and sm.res4lyf_commit() == sm.RES4LYF_COMMIT, "the newest can only be chosen after GitHub named it")
+sm._r4l_latest["sha"] = "a" * 40
+sm.ui_res4lyf_use({"newest": True})
+check(sm.res4lyf_commit() == "a" * 40 and "R4L_SHA=" + "a" * 40 in sm.vast_prepare_script(),
+      "after choosing, the newest commit goes into the script for the instance")
+sm.ui_res4lyf_use({"newest": False})
+check(sm.res4lyf_commit() == sm.RES4LYF_COMMIT, "going back to the checked version works")
+sm.save_settings({"res4lyf_commit": "x; rm -rf /"})
+check(sm.res4lyf_commit() == sm.RES4LYF_COMMIT, "anything but a plain commit id in the settings is ignored")
+script = sm.vast_prepare_script()
+check('"$R4L_SHA"' in sm.res4lyf_fetch('"$D"') and "R4LSWITCHED" in script and "rev-parse HEAD" in script,
+      "an existing RES4LYF is moved to the chosen commit when it differs")
+check("Close tunnel" in sm.ssh_busy_hint("Could not look at instance 1 over SSH: timed out")
+      and sm.ssh_busy_hint("Permission denied (publickey)") == "", "a launcher's SSH time-out points to SMACLE's own open tunnel")
+
+# 33. 0.62.0 (A3): after a download, a file that is plainly something else is moved to its own folder
+import struct as _struct
+import tempfile as _tempfile
+from pathlib import Path
+_root = Path(_tempfile.mkdtemp())
+def _st(path, keys):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = json.dumps({k: {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]} for k in keys}).encode()
+    path.write_bytes(_struct.pack("<Q", len(head)) + head + b"\0\0")
+_st(_root / "StableDiffusion" / "qwen_te.safetensors", ["model.embed_tokens.weight", "model.layers.0.mlp.up_proj.weight"])
+_st(_root / "StableDiffusion" / "real_ckpt.safetensors", ["model.diffusion_model.x", "first_stage_model.y"])
+real_rp, real_rr, real_mf = sm._remote_path, sm.run_remote, sm.model_folder
+sm._remote_path = lambda m, iid=None: str(_root / m["category"] / m["filename"])
+sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
+    subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
+sm.model_folder = lambda category, iid=None: category
+sm.save_settings({"models": [{"id": "te", "filename": "qwen_te.safetensors", "category": "StableDiffusion"},
+                             {"id": "ck", "filename": "real_ckpt.safetensors", "category": "StableDiffusion"}]})
+try:
+    moved = sm.place_model(sm._models()[0], "1")
+    kept = sm.place_model(sm._models()[1], "1")
+finally:
+    sm._remote_path, sm.run_remote, sm.model_folder = real_rp, real_rr, real_mf
+check(moved == "TextEncoders" and (_root / "TextEncoders" / "qwen_te.safetensors").is_file()
+      and not (_root / "StableDiffusion" / "qwen_te.safetensors").exists()
+      and sm._models()[0]["category"] == "TextEncoders", "a text encoder listed as a checkpoint is moved and the list corrected")
+check(kept is None and (_root / "StableDiffusion" / "real_ckpt.safetensors").is_file()
+      and sm._models()[1]["category"] == "StableDiffusion", "a real checkpoint stays where it is")
+_st(_root / "Lora" / "2x-AnimeSharpV4_RCAN.safetensors", ["head.0.weight", "body.0.body.0.weight", "tail.0.weight"])
+_st(_root / "Lora" / "upscale_detail_lora.safetensors", ["lora_unet_x.lora_down.weight"])
+sm._remote_path = lambda m, iid=None: str(_root / m["category"] / m["filename"])
+sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
+    subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
+sm.model_folder = lambda category, iid=None: category
+sm.save_settings({"models": [{"id": "up", "filename": "2x-AnimeSharpV4_RCAN.safetensors", "category": "Lora"},
+                             {"id": "lo", "filename": "upscale_detail_lora.safetensors", "category": "Lora"}]})
+try:
+    up = sm.place_model(sm._models()[0], "1")
+    lo = sm.place_model(sm._models()[1], "1")
+finally:
+    sm._remote_path, sm.run_remote, sm.model_folder = real_rp, real_rr, real_mf
+check(up == "ESRGAN" and (_root / "ESRGAN" / "2x-AnimeSharpV4_RCAN.safetensors").is_file() and lo is None,
+      "an upscaler listed as a LoRA is moved by its name; a real LoRA with 'upscale' in its name stays a LoRA")
+
+# 34. 0.62.0: changing a type in the list also moves the file on the instance (the author's find, 19 November 2026)
+_st(_root / "Lora" / "4x_test.safetensors", ["head.0.weight"])
+sm._remote_path = lambda m, iid=None: str(_root / m["category"] / m["filename"])
+sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
+    subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
+sm.model_folder = lambda category, iid=None: category
+real_target = sm._model_target
+sm._model_target = lambda: "1"
+sm.save_settings({"models": [{"id": "t", "filename": "4x_test.safetensors", "category": "Lora"}]})
+try:
+    said = sm.ui_models_update({"id": "t", "category": "ESRGAN"})
+    again = sm.ui_models_update({"id": "t", "selected": True})
+finally:
+    sm._remote_path, sm.run_remote, sm.model_folder, sm._model_target = real_rp, real_rr, real_mf, real_target
+check(said and "Moved" in said and (_root / "ESRGAN" / "4x_test.safetensors").is_file()
+      and not (_root / "Lora" / "4x_test.safetensors").exists() and again is None,
+      "a type changed in the list moves the file on the instance too; ticking it moves nothing")
+
+# 35. 0.62.0: SMACLE Generate can enlarge the finished image with an upscale model
+_o = dict(sm.GEN_DEFAULTS, model="m.safetensors", ws_save=True)
+plain = sm.build_graph(dict(_o), 1, "x")
+big = sm.build_graph(dict(_o, upscaler="2x-AnimeSharpV4_RCAN.safetensors"), 1, "x")
+check(plain["8"]["inputs"]["images"] == ["7", 0] and "9" not in plain
+      and big["9"] == {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "2x-AnimeSharpV4_RCAN.safetensors"}}
+      and big["10"]["inputs"] == {"upscale_model": ["9", 0], "image": ["7", 0]} and big["8"]["inputs"]["images"] == ["10", 0],
+      "without an upscaler the image goes straight to saving; with one it is enlarged first")
+check('id="upscaler"' in sm.GEN_PAGE and 'upscaler: v("upscaler")' in sm.GEN_PAGE and "upscaler" in sm.GEN_DEFAULTS,
+      "the choice is on the screen, sent with each job and remembered")
 finish()

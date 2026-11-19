@@ -175,7 +175,7 @@ The checklist itself can only be ticked by the author, not annotated, so the mea
   3. The default image folder ignored the desktop's own pictures folder: fixed in 0.59.0.
   4. The message when `ssh-keygen` is missing speaks of Windows' OpenSSH Client.
   5. Firefox: the RES4LYF checkbox label wraps oddly.
-  6. The first press of "Create and register" said the key was "already on your Vast.ai account", although it was new (the account then had exactly one new key). Not explained, not reproduced.
+  6. The first press of "Create and register" said the key was "already on your Vast.ai account", although it was new (the account then had exactly one new key). Not explained, not reproduced. On Ubuntu (19 November 2026) a fresh install gave the normal message.
 
 ## Package mode: the launch contract (SMACLE 0.54.0)
 
@@ -258,10 +258,11 @@ notes, the Ko-fi link.
    Vast.ai's image does not write them into its log, and Inference shows the steps itself, so it shows only on images
    that do.
 2. Linux for advanced users: a double-click starter, the `ssh-keygen` message (it speaks of Windows), the RES4LYF
-   label in Firefox. **Done in 0.61.0** (`SMACLE.desktop`, `smacle.sh`); not yet tried on a Linux desktop.
+   label in Firefox. **Done in 0.61.0 / 0.62.0:** `smacle.sh` (it also adds a menu entry);
+   the whole way verified on Ubuntu 24.04 on 19 November 2026.
 3. Every model in its own folder on the instance, whatever its Civitai type says (text encoders arrive as
-   "Checkpoint"). The Anima half of the old item moved to B (B6).
-4. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one.
+   "Checkpoint"). The Anima half of the old item moved to B (B6). **Done in 0.62.0.**
+4. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one. **Done in 0.62.0.**
 5. Drag an image into SMACLE Generate to fill in its settings (SMACLE's own, ComfyUI's and Inference's PNGs; see
    "Parked ideas" in CLAUDE.md), and an option to save images without generation data.
 
@@ -276,7 +277,9 @@ notes, the Ko-fi link.
    failed at once ("clip input is invalid: None"); switching the choice from Anima to Auto and back to Anima set
    everything right (the author).
 5. Cost information inside Inference, only if the console line is not enough.
-6. Anima models moved to the diffusion-model folder instead of linked, so Stability Matrix no longer lists them twice.
+6. Diffusion models on their own (Anima, Flux, Z-Image and the like: a model without its own text encoder and VAE)
+   recognised and moved to the diffusion-model folder instead of linked, so Stability Matrix no longer lists them twice.
+   Not limited to Anima (the author, 19 November 2026).
    Needs B7 and B9: today Inference finds Anima only through the stand-in's link (verified on a real instance on
    15 November 2026); moving the file before Stability Matrix lists the instance's own models would, by our reading
    (not tested), break Inference with Anima.

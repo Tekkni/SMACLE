@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.61.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.62.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
@@ -400,6 +400,15 @@ def cmd_pubkey():
     print("Vast.ai template (Vast.ai requires quotes around values with spaces):")
     print()
     print('"%s"' % SSH_PUB.read_text(encoding="utf-8").strip())
+
+
+def ssh_busy_hint(text):
+    """A time-out while another SMACLE (its own window) has a tunnel open: seen on 19 November 2026, launching from
+    Stability Matrix worked once SMACLE's own tunnel was closed. Suspicion only: the host limits SSH connections."""
+    if "timed out" in (text or "").lower():
+        return (" If SMACLE's own window has a tunnel open to this instance, close it there (\"Close tunnel\") "
+                "and launch again.")
+    return ""
 
 
 def ssh_key_hint(text):
@@ -822,9 +831,57 @@ RES4LYF_LOG = "/workspace/smacle-res4lyf.log"
 
 
 def res4lyf_fetch(folder):
-    """Shell: fetch RES4LYF at RES4LYF_COMMIT into `folder` (a shell word); on failure nothing is left behind."""
-    return ('{ git init -q %(d)s && git -C %(d)s fetch -q --depth 1 %(url)s %(sha)s && git -C %(d)s checkout -q FETCH_HEAD; }'
-            % {"d": folder, "url": RES4LYF_URL, "sha": RES4LYF_COMMIT})
+    """Shell: fetch RES4LYF at the commit in $R4L_SHA into `folder` (a shell word); on failure nothing is left behind."""
+    return ('{ git init -q %(d)s && git -C %(d)s fetch -q --depth 1 %(url)s "$R4L_SHA" && git -C %(d)s checkout -q FETCH_HEAD; }'
+            % {"d": folder, "url": RES4LYF_URL})
+
+
+def res4lyf_switch(folder):
+    """Shell: an existing RES4LYF that SMACLE fetched (a git folder) at another commit than $R4L_SHA is moved to it."""
+    return ('{ [ -d %(d)s/.git ] && [ "$(git -C %(d)s rev-parse HEAD 2>/dev/null)" != "$R4L_SHA" ] && '
+            'git -C %(d)s fetch -q --depth 1 %(url)s "$R4L_SHA" && git -C %(d)s checkout -q FETCH_HEAD; }'
+            % {"d": folder, "url": RES4LYF_URL})
+
+
+def res4lyf_commit():
+    """The RES4LYF commit SMACLE installs: the checked one, unless the user chose a newer one on purpose."""
+    chosen = load_settings().get("res4lyf_commit")
+    return chosen if isinstance(chosen, str) and re.fullmatch(r"[0-9a-f]{40}", chosen) else RES4LYF_COMMIT
+
+
+RES4LYF_API = "https://api.github.com/repos/ClownsharkBatwing/RES4LYF/commits/main"
+_r4l_latest = {"sha": None}
+
+
+def ui_res4lyf_latest():
+    """Ask GitHub for RES4LYF's newest commit (no token; GitHub's public API). Only shown; nothing is installed."""
+    req = urllib.request.Request(RES4LYF_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "SMACLE"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception as err:
+        raise UiError("GitHub could not be asked about RES4LYF just now (%s)." % err)
+    sha = str(data.get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise UiError("GitHub gave an answer SMACLE does not understand.")
+    _r4l_latest["sha"] = sha
+    commit = data.get("commit") or {}
+    return {"checked": RES4LYF_COMMIT, "using": res4lyf_commit(), "latest": sha,
+            "date": ((commit.get("committer") or {}).get("date") or "")[:10],
+            "message": (commit.get("message") or "").splitlines()[0][:160] if commit.get("message") else "",
+            "page": RES4LYF_URL + "/commits/main"}
+
+
+def ui_res4lyf_use(body):
+    """Use the newest commit (only the one GitHub just named), or go back to the checked one."""
+    if body.get("newest"):
+        if not _r4l_latest["sha"]:
+            raise UiError("Look for a newer version first.")
+        set_settings(res4lyf_commit=_r4l_latest["sha"])
+        return ("SMACLE now uses RES4LYF's newest version (not checked by SMACLE). It is put on the instance the next "
+                "time ComfyUI starts; use \"Restart ComfyUI\".")
+    set_settings(res4lyf_commit=None)
+    return "SMACLE uses the checked version of RES4LYF (1.2.2) again, from the next start of ComfyUI."
 
 
 COMFY_START = r"""
@@ -845,6 +902,11 @@ if [ "${R4L:-0}" = "1" ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then
   else
     rm -rf "$C/custom_nodes/RES4LYF"; echo R4LFAILED
   fi
+elif [ "${R4L:-0}" = "1" ] && %(r4l_switch)s >> /workspace/smacle-res4lyf.log 2>&1; then
+  { "$C/venv/bin/python" -m pip install -q -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1 || \
+    UV_CACHE_DIR=%(data)s/Assets/uv/cache %(data)s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" \
+      -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1; }
+  echo R4LSWITCHED
 fi
 ATTN_FLAG=""
 if [ -n "${ATTN:-}" ]; then
@@ -855,7 +917,7 @@ setsid nohup "$C/venv/bin/python" main.py --listen 127.0.0.1 --port %(port)d --p
 echo $! > %(pid)s
 echo "STARTED $C $ATTN_FLAG"
 """ % {"port": COMFY_PORT, "data": SM_DATA, "log": COMFY_LOG, "pid": COMFY_PID,
-       "r4l_fetch": res4lyf_fetch('"$C/custom_nodes/RES4LYF"')}
+       "r4l_fetch": res4lyf_fetch('"$C/custom_nodes/RES4LYF"'), "r4l_switch": res4lyf_switch('"$C/custom_nodes/RES4LYF"')}
 
 # Two kinds of instance (source for "vast": github.com/vast-ai/base-image, derivatives/pytorch/derivatives/comfyui):
 #   "sm"   - an image with Stability Matrix: ComfyUI installed by SM, started by SMACLE on port 8188.
@@ -958,13 +1020,16 @@ def vast_prepare_script():
     utils/environment.sh, 99db19e). A flag whose package cannot be imported is left out (NOATTN)."""
     flag, module = ATTENTIONS.get(attention_choice(), ("", "", ""))[1:3]
     c, py = VAST_COMFY_DIR, KINDS["vast"]["python"]
-    lines = ["R4L=%d" % (1 if res4lyf_wanted() else 0), "ATTN=%s" % shlex.quote(flag),
+    lines = ["R4L=%d" % (1 if res4lyf_wanted() else 0), "R4L_SHA=%s" % res4lyf_commit(), "ATTN=%s" % shlex.quote(flag),
              "ATTN_MOD=%s" % shlex.quote(module), "R4L_NEW=0", "C=%s; P=%s" % (shlex.quote(c), shlex.quote(py)),
              'if [ "$R4L" = 1 ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then',
              '  if %s >> %s 2>&1 && /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/RES4LYF/requirements.txt" >> %s 2>&1; then'
              % (res4lyf_fetch('"$C/custom_nodes/RES4LYF"'), RES4LYF_LOG, RES4LYF_LOG),
              '    R4L_NEW=1; echo R4LINSTALLED',
              '  else rm -rf "$C/custom_nodes/RES4LYF"; echo R4LFAILED; fi',
+             'elif [ "$R4L" = 1 ] && %s >> %s 2>&1; then' % (res4lyf_switch('"$C/custom_nodes/RES4LYF"'), RES4LYF_LOG),
+             '  /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/RES4LYF/requirements.txt" >> %s 2>&1' % RES4LYF_LOG,
+             '  R4L_NEW=1; echo R4LSWITCHED',
              'fi',
              'ATTN_FLAG=""',
              'if [ -n "$ATTN" ]; then',
@@ -979,6 +1044,8 @@ def _vast_prepare_report(instance_id, out):
         print("Attention '%s' is not installed on instance %s; ComfyUI starts with its default." % (attention_choice(), instance_id))
     if "R4LINSTALLED" in out:
         print("RES4LYF installed on instance %s." % instance_id)
+    if "R4LSWITCHED" in out:
+        print("RES4LYF on instance %s moved to the chosen version (%s)." % (instance_id, res4lyf_commit()[:7]))
     if "R4LFAILED" in out:
         print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI runs without it."
               % (instance_id, RES4LYF_LOG))
@@ -1130,12 +1197,15 @@ def start_comfy(instance_id):
     if instance_kind(instance_id) == "vast":
         return _start_vast_comfy(instance_id)
     flag, module = ATTENTIONS.get(attention_choice(), ("", ""))[1:3]
-    prefix = "R4L=%d\nATTN=%s\nATTN_MOD=%s\n" % (1 if res4lyf_wanted() else 0, shlex.quote(flag), shlex.quote(module))
+    prefix = "R4L=%d\nR4L_SHA=%s\nATTN=%s\nATTN_MOD=%s\n" % (1 if res4lyf_wanted() else 0, res4lyf_commit(),
+                                                           shlex.quote(flag), shlex.quote(module))
     code, out = run_remote(instance_id, prefix + COMFY_START, SLOW_REMOTE_TIMEOUT)   # may install RES4LYF
     if "NOATTN" in out:
         print("Attention '%s' is not installed on instance %s; ComfyUI started with its default." % (attention_choice(), instance_id))
     if "R4LINSTALLED" in out:
         print("RES4LYF installed on instance %s." % instance_id)
+    if "R4LSWITCHED" in out:
+        print("RES4LYF on instance %s moved to the chosen version (%s)." % (instance_id, res4lyf_commit()[:7]))
     if "R4LFAILED" in out:
         print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI starts without it."
               % (instance_id, RES4LYF_LOG))
@@ -1151,6 +1221,47 @@ def start_comfy(instance_id):
     return "failed"
 
 
+GPU_GONE = re.compile(r"CUDA unknown error|No CUDA GPUs are available|Found no NVIDIA driver|"
+                      r"Unable to determine the device handle for GPU|CUDA driver initialization failed", re.I)
+
+
+def comfy_start_problem(log_tail):
+    """Why ComfyUI stopped while starting, from the end of its log; None when it did not (yet).
+    Only the part after its last start counts, only a traceback through main.py (ComfyUI itself), and only when no
+    ready line came after it."""
+    text = ANSI_CODES.sub("", log_tail or "")
+    last_start = text.rfind("** ComfyUI startup time")
+    part = text[last_start:] if last_start >= 0 else text
+    tb = part.rfind("Traceback (most recent call last)")
+    # A crash of ComfyUI itself runs through main.py; a custom node that fails to load prints a traceback too,
+    # but ComfyUI carries on (that one does not go through main.py).
+    if tb < 0 or 'main.py", line' not in part[tb:] or READY_WORDS in part[tb:]:
+        return None
+    if GPU_GONE.search(part):
+        return ("ComfyUI cannot find the instance's GPU (\"CUDA unknown error\"). This is a problem of the rented "
+                "machine, not of SMACLE: stop and start the instance; if it stays, report it to Vast.ai and rent another.")
+    errors = [l.strip() for l in part.splitlines() if re.match(r"\s*\w+(Error|Exception)\b", l)]
+    return "ComfyUI stopped while starting: %s" % (errors[-1][:200] if errors else "see the ComfyUI log")
+
+
+def _watch_comfy_start(instance_id):
+    """While the tunnel waits for ComfyUI: every 10 s look whether ComfyUI crashed on start, so the screen can say
+    so at once instead of waiting the full READY_TIMEOUT (seen on 19 November 2026: a GPU that had gone away)."""
+    while _tunnel["instance"] == instance_id and not _tunnel["ready"] and _tunnel.get("comfy") not in ("failed", "provisioning") \
+            and time.time() - _tunnel.get("opened", time.time()) < READY_TIMEOUT:
+        time.sleep(10)
+        try:
+            code, out = run_remote(instance_id, "tail -n 80 %s 2>/dev/null" % shlex.quote(comfy_log_path(instance_id)),
+                                   timeout=30)
+        except (Exception, SystemExit):
+            continue
+        problem = comfy_start_problem(out) if code == 0 else None
+        if problem and _tunnel["instance"] == instance_id and not _tunnel["ready"]:
+            _tunnel.update(comfy="crashed", problem=problem)
+            print(problem)
+            return
+
+
 def _start_comfy_for_tunnel(instance_id):
     try:
         _tunnel["comfy"] = start_comfy(instance_id)
@@ -1161,6 +1272,8 @@ def _start_comfy_for_tunnel(instance_id):
             time.sleep(15)
             _tunnel["opened"] = time.time()                  # the 3-minute wait starts after provisioning
             _tunnel["comfy"] = start_comfy(instance_id)
+        _tunnel["problem"] = None
+        threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
     except BaseException as err:     # SystemExit from ssh_target included
         _tunnel["comfy"] = "failed"
         print("Starting ComfyUI failed: %s" % err)
@@ -1173,7 +1286,8 @@ def ui_comfy_restart(instance_id):
                             SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
         _vast_prepare_report(instance_id, out)
         if _tunnel["instance"] == instance_id:
-            _tunnel.update(ready=False, opened=time.time(), comfy="started")
+            _tunnel.update(ready=False, opened=time.time(), comfy="started", problem=None)
+            threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
         print("ComfyUI restarted on instance %s." % instance_id)
         return "ComfyUI is restarting on the instance (usually under a minute)."
     guarded(run_remote, instance_id,
@@ -1181,10 +1295,11 @@ def ui_comfy_restart(instance_id):
             "for i in $(seq 1 20); do curl -s -m 1 http://127.0.0.1:%d/system_stats >/dev/null || break; sleep 1; done; true"
             % (COMFY_PID, _not_self("main.py --listen 127.0.0.1 --port %d" % COMFY_PORT), COMFY_PORT))
     if _tunnel["instance"] == instance_id:
-        _tunnel.update(ready=False, opened=time.time(), comfy="starting")
+        _tunnel.update(ready=False, opened=time.time(), comfy="starting", problem=None)
     result = guarded(start_comfy, instance_id)
     if _tunnel["instance"] == instance_id:
         _tunnel["comfy"] = result
+        threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
     print("ComfyUI restarted on instance %s." % instance_id)
     return "ComfyUI is restarting on the instance (usually under a minute)."
 
@@ -1224,7 +1339,7 @@ def ui_tunnel_state():
     if _tunnel["proc"] is not None and not _tunnel["ready"]:
         _tunnel["ready"] = comfy_answers(TUNNEL_PORT)
     return {"open": _tunnel["proc"] is not None, "instance": _tunnel["instance"],
-            "ready": _tunnel["ready"], "comfy": _tunnel.get("comfy"),
+            "ready": _tunnel["ready"], "comfy": _tunnel.get("comfy"), "problem": _tunnel.get("problem"),
             # stop waiting (and asking) after a while; the screen then says so
             "timeout": bool(_tunnel["proc"] is not None and not _tunnel["ready"]
                             and time.time() - _tunnel.get("opened", time.time()) > READY_TIMEOUT), "url": "http://127.0.0.1:%d" % TUNNEL_PORT}
@@ -1269,7 +1384,7 @@ def ui_open_tunnel(instance_id):
                                # prints "channel open failed: Connection refused"
                                "-o", "LogLevel=QUIET", target]
     _tunnel.update(proc=subprocess.Popen(cmd, stdin=subprocess.DEVNULL), instance=instance_id,
-                   ready=False, comfy="starting", opened=time.time())
+                   ready=False, comfy="starting", opened=time.time(), problem=None)
     print("Tunnel to instance %s opened on port %d." % (instance_id, TUNNEL_PORT))
     threading.Thread(target=_start_comfy_for_tunnel, args=(instance_id,), daemon=True).start()
     return "Tunnel opening, and ComfyUI is being started on the instance if needed."
@@ -1751,7 +1866,7 @@ GEN_DEFAULTS = {
                 "missing fingers, jpeg artifacts, signature, watermark, username, artist name, blurry",
     "loras": [], "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 5.5,
     "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
-    "text_encoder": "", "te_type": "", "vae": "", "ws_save": True,
+    "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "",
 }
 _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
         "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {},
@@ -1799,7 +1914,7 @@ def _choices(info, node, field):
 
 def ui_gen_options():
     info = {}
-    for node in ("CheckpointLoaderSimple", "LoraLoader", "KSampler", "CLIPLoader", "VAELoader"):
+    for node in ("CheckpointLoaderSimple", "LoraLoader", "KSampler", "CLIPLoader", "VAELoader", "UpscaleModelLoader"):
         try:
             info.update(comfy_request("/object_info/" + node))
         except UiError:
@@ -1819,6 +1934,7 @@ def ui_gen_options():
             "te_types": _choices(info, "CLIPLoader", "type"),
             # pixel_space is a special ComfyUI entry for models that work without a VAE; not useful here
             "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
+            "upscalers": _choices(info, "UpscaleModelLoader", "model_name"),
             "embeddings": embeddings, "settings": settings, "known": known_checkpoints(), "lora_info": known_loras(),
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
             "default_folder": str(default_pictures_folder())}
@@ -2109,11 +2225,17 @@ def build_graph(o, seed, prefix):
         "sampler_name": o["sampler"], "scheduler": o["scheduler"], "positive": ["3", 0],
         "negative": ["4", 0], "latent_image": ["5", 0], "denoise": 1.0}}
     g["7"] = {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": vae}}
+    image = ["7", 0]
+    if o.get("upscaler"):
+        # enlarge the finished image with an upscale model (ComfyUI's own nodes); same image, sharper and bigger
+        g["9"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": o["upscaler"]}}
+        g["10"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["9", 0], "image": image}}
+        image = ["10", 0]
     if o.get("ws_save"):
         # the image comes back over the websocket, like the previews: nothing is written on the instance
-        g["8"] = {"class_type": "SaveImageWebsocket", "inputs": {"images": ["7", 0]}}
+        g["8"] = {"class_type": "SaveImageWebsocket", "inputs": {"images": image}}
     else:
-        g["8"] = {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": prefix}}
+        g["8"] = {"class_type": "SaveImage", "inputs": {"images": image, "filename_prefix": prefix}}
     return g
 
 
@@ -2832,6 +2954,8 @@ def ui_models_import(body):
 
 
 def ui_models_update(body):
+    before = next((dict(x) for x in _models() if x["id"] == body.get("id")), None)
+
     def change(models):
         for m in models:
             if m["id"] == body.get("id"):
@@ -2840,6 +2964,29 @@ def ui_models_update(body):
                 if "selected" in body:
                     m["selected"] = bool(body["selected"])
     _change_models(change)
+    if before and body.get("category") in MODEL_CATEGORIES and body["category"] != before.get("category"):
+        return move_on_instance(before, body["category"])
+    return None
+
+
+def move_on_instance(m, category):
+    """A type changed in the list: when the file is on the instance, move it to that type's folder too (seen on
+    19 November 2026: only the list changed, the file stayed where it was)."""
+    try:
+        iid = _model_target()
+        if not iid:
+            return None
+        here, there = _remote_path(m, iid), _remote_path(dict(m, category=category), iid)
+        if here == there:
+            return None
+        code, out = run_remote(iid, "[ -f %s ] || { echo ABSENT; exit 0; }; mkdir -p %s && mv -n %s %s && echo MOVED"
+                               % (shlex.quote(here), shlex.quote(there.rsplit("/", 1)[0]), shlex.quote(here),
+                                  shlex.quote(there)), timeout=60)
+    except (Exception, SystemExit):
+        return None
+    if "MOVED" in out:
+        print("Models: %s moved to %s on instance %s (type changed in the list)." % (m["filename"], model_folder(category, iid), iid))
+        return "Moved to %s on the instance as well. Press Refresh (↻) in SMACLE Generate to see it there." % model_folder(category, iid)
     return None
 
 
@@ -3196,6 +3343,77 @@ def _stop_download_cmd(jid, part):
             "sleep 1; rm -f %s %s/%s.*" % (DL_DIR, jid, shlex.quote(part), DL_DIR, jid))
 
 
+# A3 (0.62.0): what a .safetensors file really is, from the names in its header (read on the instance; the header is
+# 8 bytes of length, then JSON). Only kinds that are unmistakable are told apart; anything else is left where it is.
+SNIFF_PY = r"""
+import json, struct, sys
+try:
+    with open(sys.argv[1], "rb") as f:
+        n = struct.unpack("<Q", f.read(8))[0]
+        keys = [k for k in json.loads(f.read(min(n, 100000000))) if k != "__metadata__"]
+except Exception:
+    print("KIND=unknown"); sys.exit(0)
+def has(*parts): return any(p in k for k in keys for p in parts)
+if has("model.diffusion_model.", "first_stage_model.", "conditioner.", "cond_stage_model."):
+    kind = "unknown"                      # a full checkpoint (or part of one): left alone
+elif has("lora_down", "lora_up", "lora_A", "lora_B", "lora_unet_", "lora_te"):
+    kind = "Lora"
+elif keys and all(k.startswith(("encoder.", "decoder.", "quant_conv", "post_quant_conv")) for k in keys):
+    kind = "VAE"
+elif has("text_model.encoder.", "encoder.block.", "embed_tokens.weight") and not has("decoder.up"):
+    kind = "TextEncoders"
+elif UPSCALER_NAME:
+    kind = "ESRGAN"                       # an upscaler: no names of its own to go by, so only by its file name
+else:
+    kind = "unknown"
+print("KIND=" + kind)
+"""
+SNIFF_KINDS = ("Lora", "VAE", "TextEncoders", "ESRGAN")
+# Upscalers (ESRGAN, RCAN, SwinIR, DAT, ...) have no tensor names in common; their file names nearly always say what
+# they are ("2x-AnimeSharpV4_RCAN", "4x_NMKD-Superscale"). Used only when nothing in the header says otherwise.
+UPSCALER_NAME = re.compile(r"^[1-8]x[-_ ]|^x[1-8][-_ ]|(?<![a-z])(esrgan|rcan|swinir|span|realcugan|upscal\w*)(?![a-z])", re.I)
+
+
+def sniff_command(path):
+    return ('for p in python3 /venv/main/bin/python python; do command -v "$p" >/dev/null 2>&1 && break; done; '
+            '"$p" -c %s %s 2>/dev/null || echo KIND=unknown'
+            % (shlex.quote(SNIFF_PY.replace("UPSCALER_NAME", str(bool(UPSCALER_NAME.search(path.rsplit("/", 1)[-1]))))),
+               shlex.quote(path)))
+
+
+def place_model(m, iid):
+    """After a download: when the file is plainly something else than its type in the list says (Civitai calls
+    text encoders "Checkpoint", for example), move it to the right folder and correct the list. Never fails a
+    download; anything unclear stays where it is."""
+    if not str(m.get("filename", "")).lower().endswith(".safetensors"):
+        return None
+    try:
+        here = _remote_path(m, iid)
+        code, out = run_remote(iid, sniff_command(here), timeout=60)
+        kind = _last_line(out, lambda l: l.startswith("KIND=")).replace("KIND=", "")
+        current = "Lora" if m.get("category") == "LyCORIS" else m.get("category")
+        if kind not in SNIFF_KINDS or kind == current:
+            return None
+        there = _remote_path(dict(m, category=kind), iid)
+        code, out = run_remote(iid, "mkdir -p %s && mv -n %s %s && echo MOVED" % (
+            shlex.quote(there.rsplit("/", 1)[0]), shlex.quote(here), shlex.quote(there)), timeout=60)
+        if "MOVED" not in out:
+            return None
+
+        def change(models):
+            for x in models:
+                if x["id"] == m["id"]:
+                    x["category"] = kind
+        _change_models(change)
+        names = {"Lora": "a LoRA", "VAE": "a VAE", "TextEncoders": "a text encoder", "ESRGAN": "an upscaler"}
+        msg = ("Models: %s was listed as %s, but it is %s: moved to %s on instance %s, and your list corrected."
+               % (m["filename"], m.get("category"), names[kind], model_folder(kind, iid), iid))
+        print(msg)
+        return kind
+    except (Exception, SystemExit):
+        return None
+
+
 def _download_one(job, m):
     iid, jid = job["instance"], job["id"]
     target = _remote_path(m, iid)
@@ -3258,6 +3476,7 @@ def _download_one(job, m):
             if exit_[0] == "0":
                 job.update(status="done", done=m["size"] or job["done"])
                 print("Models: %s is on instance %s." % (m["filename"], iid))
+                place_model(m, iid)
             else:
                 log = " ".join(l[3:] for l in out.splitlines() if l.startswith("LOG")).strip()
                 hint = ""
@@ -3654,6 +3873,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "maker-notes": lambda b: ui_maker_notes(b),
     "identify-lora": lambda b: ui_identify_lora(b),
     "res4lyf": lambda b: ui_save_res4lyf(b),
+    "res4lyf-latest": lambda b: ui_res4lyf_latest(),
+    "res4lyf-use": lambda b: ui_res4lyf_use(b),
     "attention": lambda b: ui_save_attention(b),
     "attention-check": lambda b: ui_attention_check(),
     "install-sage": lambda b: ui_install_sage(),
@@ -3751,6 +3972,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "auto_stop": ui_auto_stop_state(),
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
+                "res4lyf_newest": res4lyf_commit() != RES4LYF_COMMIT,
                 "attention": attention_choice(),
                 "attention_used": _attention() if _tunnel["ready"] else None,
                 "attentions": {k: [v[0], v[3], bool(v[2])] for k, v in ATTENTIONS.items()},
@@ -4059,6 +4281,8 @@ GEN_PAGE = r"""<!doctype html>
           <input id="height" class="num" inputmode="numeric" title="Height">
           <button title="Swap width and height" onclick="swapSize()">&#8646;</button>
           <span class="muted">width &times; height</span></div>
+        <div class="row" style="margin-top:6px"><label>Upscale with</label><select id="upscaler" class="grow"
+          title="Enlarges the finished image with an upscale model on the instance (a 2x model doubles width and height). A few seconds more GPU time."></select></div>
       </section>
       <section class="card">
         <h2>Seed and batch</h2>
@@ -4401,7 +4625,7 @@ function insertEmbedding() {
 }
 function settings() {
   const v = id => document.getElementById(id).value;
-  return { model: v("model"), text_encoder: v("text_encoder"), te_type: v("te_type"), vae: v("vae"), clip_skip: +v("clip_skip"), sampler: v("sampler"), scheduler: v("scheduler"),
+  return { model: v("model"), text_encoder: v("text_encoder"), te_type: v("te_type"), vae: v("vae"), upscaler: v("upscaler"), clip_skip: +v("clip_skip"), sampler: v("sampler"), scheduler: v("scheduler"),
     steps: v("steps"), cfg: v("cfg"), width: v("width"), height: v("height"), seed: v("seed") || -1,
     batch_size: v("batch_size"), batch_count: v("batch_count"), positive: v("positive"), negative: v("negative"),
     ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
@@ -4416,6 +4640,7 @@ async function load() {
   const s = opts.settings;
   fill("model", opts.checkpoints, s.model); fill("sampler", opts.samplers, s.sampler); fill("scheduler", opts.schedulers, s.scheduler);
   fillOpt("text_encoder", opts.text_encoders, s.text_encoder);
+  fillUpscalers(s.upscaler);
   fill("te_type", opts.te_types, s.te_type);
   { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
     w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
@@ -4442,6 +4667,7 @@ async function reloadLists(quiet) {
   fill("model", opts.checkpoints, cur.model);
   fill("sampler", opts.samplers, cur.sampler); fill("scheduler", opts.schedulers, cur.scheduler);
   fillOpt("text_encoder", opts.text_encoders, cur.text_encoder); fill("te_type", opts.te_types, cur.te_type);
+  fillUpscalers(cur.upscaler);
   fillOpt("vae", opts.vaes, cur.vae); teTypeRow(); modelInfo();
   fill("emb", opts.embeddings);
   if (!opts.embeddings.length) document.getElementById("emb").innerHTML = '<option value="">(no embeddings on the instance)</option>';
@@ -4494,6 +4720,11 @@ function baseKey(base) {
   if (/^SDXL/.test(base)) return "SDXL 1.0";
   if (/^SD 1/.test(base)) return "SD 1.5";
   return null;
+}
+function fillUpscalers(value) {
+  const el = document.getElementById("upscaler"), list = opts.upscalers || [];
+  el.innerHTML = '<option value="">none</option>' + list.map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (value && list.includes(value)) el.value = value;
 }
 function fillOpt(id, list, value) {
   const el = document.getElementById(id);
@@ -5018,6 +5249,8 @@ UI_PAGE = r"""<!doctype html>
       ComfyUI) that then runs on your instance. SMACLE always installs the same checked version (1.2.2), never a newer one
       by itself. The first time adds a minute or so; on a ComfyUI that is already running, use "Restart ComfyUI".
       Switching it off does not remove it from an instance.</p>
+    <div class="row" style="margin:8px 0 0"><button onclick="r4lLatest()">Look for a newer RES4LYF</button>
+      <span id="r4l-latest" class="muted" style="flex:1 1 300px"></span></div>
     <div class="row" style="margin-top:12px">
       <span style="width:90px"><b>Attention</b></span>
       <select id="attn" class="grow" onchange="saveAttention()"></select>
@@ -5043,6 +5276,7 @@ UI_PAGE = r"""<!doctype html>
         then open the tunnel. You only need to do this once for each new instance that refuses.</p>
       <div class="row"><select id="keyinst"></select>
         <button onclick="attachKey(document.getElementById('keyinst').value)">Attach SMACLE's key</button></div>
+      <div id="key-wait" class="muted" style="display:none; margin-top:6px; font-size:14px"></div>
     </details>
   </section>
 
@@ -5153,6 +5387,7 @@ async function act(name, body) {
   return j.result;
 }
 
+const VAST_KEYS_URL = "https://cloud.vast.ai/manage-keys/";   // docs.vast.ai/guides/reference/api-keys
 function renderSetup(s) {
   const el = document.getElementById("setup-body");
   let h = "";
@@ -5161,12 +5396,15 @@ function renderSetup(s) {
   h += '<div class="row" style="margin-bottom:10px"><span class="grow">Vast.ai API key: ' +
        (s.api_key ? '<b class="ok">set</b>' : '<b class="warn">not set yet</b>') + "</span></div>";
   if (!s.api_key) {
-    h += '<p class="muted">Create an API key on the Vast.ai website, copy it and paste it here. It is stored only on this PC, never in the project folder.</p>' +
+    h += '<p class="muted">Create an API key on Vast.ai\'s <a href="' + VAST_KEYS_URL + '" target="_blank" rel="noopener">Keys page &#8599;</a> ' +
+         '(sign in, then "API Keys", "+New"), copy it and paste it here. It is stored only on this PC, never in the project folder.</p>' +
          '<div class="row"><input class="grow" id="key" type="password" placeholder="Paste your Vast.ai API key">' +
          '<button class="primary" onclick="saveKey()">Save key</button></div>';
   }
   h += '<div class="row" style="margin-top:10px"><span class="grow">SMACLE\'s SSH key (for the private tunnel): ' +
-       (s.ssh_key ? '<b class="ok">ready</b>' : '<b class="warn">not created yet</b>') + "</span>" +
+       (s.ssh_key ? '<b class="ok">ready</b>' : '<b class="warn">not created yet</b>') +
+       ' <a href="' + VAST_KEYS_URL + '" target="_blank" rel="noopener" style="font-size:12px" ' +
+       'title="Vast.ai\'s Keys page, where SMACLE\'s SSH key appears under SSH Keys">see it on Vast.ai &#8599;</a></span>' +
        (s.api_key ? '<button onclick="act(\'ssh-setup\').then(refresh)">' + (s.ssh_key ? "Check on Vast.ai" : "Create and register") + "</button>" : "") +
        "</div>";
   if (!s.ssh_tools)
@@ -5199,10 +5437,44 @@ async function saveKey() {
   await act("save-key", { key: v }); refresh();
 }
 
+async function r4lLatest() {
+  const el = document.getElementById("r4l-latest");
+  el.textContent = "Asking GitHub…";
+  let r;
+  try { r = await act("res4lyf-latest"); } catch (e) { el.textContent = ""; return; }
+  const short = x => x.slice(0, 7);
+  let h = "Newest on GitHub: <b>" + short(r.latest) + "</b>" + (r.date ? " (" + esc(r.date) + ")" : "") +
+          (r.message ? ", \u201c" + esc(r.message) + "\u201d" : "") +
+          ' <a href="' + esc(r.page) + '" target="_blank" rel="noopener">changes &#8599;</a>. ';
+  if (r.using !== r.checked)
+    h += "SMACLE uses a newer version you chose (" + short(r.using) + "). " +
+         '<button onclick="act(\'res4lyf-use\',{newest:false}).then(r4lLatest)">Back to the checked version (1.2.2)</button>';
+  else if (r.latest === r.checked)
+    h += "That is the version SMACLE checked (1.2.2): nothing newer.";
+  else
+    h += "SMACLE uses the checked version (1.2.2, " + short(r.checked) + ") and never updates by itself. " +
+         '<button onclick="if(confirm(\'Use RES4LYF\\\'s newest version instead?\\n\\nIt is code by other people that SMACLE has not checked; ' +
+         'it may not work with your ComfyUI. You can go back to the checked version here at any time.\')) ' +
+         'act(\'res4lyf-use\',{newest:true}).then(r4lLatest)">Use the newest instead</button>';
+  el.innerHTML = h;
+}
 async function attachKey(id) {
   if (!id) { say("There is no running instance to attach the key to.", "bad"); return; }
   try { await act("attach-key", { id: id }); } catch (e) { return; }
   say("SMACLE's key is attached to this instance. Wait about half a minute before opening the tunnel.", "ok");
+  // a visible countdown: half a minute feels long without one
+  const box = document.getElementById("key-wait");
+  clearInterval(attachKey.timer);
+  let left = 30;
+  const tick = () => {
+    box.innerHTML = left > 0
+      ? "Vast.ai is putting the key on the instance… <b>" + left + "</b> s"
+      : '<span class="ok">Ready: open the tunnel now.</span>';
+    left--;
+    if (left < -1) clearInterval(attachKey.timer);
+  };
+  box.style.display = "block"; tick();
+  attachKey.timer = setInterval(tick, 1000);
 }
 async function stopInstance(id) {
   if (!confirm("Stop this instance?\n\n" +
@@ -5225,18 +5497,19 @@ function waitText(t, id) {
     return '<span class="bad">ComfyUI was not found on this instance. If the instance has only just started, wait a minute, ' +
            'then close and reopen the tunnel. On a Stability Matrix image: install ComfyUI once with Stability Matrix ' +
            'in the instance\'s desktop (Vast.ai: the instance\'s port 3000 link).</span> ';
+  if (c === "crashed")
+    return '<span class="bad">' + esc(t.problem || "ComfyUI stopped while starting.") + '</span> ';
   if (t.timeout)
-    return '<span class="bad">ComfyUI did not answer within 3 minutes.</span> <button onclick="comfyLog(\'' + id + '\')">Show ComfyUI log</button> ' +
+    return '<span class="bad">ComfyUI did not answer within 3 minutes.</span> ' +
            '<button onclick="act(\'tunnel-open\',{id:\'' + id + '\'}).then(refresh)">Try again</button> ';
   if (c === "provisioning")
     return '<span class="muted">The instance is still setting itself up (first start: installing and downloading, ' +
            'can take several minutes). ComfyUI starts by itself after that; SMACLE keeps checking.</span> ';
   if (c === "failed")
-    return '<span class="bad">Starting ComfyUI failed.</span> <button onclick="comfyLog(\'' + id + '\')">Show ComfyUI log</button> ';
+    return '<span class="bad">Starting ComfyUI failed.</span> ';
   const what = c === "started" ? "ComfyUI is starting on the instance (usually under a minute)…"
              : c === "already" ? "ComfyUI is running; connecting…" : "Checking ComfyUI on the instance…";
-  return '<span class="muted">' + what + '</span> ' +
-         (c === "started" ? '<button onclick="comfyLog(\'' + id + '\')">Show ComfyUI log</button> ' : "");
+  return '<span class="muted">' + what + '</span> ';   // the log button is in the row already
 }
 async function comfyLog(id) {
   const r = await act("comfy-log", { id });
@@ -6174,7 +6447,7 @@ def run_package(argv, before_ready=None):
             vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway="R4LINSTALLED" in out)
         state = start_comfy(iid)
     except SystemExit as err:
-        sys.exit("Could not reach instance %s over SSH: %s" % (iid, err))
+        sys.exit("Could not reach instance %s over SSH: %s%s" % (iid, err, ssh_busy_hint(str(err))))
     if state == "missing":
         sys.exit("ComfyUI was not found on instance %s. If it has only just started, wait a minute and launch again; "
                  "on a Stability Matrix image, install ComfyUI once with Stability Matrix there." % iid)

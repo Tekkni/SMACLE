@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=SMACLE
-Comment=Start SMACLE (keep its window open while you use it)
-Exec=sh -c 'cd "$(dirname "$1")" && python3 smacle.py; echo; echo "SMACLE has stopped. Press Enter to close this window."; read x' sh %k
-Terminal=true
-Icon=applications-graphics
-Categories=Graphics;
