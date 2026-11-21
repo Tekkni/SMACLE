@@ -18,8 +18,8 @@ jobs:
           python-version: "3.12"
       - name: Core (settings, model list, remote commands, downloads, tunnels)
         run: python tests/test_core.py
-      - name: Instance kinds (Stability Matrix image, Vast.ai's ComfyUI image)
-        run: python tests/test_instance_kinds.py
+      - name: Vast.ai's ComfyUI template, the one kind of instance
+        run: python tests/test_template.py
       - name: Model and image folders per instance kind
         run: python tests/test_vast_folders.py
       - name: Time limits on commands to the instance

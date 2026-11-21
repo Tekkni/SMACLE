@@ -34,22 +34,22 @@ page was shown again (Stability Matrix rebuilds that list from local files first
 text encoders (Data\\Models\\TextEncoders) and upscalers (Data\\Models\\ESRGAN).
 
 Anima (0.3.0): Stability Matrix's Anima workflow loads the model with UNETLoader, which only looks in
-the diffusion_models folder (Data/Models/DiffusionModels). Anima checkpoints SMACLE knows (base model
-"Anima..." from your model list or an earlier look-up) that sit in StableDiffusion get a symbolic link
-there on the instance: same file, no extra disk space.
+ComfyUI's diffusion_models folder. Anima checkpoints SMACLE knows (base model "Anima..." from your model list or
+an earlier look-up) that sit in checkpoints get a symbolic link there on the instance: same file, no extra disk
+space.
 
 Log (0.5.0): ComfyUI's log on the instance is shown live in Stability Matrix's console for this
-package, as with a local ComfyUI (only for a ComfyUI that SMACLE started; it writes that log).
+package, as with a local ComfyUI.
 
 Clean-up (0.6.0, temp only since 0.8.0): Stability Matrix fetches each image over the tunnel as soon as it
 is done and keeps its own copy, but leaves the original on the instance, in ComfyUI's temp folder (Inference
 ends its workflow with a PreviewImage node). Every minute, files there older than 3 minutes are deleted
 (requirement 2: images end up on your PC, not on the instance). ComfyUI's output folders are left alone.
 
-Instance kinds (0.8.1): the tunnel and the live log follow SMACLE's instance kind (Stability Matrix image, or
-Vast.ai's own ComfyUI image: port 18188 and its own log there); since 0.11.0 the clean-up and the maker's
-notes do too (they are in SMACLE now). Since 0.11.1 the Anima links do too
-(models/checkpoints -> models/diffusion_models on Vast.ai's image).
+Instance (0.12.0): Vast.ai's ComfyUI template only (port 18188, its own log and folders), as SMACLE since 0.65.0.
+The Stability Matrix image with an SSH server is no longer supported. The embeddings and custom nodes of the
+mirror are now read from ComfyUI's own folders there (until 0.11.2 they were looked for only in Stability
+Matrix's folders, which Vast.ai's template does not have; read in the source, not noticed on a real instance).
 
 Maker's notes (0.7.0): when ComfyUI on the instance loads a model for the first time this session, the
 maker's notes from its Civitai page (the lines about settings, and what the example images used) are shown
@@ -66,7 +66,7 @@ import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.11.2"
+VERSION = "0.12.0"
 HERE = Path(__file__).resolve().parent
 
 
@@ -111,12 +111,11 @@ def node_options(port, node, field):
 
 
 def anima_link_script(sm, instance_id, names):
-    """Shell script: for each checkpoint name, a symbolic link in the diffusion-model folder, on either instance kind
-    (Stability Matrix image: Models/StableDiffusion -> Models/DiffusionModels; Vast.ai's image:
-    models/checkpoints -> models/diffusion_models, since 0.11.1)."""
-    root = sm.models_root(instance_id)
-    source = "%s/%s" % (root, sm.model_folder("StableDiffusion", instance_id))
-    target = "%s/%s" % (root, sm.model_folder("DiffusionModels", instance_id))
+    """Shell script: for each checkpoint name, a symbolic link in the diffusion-model folder on Vast.ai's template
+    (models/checkpoints -> models/diffusion_models)."""
+    root = sm.MODELS_ROOT
+    source = "%s/%s" % (root, sm.model_folder("StableDiffusion"))
+    target = "%s/%s" % (root, sm.model_folder("DiffusionModels"))
     q = sm.shlex.quote
     return "".join('s=%s/%s; t=%s/%s; [ -f "$s" ] && [ ! -e "$t" ] && mkdir -p "$(dirname "$t")" && ln -s "$s" "$t" '
                    '&& echo LINKED %s; ' % (q(source), q(c), q(target), q(c), q(c)) for c in names) + "true"
@@ -151,8 +150,9 @@ def remote_vaes(port):
 
 def remote_embeddings(sm, instance_id):
     """Embedding files on the instance (ComfyUI's /embeddings gives names without extension)."""
-    script = ('cd %s/Models/Embeddings 2>/dev/null && find . -type f \\( -iname "*.safetensors" -o -iname "*.pt" '
-              '-o -iname "*.bin" -o -iname "*.pth" \\) -printf "EMB %%P\\n"; true' % sm.SM_DATA)
+    script = ('cd %s/%s 2>/dev/null && find . -type f \\( -iname "*.safetensors" -o -iname "*.pt" '
+              '-o -iname "*.bin" -o -iname "*.pth" \\) -printf "EMB %%P\\n"; true'
+              % (sm.MODELS_ROOT, sm.model_folder("Embeddings")))
     code, out = sm.run_remote(instance_id, script, timeout=60)
     if code != 0:
         raise RuntimeError(out.strip()[-200:] or "ssh exit code %s" % code)
@@ -161,10 +161,9 @@ def remote_embeddings(sm, instance_id):
 
 def remote_custom_nodes(sm, instance_id):
     """(folder name, git address) for each custom node of ComfyUI on the instance."""
-    script = ('for p in %s/Packages/*/; do [ -f "$p/main.py" ] && [ -d "$p/custom_nodes" ] || continue; '
-              'for d in "$p"custom_nodes/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); '
+    script = ('for d in %s/custom_nodes/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); '
               'u=$(sed -n "s/^[[:space:]]*url[[:space:]]*=[[:space:]]*//p" "$d.git/config" 2>/dev/null | head -n1); '
-              'echo "NODE $n|$u"; done; break; done' % sm.SM_DATA)
+              'echo "NODE $n|$u"; done; true' % sm.COMFY_DIR)
     code, out = sm.run_remote(instance_id, script, timeout=60)
     found = []
     for line in out.splitlines():
@@ -268,8 +267,8 @@ def mirror(sm, instance_id, port, package):
 def main(argv):
     print("SMACLE for Stability Matrix %s (temporary stand-in)" % VERSION, flush=True)
     sm = load_smacle()
-    if not hasattr(sm, "run_package"):
-        sys.exit("This stand-in needs SMACLE 0.54.0 or newer (smacle.py in %s is %s)." % (HERE, sm.VERSION))
+    if not hasattr(sm, "COMFY_DIR"):           # SMACLE 0.65.0: Vast.ai's template only, with these names
+        sys.exit("This stand-in needs SMACLE 0.65.0 or newer (smacle.py in %s is %s)." % (HERE, sm.VERSION))
 
     def before_ready(instance_id, port):
         link_anima_checkpoints(sm, instance_id, port)   # first: the mirror below then sees the new links too

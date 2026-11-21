@@ -4,7 +4,7 @@ Run them with Python 3 and bash (Linux, macOS, or Git Bash / WSL on Windows):
 
 ```
 python tests/test_core.py
-python tests/test_instance_kinds.py
+python tests/test_template.py
 python tests/test_vast_folders.py
 python tests/test_timeouts.py
 python tests/test_package.py

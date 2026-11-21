@@ -9,9 +9,14 @@ the state on 17 November 2026, and the mistakes not to repeat. Details: `docs/DE
 SMACLE ("Surely Making Artificially Created Legends Exciting"; until 11 November 2026 it stood for "Stability Matrix Cloud Edition", which read as an official Stability Matrix product) lets a Windows user drive a ComfyUI on a rented Vast.ai GPU through a
 private SSH tunnel: from its own screen (SMACLE Generate) or from Stability Matrix's Inference. The aim is a real
 Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs no change to Stability Matrix.
+**One kind of instance: Vast.ai's own ComfyUI template (image `vastai/comfy`).** The Stability Matrix image with an
+SSH server is gone since 0.65.0 and is never used again (the author, 21 Nov 2026: the template on the rented machine
+and Stability Matrix on the user's own PC, which is to recognise SMACLE as `IsInferenceCompatible`, make it
+unnecessary). Do not build anything for it or assume it.
 
 - `smacle.py`: everything. One file, Python standard library only. Serves its screen on 127.0.0.1:8190.
-  Ports: 8189 = tunnel to ComfyUI, 8191 = tunnel to the instance's desktop.
+  Ports: 8189 = tunnel to ComfyUI. On the instance: ComfyUI on 18188, `/workspace/ComfyUI`, log
+  `/var/log/portal/comfyui.log` (constants `COMFY_*`, `MODELS_ROOT`, `OUTPUT_DIRS`, `FETCH_DIRS` in `smacle.py`).
 - Package mode (0.54.0): `python smacle.py --port <port>` is how a launcher starts SMACLE (contract in
   `docs/DEVELOPER_BRIEF.md`): instance, ComfyUI, tunnel, then ComfyUI's ready line. No `main.py` swap.
 - `smacle_sm.py` + `smacle_sm_main.py`: the stand-in, temporary: a thin layer over package mode that only adds the
@@ -82,18 +87,20 @@ Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs n
 
 ## State on 17 November 2026
 
-SMACLE 0.62.0, SMACLE for Stability Matrix 0.11.2.
+SMACLE 0.67.0, SMACLE for Stability Matrix 0.12.0.
 
-Verified on real instances (Stability Matrix image with an SSH server; last on an RTX 5080, 10 Nov): instances and
-costs, tunnel, starting and restarting ComfyUI, Generate (also Anima with a separate text encoder), model downloads,
-Cancel and Stop all, bringing images home, "Send images straight here" (websocket save), LoRA look-up, maker's
-notes; through the stand-in: Inference with HiresFix, LoRAs, embeddings, upscalers, live log, maker's notes in the
-console, and the model picker keeping its choice (0.9.0).
+History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
+gone. What counts now is the template:
 
 Verified on real instances of Vast.ai's own ComfyUI template (image `vastai/comfy`, 11 and 15 Nov 2026): kind detected,
 tunnel, downloads into ComfyUI's folders, Generate (Anima + text encoder), live preview (asked per job, calm), "Straight
 to this PC" and "Via the instance" (0.52.1: Generate removes its own images there), both with ComfyUI's own output
-folder empty afterwards (`/internal/files/output`).
+folder empty afterwards (`/internal/files/output`). 21 Nov (0.64.0, by the author): no desktop button on the
+template, and auto-start opening SMACLE Generate by itself (about a minute after SMACLE started). 21 Nov (0.65.0 /
+0.12.0, from Stability Matrix through the stand-in): package mode, the preview restart, the Anima links, the mirror
+now finding the template's custom nodes (3; before 0.12.0 it looked in Stability Matrix's folders), the ready line
+and the live log. 21 Nov (0.66.0): delete on instance and the same model downloaded again, no tick on models
+there, the Show filter, a large download with percentage and speed.
 
 Not yet seen on a real instance: bringing home images made outside Generate on the Vast template; stand-ins for text encoders and upscalers (0.9.1); package
 mode started directly by a launcher (only seen through the stand-in so far). Package mode through the stand-in
@@ -115,13 +122,49 @@ Open puzzles:
   unproven: not the number of open connections but the number being set up at the same moment (sshd's MaxStartups
   limits connections still logging in); a launch opens many in a short time. Possible remedy: SMACLE's SSH commands
   one after another instead of side by side (sharing one connection with ControlMaster is, as far as known, not in
-  Windows' OpenSSH; not checked). Low priority (the author, 19 Nov): two tunnels to one instance are rare.
+  Windows' OpenSSH; not checked). Low priority (the author, 19 Nov): two tunnels to one instance are rare. 20 Nov
+  (same host): right after SMACLE started, the desktop tunnel, auto-start and a download start all timed out at the
+  SSH connection, yet the download did run (the file arrived); a moment later everything worked. Since 0.63.0 a download
+  start that timed out is looked for first, followed when it runs, and started again only when it does not.
+  21 Nov (a fourth host): right after SMACLE started, the very first SSH call (which kind of instance) timed out
+  after 60 s, and every download then failed on that same question before it was started. Since 0.64.0 a moment
+  without an answer never fails a download: it waits and tries again (15, 30, then every 60 s, at most ten minutes),
+  and a running download whose progress look gets no answer goes on, with a note in the list. Still unproven what the
+  cause is (too many logins at once, or a full line during a download); the next step is planned work A below.
+  21 Nov, 20:07 (0.65.0, same host): again the very first SSH call after SMACLE started (the template check of
+  auto-start) timed out after 60 s; a few minutes later a launch from Stability Matrix went through without trouble.
+  Fourth time at SMACLE's start. At that moment SMACLE also asks the instance for its model list and, when automatic
+  stop is on, for its activity: several logins at once. 21 Nov, 20:40 (0.66.1): pressing Open tunnel, the template check
+  timed out after a minute (no other SSH work then, as far as the log shows). Since 0.66.2 the log says so.
+  21 Nov, about 21:00 (0.66.3, same host): Open tunnel timed out three times in a row over several minutes, while the
+  instance answered over plain HTTP at once (Vast.ai's Instance Portal, and ComfyUI through Vast.ai's own port
+  mapping). Then, without any change, it worked at the next try. So the machine and its network were fine; only SSH
+  hung. Planned work A cuts the number of logins, but cannot make a single hanging login quicker. Ideas:
+  log a time with these lines; after a time-out, one `ssh -v` look whose last stage (connect, key exchange, login) is
+  logged, to see where it hangs; try Vast.ai's other SSH route (its proxy, `ssh_host` / `ssh_port`) when the direct
+  port does not answer. The first two are in 0.67.0 (the author, 21 Nov); the third is for the next day: first read
+  what the SSH look says.
 - What refreshes Stability Matrix's model index after a generation was not traced.
+
+Before a public release (the author, 21 Nov 2026), in this order:
+- Done in 0.64.0: downloads ride out a moment without an answer; the desktop button only where there is one;
+  README and GETTING_STARTED in line with the program; Stability Matrix's developers named as such, not by name.
+- Done in 0.65.0: the Stability Matrix image route removed (desktop, uv-cache clean-up, SMACLE's own ComfyUI start,
+  SM folders, the kind look, `smacle templates` and `smacle pubkey`); one look per instance before the tunnel opens
+  checks the template and catches a refused key.
+- A. One lasting SSH connection per instance for all commands, instead of a new login per command (today: about
+  6 to 12 logins a minute in the background, several at once at start-up). Opened one at a time; the log says how long
+  the login took and how long the command. Works the same on Windows, Linux and macOS (no ControlMaster needed).
+  Tunnels, bringing images home (binary) and the token hand-over stay separate short connections. Larger change.
+- Then a new security read-through of everything since the review of 10 Nov (0.46.0), and the 0.46.0 fixes as
+  automated checks instead of hand scripts.
+- Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
+- The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
 
 Temporary, to be removed by the developers or an assistant when Stability Matrix asks per job for a preview:
 package mode's `.env` line for the live preview on Vast.ai's image (0.55.0; `docs/DEVELOPER_BRIEF.md`, "Package mode").
 
-Known gaps: instance kind "vast" has no desktop (its button is hidden since 0.60.0; RES4LYF and SageAttention there since 0.56.0, verified on a real instance on 15 Nov); `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for SM's local-only lists. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
+Known gaps: `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for SM's local-only lists. `known_hosts_<id>` files are never removed. Helper code exists twice in the two
 pages. Maker's notes flatten a table from the model page into one line (since 0.60.0 a cell with only a setting's name takes the next cell's value). A line drawn (the author, 17 Nov): makers write
 their pages freely, in several languages and sometimes playfully, so the notes stay a read-only aid with the model
 page as the fallback; no more rules for edge cases. "Use these settings" uses only Civitai's data of the example
@@ -129,13 +172,26 @@ images, never the maker's free text. RES4LYF is opt-in and pinned to one commit
 (`RES4LYF_COMMIT`, 0.56.0); moving that pin is a deliberate change, tried on a real instance first. Since 0.62.0 a
 user can choose GitHub's newest commit on purpose ("Look for a newer RES4LYF"), and go back.
 
-Parked ideas: an opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the
+Dropped (the author, 20 Nov; maybe on request later): dragging an image into SMACLE Generate to fill in its
+settings from the PNG's own data (Stability Matrix Inference images carry `parameters`, `parameters-json` and `smproj`
+text chunks: `StabilityMatrix.Avalonia/Helpers/PngDataHelper.cs` 108-124 at 54c66e2).
+
+Next idea (the author, 20 Nov; after the metadata tick box is checked): text to video in SMACLE Generate, kept
+simple. 1. Find out what the community uses: the simplest set-up with good quality (the median, not the newest
+extreme). 2. A switch between text to image and text to video (image to video later). 3. A ready-made list based on
+point 1, "download these for a good start".
+
+Parked ideas: an "I understand, don't show this again" for the red "CAREFUL: you can lose your instance for the time
+being!" box in the stop question (the author, 21 Nov), like the other one-time notices (`notice-seen`). A stop that does not depend on SMACLE being open (the author, 21 Nov): tell Vast.ai itself to stop the
+instance after x minutes or hours, whether a tunnel is open or not, so it also stops when SMACLE was closed or the
+PC is off (today's automatic stop only works while SMACLE runs). Whether Vast.ai's API can schedule a stop was not
+checked yet: look it up first (docs.vast.ai, vast-cli's source). An opt-in flag for filling Inference's fields from the maker's notes (developers to decide); the
 disclaimer and first-start notice visible in the Stability Matrix route (the cost line is there since 0.58.0); a "copy volume to another machine"
-button; a walk-through for a first-time user; dragging an image into SMACLE Generate to fill in its settings from the
-PNG's own data (SMACLE's websocket saves, ComfyUI's SaveImage, and Stability Matrix Inference images, which carry
-`parameters`, `parameters-json` and `smproj` text chunks: `StabilityMatrix.Avalonia/Helpers/PngDataHelper.cs` 108-124
-at 54c66e2; PNG first, the prompt only into the field, never logged); an option to save images without generation
-data (sharing an image would otherwise share its prompt); community recommendations (well-liked models on Civitai) that fit
+button; a walk-through for a first-time user; text-to-video in SMACLE Generate (the author, 20 Nov, after the
+metadata option): (1) first look up what the community uses as the simplest setup that still gives good quality (the
+median choice of video model, VAE, text encoder and so on; the author knows "H3" is very good, but ease of use and
+disk space come first), (2) a switch between text-to-image and text-to-video (image-to-video later; keep it simple),
+(3) a ready-made list from (1), "download these for a good start"; community recommendations (well-liked models on Civitai) that fit
 the instance: within its GPU memory, and within the free disk space next to what is already there, not only from
 Civitai (the author, 17 Nov). Parked deep, no priority: a language model that reads web pages to make those
 recommendations, or to point out a trend; one of SMACLE's own features. It would never see what the user types as
@@ -149,7 +205,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_instance_kinds.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 167 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 187 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).

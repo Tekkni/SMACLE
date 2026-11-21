@@ -90,11 +90,11 @@ check("new" in m and m["x"].get("update", {}).get("version_id") == 112,
       "update found and the list change made meanwhile kept (%s)" % msg)
 
 # --- identify: odd file names are quoted, nothing in a name is run ---
-root = WORK / "Data"
-(root / "Models" / "StableDiffusion").mkdir(parents=True)
+root = WORK / "ComfyUI"
+(root / "models" / "checkpoints").mkdir(parents=True)
 name = 'we"ird $(touch PWNED) `x` name.safetensors'
-(root / "Models" / "StableDiffusion" / name).write_bytes(b"hello")
-sm.MODELS_ROOT, sm.SM_DATA = str(root / "Models"), str(root)
+(root / "models" / "checkpoints" / name).write_bytes(b"hello")
+sm.MODELS_ROOT = str(root / "models")
 
 
 def local(iid, cmd, timeout=None):
@@ -103,7 +103,6 @@ def local(iid, cmd, timeout=None):
 
 
 sm.run_remote = local
-sm._kinds["1"] = "sm"
 sm._tunnel["instance"] = "1"
 seen = {}
 
@@ -153,13 +152,15 @@ print("     ", sm.ui_models_stop_all({}))
 time.sleep(0.5)
 check(d.poll() is not None, "Stop all downloads really stops them")
 
-# --- the ComfyUI restart command survives its own pkill ---
+# --- 0.65.0: an instance without Vast.ai's ComfyUI template is named as such, and nothing else is run there ---
 cmd = []
-sm.run_remote = lambda iid, c, timeout=None: (cmd.append(c), local(iid, c.replace("seq 1 20", "seq 1 1")))[1]
-sm.start_comfy = lambda iid: "started"
-print("     ", sm.ui_comfy_restart("1"))
-r = local("1", cmd[0].replace("seq 1 20", "seq 1 1") + "; echo SURVIVED")
-check("SURVIVED" in r[1], "restart command survives its own pkill")
+sm.run_remote = lambda iid, c, timeout=None: (cmd.append(c), local(iid, c))[1]
+try:
+    sm.ui_comfy_restart("1"); said = ""
+except sm.UiError as err:
+    said = str(err)
+check("ComfyUI template" in said and cmd[0].startswith(sm.TEMPLATE_CHECK) and sm.start_comfy("1") == "notemplate",
+      "no template: restart and start say so, and the check comes first in the script")
 sm.run_remote = local
 
 # --- token files: removed when the queue is empty, not while new work arrives ---
@@ -171,6 +172,10 @@ sm.set_settings(models=[{"id": "a", "source": "civitai", "url": "u1", "filename"
 
 
 def one(job, m):
+    # as the real one (0.64.0): the first download that needs the tokens puts them on the instance
+    with sm._hdr["lock"]:
+        if job["instance"] not in sm._hdr["on"]:
+            sm._upload_token_headers(job["instance"])
     time.sleep(0.3)
     job["status"] = "done"
 
@@ -193,14 +198,13 @@ tee.write("Brought 2 image(s) home to %s/Pictures/SMACLE\n" % HOME)
 check(str(HOME) not in buf.getvalue() and "~/Pictures/SMACLE" in buf.getvalue() and str(HOME) in scr.getvalue(),
       "log uses ~, screen keeps the full path")
 
-# --- deleting an instance closes both tunnels ---
+# --- deleting an instance closes its tunnel ---
 closed = []
 sm.ui_close_tunnel = lambda: closed.append("comfy")
-sm.ui_close_desktop = lambda: closed.append("desktop")
-sm._tunnel["instance"], sm._desktop["instance"] = "7", "7"
+sm._tunnel["instance"] = "7"
 sm.call = lambda *a, **k: {}
 sm.ui_destroy("7", "7")
-check(closed == ["comfy", "desktop"], "delete closes both tunnels: %r" % closed)
+check(closed == ["comfy"], "delete closes the tunnel: %r" % closed)
 
 shutil.rmtree(HOME, ignore_errors=True)
 finish()

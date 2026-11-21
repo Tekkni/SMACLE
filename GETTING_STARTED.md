@@ -1,6 +1,6 @@
 # Getting started
 
-From nothing to a first image. Windows 10 or 11. No terminal needed.
+From nothing to a first image. Windows 11 (Windows 10 was not tried; Linux: see step 2). No terminal needed.
 
 ## 1. What you need
 
@@ -11,7 +11,7 @@ From nothing to a first image. Windows 10 or 11. No terminal needed.
 
 ## 2. Start SMACLE
 
-Double-click `smacle.bat`. A black window opens (leave it open: it is SMACLE) and your browser shows SMACLE's
+Double-click `smacle.bat` (on Linux: `smacle.sh`, marked as executable first). A black window opens (leave it open: it is SMACLE) and your browser shows SMACLE's
 screen at `http://127.0.0.1:8190`. Only your own PC can reach that page.
 
 1. Read the disclaimer and press **I understand and accept**.
@@ -25,11 +25,9 @@ screen at `http://127.0.0.1:8190`. Only your own PC can reach that page.
 
 SMACLE never rents for you.
 
-- **Route A, Vast.ai's own template (no image to build):** choose the template named "ComfyUI" (image
-  `vastai/comfy`), a GPU, and a disk of 40 GB or more. Leave the template as it is. *This route is not yet tried
-  end to end on a real instance; see README.md for what does not work there yet.*
-- **Route B, a Stability Matrix image with an SSH server:** everything in SMACLE works, but you need such an
-  image; `docs/DEVELOPER_BRIEF.md` describes it.
+Choose Vast.ai's own template named **"ComfyUI"** (image `vastai/comfy`), a GPU, and a disk of 40 GB or more. Leave
+the template as it is. It is the only kind of instance SMACLE works with; on another image SMACLE says so when you
+open the tunnel.
 
 The first start of an instance takes several minutes (it installs and downloads). SMACLE's screen lists your
 instances with their cost per hour; **Start** and **Stop** are there too.
@@ -45,8 +43,7 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    there: the image is then saved on the instance first, copied here and removed there.
 
 Models: paste a Civitai or Hugging Face link in the model list on the main screen and press **Download selected to
-instance**. SMACLE puts each file in the right folder for the kind of instance (on route A ComfyUI's own `models`
-folders, on route B Stability Matrix's shared folders).
+instance**. SMACLE puts each file in the right one of ComfyUI's own `models` folders.
 
 ## 5. When you are done
 
@@ -74,7 +71,14 @@ Stability Matrix installation you keep for this.
 ## If something goes wrong
 
 - The black window and `terminal.txt` (next to the program) say what SMACLE did. Prompts are never written there.
-- "ComfyUI was not found on this instance": on a fresh instance, wait a minute, close and reopen the tunnel.
-- The tunnel does not open on an instance that existed before step 2.3: that instance never received the SSH
-  key. Create a new instance (SMACLE does not yet add its key to an existing instance itself; the Vast.ai website
-  can, on the instance's SSH key button).
+- "This instance does not run Vast.ai's ComfyUI template": the instance was rented with another template. SMACLE
+  works with the template named "ComfyUI" only; rent a new instance with it.
+- "The instance is still setting itself up": a fresh instance installs and downloads first (several minutes);
+  SMACLE keeps checking and goes on by itself.
+- The tunnel does not open on an instance that existed before step 2.3 (for example one made with SMACLE on
+  another PC): that instance never received SMACLE's SSH key. Under **Your instances**, open the folded section
+  "Using SMACLE on another PC, or after reinstalling?", pick the instance and press **Attach SMACLE's key**. After
+  the half-minute countdown, open the tunnel.
+- A download says "no answer, again in 30 s", or "No answer from the instance for … s": the rented machine did not
+  answer over SSH for a moment. SMACLE keeps trying by itself; a download that already runs goes on there
+  meanwhile. Only after ten minutes without any answer does it give up, and then says so.

@@ -1,7 +1,6 @@
 # SMACLE
 
-> SMACLE's own repository, private for now, in which Stability Matrix's developers take part. All 0.x versions are
-> work in progress.
+> SMACLE's own repository, in which Stability Matrix's developers take part. All 0.x versions are work in progress.
 
 **SMACLE is its own program, by its own author.** It is made to work with Stability Matrix's Inference, or to be used
 by itself as a simple text-to-image tool (SMACLE Generate), but it is not part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
@@ -23,7 +22,8 @@ tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's 
 
 | File | What it is |
 | --- | --- |
-| `smacle.bat` | Double-click to start SMACLE. |
+| `smacle.bat` | Double-click to start SMACLE (Windows). |
+| `smacle.sh` | The same for Linux: double-click it (mark it as executable first); its first start also puts SMACLE in the applications menu. |
 | `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
 | `smacle_sm.py`, `smacle_sm_main.py` | Experiment: Stability Matrix's Inference on the instance, without changing Stability Matrix. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
@@ -38,30 +38,30 @@ key, tokens and settings), and next to the program `disclaimer_accepted.txt` and
 log; read it before you share it).
 
 **Platforms:** Windows (tested on Windows 11, with its built-in OpenSSH client) for everyone; **Linux for advanced
-users**: it works (first run on 15 November 2026), but starting SMACLE and attaching its SSH key to an instance that
-already exists still need a terminal, and more testing is under way. macOS was never tried.
+users**: it works without a terminal since 0.62.0 (seen the whole way on Ubuntu 24.04 on 19 November 2026: `smacle.sh`
+by a double-click, set-up, attaching the key to an existing instance, SMACLE Generate). Python 3 and the OpenSSH
+client come from the distribution. macOS was never tried.
 
 ## What works, and how sure that is
 
-Two kinds of instance are recognised (one look over SSH when the tunnel opens):
+SMACLE works with one kind of instance: **Vast.ai's own "ComfyUI" template** (image `vastai/comfy`). Vast.ai maintains
+it; SMACLE only follows its folders. Tested on real instances from 11 to 21 November 2026:
 
-| | Stability Matrix image with an SSH server | Vast.ai's own "ComfyUI" template (image `vastai/comfy`) |
-| --- | --- | --- |
-| Status | **Used daily on real instances** | **Tested on real instances, 11 and 15 November 2026** (RTX 3090 / 5080) |
-| Tunnel, start / restart ComfyUI, ComfyUI log | yes | yes, verified (ComfyUI is a service there, port 18188) |
-| SMACLE Generate | yes | yes, verified (Anima with a separate text encoder; calm live preview) |
-| Model downloads to the instance, model list | yes | yes, verified (into ComfyUI's own `models` folders) |
-| Bring images home, delete them on the instance | yes | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list) |
-| RES4LYF (opt-in, one fixed version), attention choice | yes | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
-| Desktop button | yes | no (the image has no desktop; it has an Instance Portal) |
-| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (images, HiresFix, VAE / LoRA / embedding suggestions, live log, clean-up) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up) |
+| | Vast.ai's "ComfyUI" template |
+| --- | --- |
+| Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
+| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview) |
+| Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders) |
+| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list) |
+| RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
+| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up) |
 
-The Stability Matrix image is not public; `docs/DEVELOPER_BRIEF.md` has the exact additions (an SSH service) to make
-one. The easiest way to try SMACLE without building an image is Vast.ai's template, with the limits above.
+An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 
-Why Vast.ai's template is the main route and not a public Stability Matrix image with SSH: such an image would have
-to be rebuilt for every Stability Matrix release, and for three kinds of release at that (public, preview for
-supporters, development builds). Vast.ai maintains its template; SMACLE only has to follow its folders.
+Until 0.64.0 SMACLE also worked with a Stability Matrix image with an SSH server (with the instance's own desktop).
+That route is gone since 0.65.0 (the author's decision, 21 November 2026): Vast.ai's template on the rented machine,
+and Stability Matrix on your own PC (which will see SMACLE as an Inference backend), make it unnecessary. Such an image
+would also have had to be rebuilt for every Stability Matrix release.
 
 `CHANGELOG.md` says per version what was verified on a real instance, what was only tested with a simulated one,
 and what was not seen yet. Not yet seen at all: Stability Matrix starting `smacle.py --port <port>` itself (it can

@@ -24,14 +24,12 @@ The commands below are for testing (in a terminal, in the folder of smacle.bat):
 
   Look-up only, costs nothing:
     smacle volumes         show your volumes and which machine they are on
-    smacle templates       find your own templates (see TEMPLATE_NAMES)
     smacle ssh-keys        show the SSH keys on your Vast.ai account
     smacle billing         show balance and auto top-up / low-balance settings only
 
   SSH set-up (asks before changing anything on your account):
     smacle ssh-setup       create SMACLE's own SSH key and add it to your account
     smacle ssh-attach      attach SMACLE's key to an instance that already existed
-    smacle pubkey          show SMACLE's public key (to paste into the template)
 
   Working with a running instance:
     smacle tunnel          open a private tunnel to ComfyUI on the instance
@@ -39,7 +37,6 @@ The commands below are for testing (in a terminal, in the folder of smacle.bat):
     smacle shell           open a terminal on the instance (no browser needed)
     smacle shell 123 ls    run one command on the instance and show the output
     smacle clean-outputs   delete generated images on the instance (asks first)
-    smacle uv-clean        clean the uv download cache on the instance (asks first)
 
   Started by a launcher such as Stability Matrix (package mode):
     smacle --port 8189     find the running instance, start ComfyUI there if needed, open
@@ -85,10 +82,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.62.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.67.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
-TEMPLATE_NAMES = ["Stability Updateable 75GB", "Stability Updateable 2.16.DEV"]
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
 SSH_KEY = Path.home() / ".smacle" / "smacle_ed25519"   # private half; never share it
@@ -120,6 +116,12 @@ def load_key():
     return key
 
 
+class NoAnswer(SystemExit):
+    """No answer right now (the instance over SSH, or Vast.ai): worth trying again in a moment. A SystemExit, like
+    SMACLE's other messages, so every place that already handles those keeps working; only code that can wait
+    and try again (the download queue) tells it apart."""
+
+
 def call(method, path, payload=None):
     """Make a call to the Vast.ai API and return the response."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -143,10 +145,10 @@ def call(method, path, payload=None):
                 time.sleep(min(max(wait, 1), 5))
                 continue
             if err.code == 429:
-                sys.exit("Vast.ai is busy with too many requests from SMACLE; it will work again in a moment.")
+                raise NoAnswer("Vast.ai is busy with too many requests from SMACLE; it will work again in a moment.")
             sys.exit("Vast.ai returned error %s: %s" % (err.code, detail))
-        except urllib.error.URLError as err:
-            sys.exit("Could not connect to Vast.ai: %s" % err.reason)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as err:
+            raise NoAnswer("Could not connect to Vast.ai: %s" % getattr(err, "reason", err))
     return json.loads(raw) if raw.strip() else {}
 
 
@@ -309,25 +311,6 @@ def cmd_volumes():
         print()
 
 
-def cmd_templates():
-    found = []
-    for name in TEMPLATE_NAMES:
-        query = urllib.parse.urlencode({
-            "select_filters": json.dumps({"name": {"eq": name}}),
-            "select_cols": json.dumps(["*"]),
-        })
-        data = call("GET", "/v0/template?" + query)
-        found.extend(data.get("templates") or [])
-    if not found:
-        print("No templates found with the names: %s" % ", ".join(TEMPLATE_NAMES))
-        return
-    # Deliberately only a few fields: a template can contain login credentials.
-    for tpl in found:
-        print("Template %s  \"%s\"" % (tpl.get("id"), tpl.get("name")))
-        print("    hash_id: %s" % tpl.get("hash_id", "?"))
-        print("    image:   %s:%s" % (tpl.get("image", "?"), tpl.get("tag", "")))
-        print()
-
 
 def get_account_keys():
     """SSH public keys on the Vast.ai account, as a list of dicts."""
@@ -391,15 +374,6 @@ def cmd_ssh_setup():
     call("POST", "/v0/ssh/", {"ssh_key": public})
     print("The key has been added to your Vast.ai account.")
 
-
-def cmd_pubkey():
-    if not SSH_PUB.is_file():
-        sys.exit("SMACLE has no SSH key yet. Run 'smacle ssh-setup' first.")
-    print("SMACLE's PUBLIC key (safe to share; the private half never leaves this PC).")
-    print("Paste this line, quotes included, as the value of SMACLE_PUBKEY in your")
-    print("Vast.ai template (Vast.ai requires quotes around values with spaces):")
-    print()
-    print('"%s"' % SSH_PUB.read_text(encoding="utf-8").strip())
 
 
 def ssh_busy_hint(text):
@@ -481,6 +455,7 @@ def comfy_answers(local_port):
 
 
 def cmd_tunnel(instance_id, local_port=COMFY_PORT):
+    check_template(instance_id)
     options, target = ssh_target(instance_id)
     print("Opening a private tunnel to ComfyUI on instance %s ..." % instance_id)
     print("ComfyUI must be running on the instance.")
@@ -488,7 +463,7 @@ def cmd_tunnel(instance_id, local_port=COMFY_PORT):
     print()
     cmd = ["ssh"] + options + [
         "-N",                                         # tunnel only, no remote shell
-        "-L", "%d:localhost:%d" % (local_port, remote_comfy_port(instance_id)),
+        "-L", "%d:localhost:%d" % (local_port, COMFY_REMOTE_PORT),
         "-o", "ExitOnForwardFailure=yes",             # stop if the local port is taken
         target,
     ]
@@ -542,15 +517,26 @@ def cmd_shell(instance_id, command=None):
         print("(the command ended with exit code %s)" % result.returncode)
 
 
-# Locations inside Stability Matrix on the instance.
-SM_DATA = "/workspace/StabilityMatrix/Data"
-OUTPUT_DIRS = [                                   # generated images; 'input' is left alone
-    SM_DATA + "/Images/Text2Img",                 # ComfyUI's output folder links here
-    SM_DATA + "/Images/Inference",                # SM Inference running on the instance
-    SM_DATA + "/Packages/ComfyUI/temp",           # previews and temporary images
-]
-UV_CACHE = SM_DATA + "/Assets/uv/cache"
-UV_EXE = SM_DATA + "/Assets/uv/uv"
+# Vast.ai's ComfyUI template, the one kind of instance SMACLE works with (image vastai/comfy; source:
+# github.com/vast-ai/base-image, derivatives/pytorch/derivatives/comfyui): ComfyUI runs as a supervisor service on
+# 127.0.0.1:18188 in /workspace/ComfyUI, with its own Python in /venv/main and its log in /var/log/portal/comfyui.log.
+# ComfyUI's own folders under ${WORKSPACE}/ComfyUI (the image's README.template.md and etc/vast_agents/comfyui.md).
+# Until 0.65.0 SMACLE also worked with a Stability Matrix image with an SSH server; that route is gone (the author,
+# 21 Nov 2026: Vast.ai's template plus Stability Matrix on the user's own PC make it unnecessary).
+COMFY_DIR = "/workspace/ComfyUI"
+COMFY_REMOTE_PORT = 18188
+COMFY_LOG = "/var/log/portal/comfyui.log"
+COMFY_PYTHON = "/venv/main/bin/python"
+MODELS_ROOT = COMFY_DIR + "/models"
+OUTPUT_DIRS = [COMFY_DIR + "/output", COMFY_DIR + "/temp"]    # generated images and previews; 'input' is left alone
+FETCH_DIRS = {"Text2Img": COMFY_DIR + "/output"}             # brought home, into this sub-folder on the PC
+# Recognised by its service file (part of the image, so also there on a very fresh instance, before the first-boot
+# copy of /workspace/ComfyUI: vast_boot.d/36-sync-workspace.sh). Checked inside the start and restart scripts, so it
+# costs no SSH call of its own.
+TEMPLATE_CHECK = "[ -f /etc/supervisor/conf.d/comfyui.conf ] || { echo NOTEMPLATE; exit 0; }"
+TEMPLATE_PROBE = TEMPLATE_CHECK + "; echo TEMPLATE_OK"
+NOT_TEMPLATE = ("This instance does not run Vast.ai's ComfyUI template (the template named \"ComfyUI\", image "
+                "vastai/comfy). SMACLE works with that template only: rent an instance with it.")
 
 
 def _not_self(pattern):
@@ -587,12 +573,23 @@ def run_remote(instance_id, command, timeout=REMOTE_TIMEOUT):
     return result.returncode, (result.stdout or "") + (result.stderr or "")
 
 
+def ssh_no_answer(code, out):
+    """True when (code, out) from run_remote means SSH itself could not get through (a time-out, a dropped or refused
+    connection): the command may not even have run, and trying again later can help. Not for a refused key or a
+    changed host key: trying again does not help those."""
+    if code == 124:
+        return True
+    if code != 255:                         # 255: ssh's own error, not the command's
+        return False
+    return not re.search(r"Permission denied|Host key verification failed|REMOTE HOST IDENTIFICATION", out or "")
+
+
 def confirm(question):
     return input("%s Type 'yes' to continue: " % question).strip().lower() == "yes"
 
 
 def cmd_clean_outputs(instance_id):
-    code, out = run_remote(instance_id, _outputs_count_cmd(instance_id))
+    code, out = run_remote(instance_id, _outputs_count_cmd())
     lines = out.split()
     if code != 0 or len(lines) < 2:
         sys.exit("Could not look at the instance:\n%s" % out.strip())
@@ -601,34 +598,14 @@ def cmd_clean_outputs(instance_id):
         print("There are no generated images on instance %s. Nothing to do." % instance_id)
         return
     print("On instance %s: %s file(s), about %s MB, in:" % (instance_id, count, megabytes))
-    for d in output_dirs(instance_id):
+    for d in OUTPUT_DIRS:
         print("    " + d)
     print("This permanently deletes them on the instance; files on this PC are not touched.")
     if not confirm("Delete them?"):
         print("Cancelled, nothing has been deleted.")
         return
-    code, out = run_remote(instance_id, _outputs_delete_cmd(instance_id))
+    code, out = run_remote(instance_id, _outputs_delete_cmd())
     print("Done: the generated images on instance %s have been deleted." % instance_id)
-
-
-def cmd_uv_clean(instance_id):
-    code, out = run_remote(instance_id, "du -sk '%s' 2>/dev/null | cut -f1" % UV_CACHE)
-    kilobytes = out.strip() or "0"
-    if code != 0 or not kilobytes.isdigit():
-        sys.exit("Could not look at the instance:\n%s" % out.strip())
-    size = (int(kilobytes) + 512) // 1024  # rounded MB
-    if size < 1:  # an empty folder still takes a few KB
-        print("The uv cache on instance %s is already empty." % instance_id)
-        return
-    print("The uv download cache on instance %s takes about %s MB of paid storage." % (instance_id, size))
-    print("Cleaning it is safe; packages simply download again if they are ever needed.")
-    if not confirm("Clean it?"):
-        print("Cancelled, nothing has been changed.")
-        return
-    code, out = run_remote(instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE), SLOW_REMOTE_TIMEOUT)
-    if code != 0:
-        sys.exit("Cleaning failed:\n%s" % out.strip())
-    print("Done: the uv cache on instance %s has been cleaned." % instance_id)
 
 
 def is_running(inst):
@@ -666,8 +643,6 @@ def pick_instance(cmd):
 
 UI_PORT = 8190                        # the SMACLE screen itself
 TUNNEL_PORT = 8189                    # ComfyUI through the tunnel, next to a local ComfyUI on 8188
-DESKTOP_PORT = 8191                   # the instance's desktop (KasmVNC, port 3000 there) through its own tunnel
-DESKTOP_REMOTE = 3000
 SETTINGS_FILE = Path.home() / ".smacle" / "settings.json"
 LOCK_FILE = Path.home() / ".smacle" / "ui_lock.json"   # version + secret of the running SMACLE
 SESSION_ID = secrets.token_hex(6)       # changes with every start; old browser tabs notice and reload
@@ -797,6 +772,92 @@ def ui_ssh_setup():
     return "SMACLE's SSH key has been created and added to your Vast.ai account."
 
 
+_template_ok = set()                # instances seen to run Vast.ai's template (this session)
+_template_lock = threading.RLock()
+
+
+def check_template(instance_id):
+    """Before the tunnel opens: one look over SSH (once per instance per session) that this is Vast.ai's template.
+    It also catches a refused key early, with the sentence that points to "Attach SMACLE's key" (the key section
+    opens by itself), which the tunnel itself cannot report: it runs quietly in the background."""
+    iid = str(instance_id)
+    if iid in _template_ok:
+        return
+    with _template_lock:                    # one look at a time: callers at the same moment share its answer
+        if iid in _template_ok:
+            return
+        code, out = run_remote(iid, TEMPLATE_PROBE, timeout=60)
+        if "NOTEMPLATE" in out:
+            raise SystemExit(NOT_TEMPLATE)
+        if "TEMPLATE_OK" not in out:
+            msg = "Could not look at instance %s over SSH: %s%s" % (iid, out.strip()[-200:] or "no answer", ssh_key_hint(out))
+            raise NoAnswer(msg) if ssh_no_answer(code, out) else SystemExit(msg)
+        _template_ok.add(iid)
+
+
+def clock():
+    """The time of day for log lines about SSH (the author, 21 Nov 2026: to line them up with what he saw)."""
+    return time.strftime("%H:%M:%S")
+
+
+# What `ssh -v` prints at each step of a connection (OpenSSH's own debug messages), in order. Only the name of the
+# step and how long it took are logged, never the lines themselves.
+SSH_STEPS = [("Connection established", "connected"),
+             ("Remote protocol version", "greeting from the server"),
+             ("SSH2_MSG_KEXINIT sent", "key exchange started"),
+             ("SSH2_MSG_NEWKEYS received", "key exchange done"),
+             ("Authentications that can continue", "login asked"),
+             ("Authenticated to", "logged in"),
+             ("Sending command", "command sent")]
+_diagnosed = {}                     # instance -> when SMACLE last ran the look below (at most once every 5 minutes)
+
+
+def ssh_steps(lines):
+    """[(step, seconds)] from (seconds, line) pairs of `ssh -v`'s output: how far a connection got, and when."""
+    steps, i = [], 0
+    for at, line in lines:
+        for k in range(i, len(SSH_STEPS)):
+            if SSH_STEPS[k][0] in line:
+                steps.append((SSH_STEPS[k][1], at))
+                i = k + 1
+                break
+    return steps
+
+
+def ssh_diagnose(instance_id, limit=60):
+    """After SSH did not answer: one connection with `ssh -v`, to log at which step it hangs (the TCP connection,
+    the server's greeting, the key exchange or the login). Runs in the background; nothing is retried."""
+    iid = str(instance_id)
+    if time.time() - _diagnosed.get(iid, 0) < 300:
+        return None
+    _diagnosed[iid] = time.time()
+    try:
+        options, target = ssh_target(iid)
+    except (Exception, SystemExit):
+        return None
+    began, lines = time.monotonic(), []
+    proc = subprocess.Popen(["ssh", "-v"] + options + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", target, "true"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            text=True, errors="replace")
+
+    def read():
+        for line in proc.stderr:
+            lines.append((time.monotonic() - began, line))
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        proc.wait(timeout=limit)
+        ended = "it ended (code %s)" % proc.returncode
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        ended = "no further step within %d s" % limit
+    reader.join(2)
+    steps = ssh_steps(lines)
+    said = ", ".join("%s after %.1f s" % (name, at) for name, at in steps) or "not even connected"
+    print("[%s] SSH look at instance %s: %s; %s." % (clock(), iid, said, ended))
+    return steps
+
+
 def ui_instances():
     rows = []
     for inst in guarded(get_instances):
@@ -810,18 +871,11 @@ def ui_instances():
                      if is_running(inst) else "stopped: storage costs only",
             "ssh": bool(ssh_address(inst)),
             "label": inst.get("label") or "",
-            "kind": _kinds.get(str(inst.get("id"))),   # known once SMACLE has looked (no extra SSH call here)
         })
     return rows
 
 
-# ---- Starting ComfyUI on the instance, without Stability Matrix ----
-# ComfyUI is its own program: SMACLE starts the copy that Stability Matrix installed
-# (its own venv; models via the extra_model_paths.yaml SM wrote; outputs via SM's
-# output link), listening on localhost only. Already running (e.g. started in SM)?
-# Then it is left alone.
-COMFY_LOG = "/workspace/smacle-comfyui.log"
-COMFY_PID = "/workspace/smacle-comfyui.pid"
+# ---- Starting ComfyUI on the instance ----
 # RES4LYF (third-party custom nodes): off unless the user switches it on, and always this one commit, so an update
 # on GitHub never reaches anyone's instance unasked. A newer commit is a deliberate change here (anyone may make it,
 # after trying it on a real instance). 1.2.2: "Fix the crash on current ComfyUI after DirectML support was removed".
@@ -884,124 +938,23 @@ def ui_res4lyf_use(body):
     return "SMACLE uses the checked version of RES4LYF (1.2.2) again, from the next start of ComfyUI."
 
 
-COMFY_START = r"""
-if curl -s -m 3 http://127.0.0.1:%(port)d/system_stats >/dev/null 2>&1; then echo ALREADY; exit 0; fi
-C=""
-for d in %(data)s/Packages/*/; do
-  if [ -f "$d/main.py" ] && [ -d "$d/comfy" ] && [ -x "$d/venv/bin/python" ]; then C="${d%%/}"; break; fi
-done
-[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }
-cd "$C" || exit 1
-if [ "${R4L:-0}" = "1" ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then
-  echo "[SMACLE] Installing RES4LYF (extra samplers and schedulers)..." >> /workspace/smacle-res4lyf.log
-  if %(r4l_fetch)s >> /workspace/smacle-res4lyf.log 2>&1 && \
-  { "$C/venv/bin/python" -m pip install -q -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1 || \
-    UV_CACHE_DIR=%(data)s/Assets/uv/cache %(data)s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" \
-      -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1; }; then
-    echo R4LINSTALLED
-  else
-    rm -rf "$C/custom_nodes/RES4LYF"; echo R4LFAILED
-  fi
-elif [ "${R4L:-0}" = "1" ] && %(r4l_switch)s >> /workspace/smacle-res4lyf.log 2>&1; then
-  { "$C/venv/bin/python" -m pip install -q -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1 || \
-    UV_CACHE_DIR=%(data)s/Assets/uv/cache %(data)s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" \
-      -r "$C/custom_nodes/RES4LYF/requirements.txt" >> /workspace/smacle-res4lyf.log 2>&1; }
-  echo R4LSWITCHED
-fi
-ATTN_FLAG=""
-if [ -n "${ATTN:-}" ]; then
-  if [ -z "${ATTN_MOD:-}" ] || "$C/venv/bin/python" -c "import $ATTN_MOD" 2>/dev/null; then ATTN_FLAG="$ATTN"; else echo NOATTN; fi
-fi
-setsid nohup "$C/venv/bin/python" main.py --listen 127.0.0.1 --port %(port)d --preview-method auto $ATTN_FLAG \
-  > %(log)s 2>&1 < /dev/null &
-echo $! > %(pid)s
-echo "STARTED $C $ATTN_FLAG"
-""" % {"port": COMFY_PORT, "data": SM_DATA, "log": COMFY_LOG, "pid": COMFY_PID,
-       "r4l_fetch": res4lyf_fetch('"$C/custom_nodes/RES4LYF"'), "r4l_switch": res4lyf_switch('"$C/custom_nodes/RES4LYF"')}
 
-# Two kinds of instance (source for "vast": github.com/vast-ai/base-image, derivatives/pytorch/derivatives/comfyui):
-#   "sm"   - an image with Stability Matrix: ComfyUI installed by SM, started by SMACLE on port 8188.
-#   "vast" - Vast.ai's own ComfyUI image (vastai/comfy on Docker Hub, the "ComfyUI" template): no Stability Matrix needed;
-#            ComfyUI runs as a supervisor service on 127.0.0.1:18188, log in /var/log/portal/comfyui.log.
-KINDS = {
-    "sm": {"label": "Stability Matrix image", "comfy_port": COMFY_PORT, "log": COMFY_LOG},
-    "vast": {"label": "Vast.ai ComfyUI image", "comfy_port": 18188, "log": "/var/log/portal/comfyui.log",
-             "comfy_dir": "/workspace/ComfyUI", "python": "/venv/main/bin/python"},
-}
-# Vast.ai's image is recognised by its service file alone: /workspace/ComfyUI is only copied there during the
-# first boot (vast_boot.d/36-sync-workspace.sh), so asking for it too gave "unknown" on a very fresh instance.
-KIND_PROBE = ("if [ -f /etc/supervisor/conf.d/comfyui.conf ]; then echo KIND=vast; "
-              "elif [ -d %s ]; then echo KIND=sm; else echo KIND=unknown; fi" % SM_DATA)
-_kinds = {}
-
-
-def instance_kind(instance_id):
-    """"vast" or "sm" (looked at once over SSH, then remembered)."""
-    iid = str(instance_id)
-    if iid not in _kinds:
-        code, out = run_remote(iid, KIND_PROBE, timeout=60)
-        found = re.search(r"KIND=(\w+)", out)
-        if code != 0 or not found:
-            sys.exit("Could not look at instance %s over SSH: %s%s" % (iid, out.strip()[-200:] or "no answer", ssh_key_hint(out)))
-        if found.group(1) == "unknown":
-            return "sm"                     # nothing recognised yet (e.g. SM not installed yet): ask again next time
-        _kinds[iid] = found.group(1)
-        print("Instance %s: %s (ComfyUI on its port %d)." % (iid, KINDS[_kinds[iid]]["label"], remote_comfy_port(iid)))
-    return _kinds[iid]
-
-
-def remote_comfy_port(instance_id):
-    return KINDS[instance_kind(instance_id)]["comfy_port"]
-
-
-def comfy_log_path(instance_id):
-    return KINDS[instance_kind(instance_id)]["log"]
-
-
-# Where models and images are, per kind. On Vast.ai's image ComfyUI uses its own folders under
-# ${WORKSPACE}/ComfyUI (its README.template.md and etc/vast_agents/comfyui.md); the folder names per
-# type are ComfyUI's own (folder_paths.py: checkpoints, loras, vae, ...). SMACLE keeps Stability
-# Matrix's names for the categories in your list, and translates them here.
-VAST_COMFY_DIR = "/workspace/ComfyUI"
+# SMACLE keeps Stability Matrix's names for the categories in your list (they are also the names in its model
+# browser), and translates them to ComfyUI's own folder names (folder_paths.py: checkpoints, loras, vae, ...).
 COMFY_FOLDERS = {"StableDiffusion": "checkpoints", "Lora": "loras", "LyCORIS": "loras", "Embeddings": "embeddings",
                  "VAE": "vae", "ESRGAN": "upscale_models", "ControlNet": "controlnet",
                  "TextEncoders": "text_encoders", "DiffusionModels": "diffusion_models"}
 COMFY_CATEGORIES = {folder: category for category, folder in COMFY_FOLDERS.items() if category != "LyCORIS"}
 
 
-def _is_vast(instance_id):
-    return instance_id is not None and instance_kind(instance_id) == "vast"
+def model_folder(category):
+    """The folder (under MODELS_ROOT) for a category from your list."""
+    return COMFY_FOLDERS.get(category) or _safe_filename(category, "checkpoints")
 
 
-def models_root(instance_id=None):
-    return VAST_COMFY_DIR + "/models" if _is_vast(instance_id) else MODELS_ROOT
-
-
-def model_folder(category, instance_id=None):
-    """The folder (under models_root) for a category from your list."""
-    if _is_vast(instance_id):
-        return COMFY_FOLDERS.get(category) or _safe_filename(category, "checkpoints")
-    return category if category in MODEL_CATEGORIES else _safe_filename(category, "StableDiffusion")
-
-
-def category_of_folder(folder, instance_id=None):
+def category_of_folder(folder):
     """The other way round, for files found on the instance."""
-    return COMFY_CATEGORIES.get(folder, folder) if _is_vast(instance_id) else folder
-
-
-def output_dirs(instance_id=None):
-    """Folders with generated images (for counting and deleting); 'input' is left alone."""
-    if _is_vast(instance_id):
-        return [VAST_COMFY_DIR + "/output", VAST_COMFY_DIR + "/temp"]
-    return OUTPUT_DIRS
-
-
-def fetch_dirs(instance_id=None):
-    """Folders whose images are brought home, with the sub-folder they get on this PC. ComfyUI's own
-    output folder is "Text2Img" on both kinds, so images from either end up in the same place."""
-    if _is_vast(instance_id):
-        return {"Text2Img": VAST_COMFY_DIR + "/output"}
-    return FETCH_DIRS
+    return COMFY_CATEGORIES.get(folder, folder)
 
 
 VAST_COMFY_STATE = r"""
@@ -1019,8 +972,8 @@ def vast_prepare_script():
     put the attention choice in the image's .env file (read by its start script at every start: comfyui.sh 6,
     utils/environment.sh, 99db19e). A flag whose package cannot be imported is left out (NOATTN)."""
     flag, module = ATTENTIONS.get(attention_choice(), ("", "", ""))[1:3]
-    c, py = VAST_COMFY_DIR, KINDS["vast"]["python"]
-    lines = ["R4L=%d" % (1 if res4lyf_wanted() else 0), "R4L_SHA=%s" % res4lyf_commit(), "ATTN=%s" % shlex.quote(flag),
+    c, py = COMFY_DIR, COMFY_PYTHON
+    lines = [TEMPLATE_CHECK, "R4L=%d" % (1 if res4lyf_wanted() else 0), "R4L_SHA=%s" % res4lyf_commit(), "ATTN=%s" % shlex.quote(flag),
              "ATTN_MOD=%s" % shlex.quote(module), "R4L_NEW=0", "C=%s; P=%s" % (shlex.quote(c), shlex.quote(py)),
              'if [ "$R4L" = 1 ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then',
              '  if %s >> %s 2>&1 && /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/RES4LYF/requirements.txt" >> %s 2>&1; then'
@@ -1061,10 +1014,14 @@ fi
 """
 
 
-def _start_vast_comfy(instance_id):
-    """Vast.ai's ComfyUI image runs ComfyUI as a service; it waits for first-boot provisioning to finish."""
+def start_comfy(instance_id):
+    """Start ComfyUI on the instance if it is not running; returns a short status word. Vast.ai's template runs
+    ComfyUI as a service, which waits for the first-boot provisioning to finish ("provisioning")."""
     code, out = run_remote(instance_id, vast_prepare_script() + VAST_R4L_RESTART + VAST_COMFY_STATE,
                            timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+    if "NOTEMPLATE" in out:
+        print(NOT_TEMPLATE)
+        return "notemplate"
     _vast_prepare_report(instance_id, out)
     if "R4LBUSY" in out:
         print("RES4LYF is installed; ComfyUI is busy, so it loads with the next Restart ComfyUI.")
@@ -1138,42 +1095,23 @@ def ui_attention_check():
     if not iid:
         raise UiError("Start an instance first.")
     mods = sorted({m for (_l, _f, m, _e) in ATTENTIONS.values() if m})
-    if guarded(instance_kind, iid) == "vast":
-        py = shlex.quote(KINDS["vast"]["python"])
-        script = "for m in %s; do %s -c \"import $m\" 2>/dev/null && echo \"HAVE $m\" || echo \"MISS $m\"; done" % (" ".join(mods), py)
-        code, out = guarded(run_remote, iid, script)
-        have = {line[5:].strip() for line in out.splitlines() if line.startswith("HAVE ")}
-        return {k: (not v[2]) or v[2] in have for k, v in ATTENTIONS.items()}
-    script = ('C=""; for d in %s/Packages/*/; do [ -f "$d/main.py" ] && [ -x "$d/venv/bin/python" ] && { C="${d%%/}"; break; }; done; '
-              '[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }; for m in %s; do "$C/venv/bin/python" -c "import $m" 2>/dev/null '
-              '&& echo "HAVE $m" || echo "MISS $m"; done') % (SM_DATA, " ".join(mods))
+    py = shlex.quote(COMFY_PYTHON)
+    script = "for m in %s; do %s -c \"import $m\" 2>/dev/null && echo \"HAVE $m\" || echo \"MISS $m\"; done" % (" ".join(mods), py)
     code, out = guarded(run_remote, iid, script)
-    if "NOTINSTALLED" in out:
-        raise UiError("ComfyUI is not installed on the instance yet.")
     have = {line[5:].strip() for line in out.splitlines() if line.startswith("HAVE ")}
     return {k: (not v[2]) or v[2] in have for k, v in ATTENTIONS.items()}
 
 
 def ui_install_sage():
-    """Install SageAttention 1.0.6 into ComfyUI's venv (pure Triton, no compiling). Vast.ai's image ships it
-    (Dockerfile 49, 99db19e); there it is only installed again if it is missing."""
+    """Install SageAttention 1.0.6 into ComfyUI's venv (pure Triton, no compiling) when it is missing. Vast.ai's
+    template ships it (Dockerfile 49, 99db19e)."""
     iid = _tunnel["instance"] or _model_target()
     if not iid:
         raise UiError("Start an instance first.")
-    if guarded(instance_kind, iid) == "vast":
-        py = shlex.quote(KINDS["vast"]["python"])
-        code, out = guarded(run_remote, iid, "%s -c 'import sageattention' 2>/dev/null || /usr/local/bin/uv pip install -q "
-                            "--python %s sageattention==1.0.6 2>&1; %s -c 'import sageattention' && echo SAGEOK" % (py, py, py),
-                            SLOW_REMOTE_TIMEOUT)
-        if "SAGEOK" not in out:
-            raise UiError("Installing SageAttention failed: %s" % out.strip()[-200:])
-        return "SageAttention is installed. Choose it above and press Restart ComfyUI."
-    script = ('C=""; for d in %s/Packages/*/; do [ -f "$d/main.py" ] && [ -x "$d/venv/bin/python" ] && { C="${d%%/}"; break; }; done; '
-              '[ -n "$C" ] || { echo NOTINSTALLED; exit 0; }; '
-              '"$C/venv/bin/python" -m pip install -q sageattention==1.0.6 2>&1 || '
-              'UV_CACHE_DIR=%s/Assets/uv/cache %s/Assets/uv/uv pip install -q --python "$C/venv/bin/python" sageattention==1.0.6 2>&1; '
-              '"$C/venv/bin/python" -c "import sageattention" && echo SAGEOK') % (SM_DATA, SM_DATA, SM_DATA)
-    code, out = guarded(run_remote, iid, script, SLOW_REMOTE_TIMEOUT)
+    py = shlex.quote(COMFY_PYTHON)
+    code, out = guarded(run_remote, iid, "%s -c 'import sageattention' 2>/dev/null || /usr/local/bin/uv pip install -q "
+                        "--python %s sageattention==1.0.6 2>&1; %s -c 'import sageattention' && echo SAGEOK" % (py, py, py),
+                        SLOW_REMOTE_TIMEOUT)
     if "SAGEOK" not in out:
         raise UiError("Installing SageAttention failed: %s" % out.strip()[-200:])
     print("SageAttention 1.0.6 installed on instance %s." % iid)
@@ -1191,34 +1129,6 @@ def ui_save_res4lyf(body):
     return ("RES4LYF (version 1.2.2) will be installed when missing, the next time ComfyUI starts." if enabled
             else "SMACLE will not install RES4LYF. If it is already on the instance, it stays there.")
 
-
-def start_comfy(instance_id):
-    """Start ComfyUI on the instance if it is not running. Returns a short status word."""
-    if instance_kind(instance_id) == "vast":
-        return _start_vast_comfy(instance_id)
-    flag, module = ATTENTIONS.get(attention_choice(), ("", ""))[1:3]
-    prefix = "R4L=%d\nR4L_SHA=%s\nATTN=%s\nATTN_MOD=%s\n" % (1 if res4lyf_wanted() else 0, res4lyf_commit(),
-                                                           shlex.quote(flag), shlex.quote(module))
-    code, out = run_remote(instance_id, prefix + COMFY_START, SLOW_REMOTE_TIMEOUT)   # may install RES4LYF
-    if "NOATTN" in out:
-        print("Attention '%s' is not installed on instance %s; ComfyUI started with its default." % (attention_choice(), instance_id))
-    if "R4LINSTALLED" in out:
-        print("RES4LYF installed on instance %s." % instance_id)
-    if "R4LSWITCHED" in out:
-        print("RES4LYF on instance %s moved to the chosen version (%s)." % (instance_id, res4lyf_commit()[:7]))
-    if "R4LFAILED" in out:
-        print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI starts without it."
-              % (instance_id, RES4LYF_LOG))
-    word = _last_line(out, lambda l: l in ("ALREADY", "NOTINSTALLED") or l.startswith("STARTED"))
-    if word == "ALREADY":
-        return "already"
-    if word.startswith("STARTED"):
-        print("ComfyUI started on instance %s (%s)." % (instance_id, word[8:]))
-        return "started"
-    if word == "NOTINSTALLED":
-        return "missing"
-    print("Starting ComfyUI on instance %s failed: %s" % (instance_id, out.strip()[-300:]))
-    return "failed"
 
 
 GPU_GONE = re.compile(r"CUDA unknown error|No CUDA GPUs are available|Found no NVIDIA driver|"
@@ -1251,7 +1161,7 @@ def _watch_comfy_start(instance_id):
             and time.time() - _tunnel.get("opened", time.time()) < READY_TIMEOUT:
         time.sleep(10)
         try:
-            code, out = run_remote(instance_id, "tail -n 80 %s 2>/dev/null" % shlex.quote(comfy_log_path(instance_id)),
+            code, out = run_remote(instance_id, "tail -n 80 %s 2>/dev/null" % shlex.quote(COMFY_LOG),
                                    timeout=30)
         except (Exception, SystemExit):
             continue
@@ -1281,24 +1191,13 @@ def _start_comfy_for_tunnel(instance_id):
 
 def ui_comfy_restart(instance_id):
     """Stop ComfyUI on the instance and start it again (e.g. after installing SageAttention)."""
-    if guarded(instance_kind, instance_id) == "vast":
-        code, out = guarded(run_remote, instance_id, vast_prepare_script() + "supervisorctl restart comfyui >/dev/null 2>&1; true",
-                            SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
-        _vast_prepare_report(instance_id, out)
-        if _tunnel["instance"] == instance_id:
-            _tunnel.update(ready=False, opened=time.time(), comfy="started", problem=None)
-            threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
-        print("ComfyUI restarted on instance %s." % instance_id)
-        return "ComfyUI is restarting on the instance (usually under a minute)."
-    guarded(run_remote, instance_id,
-            "kill $(cat %s 2>/dev/null) 2>/dev/null; pkill -f %s 2>/dev/null; "
-            "for i in $(seq 1 20); do curl -s -m 1 http://127.0.0.1:%d/system_stats >/dev/null || break; sleep 1; done; true"
-            % (COMFY_PID, _not_self("main.py --listen 127.0.0.1 --port %d" % COMFY_PORT), COMFY_PORT))
+    code, out = guarded(run_remote, instance_id, vast_prepare_script() + "supervisorctl restart comfyui >/dev/null 2>&1; true",
+                        SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+    if "NOTEMPLATE" in out:
+        raise UiError(NOT_TEMPLATE)
+    _vast_prepare_report(instance_id, out)
     if _tunnel["instance"] == instance_id:
-        _tunnel.update(ready=False, opened=time.time(), comfy="starting", problem=None)
-    result = guarded(start_comfy, instance_id)
-    if _tunnel["instance"] == instance_id:
-        _tunnel["comfy"] = result
+        _tunnel.update(ready=False, opened=time.time(), comfy="started", problem=None)
         threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
     print("ComfyUI restarted on instance %s." % instance_id)
     return "ComfyUI is restarting on the instance (usually under a minute)."
@@ -1306,7 +1205,7 @@ def ui_comfy_restart(instance_id):
 
 def ui_comfy_live_log(instance_id):
     code, out = guarded(run_remote, instance_id,
-                        "tail -n 120 %s 2>/dev/null || echo '(no log yet)'" % guarded(comfy_log_path, instance_id))
+                        "tail -n 120 %s 2>/dev/null || echo '(no log yet)'" % COMFY_LOG)
     return {"log": out.rstrip() or "(the log is empty)"}
 
 
@@ -1328,7 +1227,7 @@ def ui_comfy_log(instance_id):
     code, out = guarded(run_remote, instance_id,
         "f=%s; [ -f $f ] || { echo '(no log yet)'; exit 0; }; "
         "echo '== Custom nodes =='; grep -E 'IMPORT FAILED|seconds: .*custom_nodes' $f | tail -n 15; "
-        "echo; echo '== Last lines =='; tail -n 40 $f" % guarded(comfy_log_path, instance_id))
+        "echo; echo '== Last lines =='; tail -n 40 $f" % COMFY_LOG)
     return {"log": ANSI_CODES.sub("", out).strip() or "(the log is empty)"}
 
 
@@ -1371,14 +1270,26 @@ def autostart_page(url):
         print("Auto-start: opening SMACLE Generate with instance %s." % iid)
         return url + "/generate"
     except (Exception, SystemExit) as err:
-        print("Auto-start: could not open the tunnel (%s); showing the main screen." % (err if str(err) else "no answer"))
+        print("[%s] Auto-start: could not open the tunnel (%s); showing the main screen." % (clock(), err if str(err) else "no answer"))
         return url
 
 
 def ui_open_tunnel(instance_id):
     ui_close_tunnel()
+    began = time.time()
+    try:
+        check_template(instance_id)
+    except NoAnswer as err:
+        print("[%s] Tunnel: instance %s did not answer over SSH (after %d s): %s" % (clock(), instance_id, time.time() - began, err))
+        threading.Thread(target=ssh_diagnose, args=(instance_id,), daemon=True).start()
+        raise UiError("The instance is running, but did not answer over SSH within a minute (its SSH connection is slow "
+                      "right now). Try again in a moment.")
+    except SystemExit as err:
+        raise UiError(str(err))
+    if time.time() - began > 10:
+        print("[%s] Tunnel: instance %s took %d s to answer over SSH." % (clock(), instance_id, time.time() - began))
     options, target = guarded(ssh_target, instance_id)
-    cmd = ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (TUNNEL_PORT, guarded(remote_comfy_port, instance_id)),
+    cmd = ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (TUNNEL_PORT, COMFY_REMOTE_PORT),
                                "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
                                # quiet: otherwise every knock while ComfyUI is still starting
                                # prints "channel open failed: Connection refused"
@@ -1389,46 +1300,6 @@ def ui_open_tunnel(instance_id):
     threading.Thread(target=_start_comfy_for_tunnel, args=(instance_id,), daemon=True).start()
     return "Tunnel opening, and ComfyUI is being started on the instance if needed."
 
-
-_desktop = {"proc": None, "instance": None}
-
-
-def _port_answers(port):
-    import socket
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
-            return True
-    except OSError:
-        return False
-
-
-def ui_open_desktop(instance_id):
-    """The instance's desktop (KasmVNC) on this PC through a private SSH tunnel: no public port needed."""
-    proc = _desktop["proc"]
-    if proc is not None and proc.poll() is None and _desktop["instance"] == instance_id and _port_answers(DESKTOP_PORT):
-        return {"url": "http://127.0.0.1:%d" % DESKTOP_PORT}
-    ui_close_desktop()
-    options, target = guarded(ssh_target, instance_id)
-    cmd = ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (DESKTOP_PORT, DESKTOP_REMOTE),
-                               "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes", "-o", "LogLevel=QUIET", target]
-    _desktop.update(proc=subprocess.Popen(cmd, stdin=subprocess.DEVNULL), instance=instance_id)
-    for _ in range(40):                                 # up to 20 s for the tunnel to come up
-        if _desktop["proc"].poll() is not None:
-            break
-        if _port_answers(DESKTOP_PORT):
-            print("Desktop of instance %s opened through the tunnel on port %d." % (instance_id, DESKTOP_PORT))
-            return {"url": "http://127.0.0.1:%d" % DESKTOP_PORT}
-        time.sleep(0.5)
-    ui_close_desktop()
-    raise UiError("The desktop could not be reached. Is the instance fully started? Try again in a minute.")
-
-
-def ui_close_desktop():
-    proc = _desktop["proc"]
-    if proc is not None and proc.poll() is None:
-        proc.terminate()
-    _desktop.update(proc=None, instance=None)
-    return "Desktop tunnel closed."
 
 
 def ui_close_tunnel():
@@ -1443,20 +1314,20 @@ def ui_close_tunnel():
 OUTPUT_PLACEHOLDER = "_output_images_will_be_put_here"   # ComfyUI's empty marker file: not an image
 
 
-def _outputs_count_cmd(instance_id=None):
+def _outputs_count_cmd():
     """Shell command that prints: number of generated files, their size in MB (placeholder left out)."""
-    dirs = " ".join(shlex.quote(d) for d in output_dirs(instance_id))
+    dirs = " ".join(shlex.quote(d) for d in OUTPUT_DIRS)
     return ("find %s -type f ! -name '%s' -printf '%%s\\n' 2>/dev/null | "
             "awk '{n++; s+=$1} END {print n+0, int(s/1048576+0.5)}'" % (dirs, OUTPUT_PLACEHOLDER))
 
 
-def _outputs_delete_cmd(instance_id=None):
-    dirs = " ".join(shlex.quote(d) for d in output_dirs(instance_id))
+def _outputs_delete_cmd():
+    dirs = " ".join(shlex.quote(d) for d in OUTPUT_DIRS)
     return "find %s -type f ! -name '%s' -delete 2>/dev/null; true" % (dirs, OUTPUT_PLACEHOLDER)
 
 
 def ui_outputs_info(instance_id):
-    code, out = guarded(run_remote, instance_id, _outputs_count_cmd(instance_id))
+    code, out = guarded(run_remote, instance_id, _outputs_count_cmd())
     parts = out.split()
     if code != 0 or len(parts) < 2:
         raise UiError("Could not look at the instance. Is it running?")
@@ -1464,15 +1335,13 @@ def ui_outputs_info(instance_id):
 
 
 def ui_delete_outputs(instance_id):
-    guarded(run_remote, instance_id, _outputs_delete_cmd(instance_id))
+    guarded(run_remote, instance_id, _outputs_delete_cmd())
     print("Generated images deleted on instance %s." % instance_id)
     return "The generated images on the instance have been deleted. Files on this PC are untouched."
 
 
 # ---- Bringing generated images home (requirement 2) ----
 # Only these folders are brought home; ComfyUI's temp folder holds previews only.
-FETCH_DIRS = {"Text2Img": SM_DATA + "/Images/Text2Img",      # ComfyUI's own output folder
-              "Inference": SM_DATA + "/Images/Inference"}    # SM Inference on the instance
 FETCH_SETTLE_SECONDS = 10       # skip files younger than this: they may still be written
 FETCH_INTERVAL = 30             # seconds between automatic checks
 _fetch_lock = threading.Lock()
@@ -1517,7 +1386,7 @@ def fetch_outputs(instance_id, command_for=None):
     """Copy finished images from the instance to this PC, check every copy, and only
     then delete those files on the instance. Returns (count, bytes, problems)."""
     command_for = command_for or (lambda cmd: remote_cmd(instance_id, cmd))
-    folders = fetch_dirs(instance_id)
+    folders = FETCH_DIRS
     with _fetch_lock:
         # 1. What is there? (size, path) per finished file, NUL-separated.
         try:
@@ -1664,29 +1533,10 @@ def ui_fetch_state():
     return {"auto": fetch_settings(), "folder": str(outputs_folder()), "last": _fetch_state["last"]}
 
 
-def ui_uv_info(instance_id):
-    code, out = guarded(run_remote, instance_id, "du -sk '%s' 2>/dev/null | cut -f1" % UV_CACHE)
-    kilobytes = out.strip() or "0"
-    if code != 0 or not kilobytes.isdigit():
-        raise UiError("Could not look at the instance. Is it running?")
-    return {"mb": (int(kilobytes) + 512) // 1024}
-
-
-def ui_uv_clean(instance_id):
-    code, out = guarded(run_remote, instance_id, "UV_CACHE_DIR='%s' '%s' cache clean" % (UV_CACHE, UV_EXE),
-                        SLOW_REMOTE_TIMEOUT)
-    if code != 0:
-        raise UiError("Cleaning the cache failed: %s" % out.strip()[:200])
-    print("uv cache cleaned on instance %s." % instance_id)
-    return "The uv cache on the instance has been cleaned."
-
-
 def _close_tunnels_of(instance_id):
-    """ComfyUI tunnel and desktop tunnel of an instance that is being stopped or deleted."""
+    """The ComfyUI tunnel of an instance that is being stopped or deleted."""
     if _tunnel["instance"] == instance_id:
         ui_close_tunnel()
-    if _desktop["instance"] == instance_id:
-        ui_close_desktop()
 
 
 def ui_set_state(instance_id, state):
@@ -1767,7 +1617,7 @@ def instance_activity(instance_id):
             "curl -s -m 5 http://127.0.0.1:%d/queue || echo NOCOMFY; "
             # also downloads started before SMACLE was restarted
             "pgrep -f %s >/dev/null 2>&1 && echo SMACLE_DL_BUSY; true"
-            % (remote_comfy_port(instance_id), _not_self(DL_DIR + "/fetch.py")))
+            % (COMFY_REMOTE_PORT, _not_self(DL_DIR + "/fetch.py")))
     except SystemExit:
         return None, False
     if code != 0:
@@ -1850,10 +1700,6 @@ def ui_save_auto_stop(body):
     return "Automatic stop is OFF."
 
 
-def ui_hide_uv_notice():
-    set_settings(hide_uv_notice=True)
-    return "This notice will not be shown again."
-
 
 # ---- SMACLE Generate: a basic text-to-image screen (talks to ComfyUI through the tunnel) ----
 # Same ideas as Stability Matrix Inference: model, prompt, negative prompt, LoRAs, embeddings,
@@ -1866,10 +1712,10 @@ GEN_DEFAULTS = {
                 "missing fingers, jpeg artifacts, signature, watermark, username, artist name, blurry",
     "loras": [], "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 5.5,
     "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
-    "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "",
+    "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "", "keep_meta": True,
 }
 _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
-        "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {},
+        "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {}, "plain": set(),
         "ws": None, "ws_thread": None,
         "exec": None,          # (prompt id, node) ComfyUI is running now, from its "executing" messages
         "ws_saves": {}}        # prompt id -> {"node", "prefix", "graph", "n"} for images sent over the websocket
@@ -1963,8 +1809,7 @@ def ui_identify_model(body):
     iid = _tunnel["instance"] or _model_target()
     if not name or not iid:
         raise UiError("Open the tunnel to an instance first.")
-    folders = ("%s/checkpoints %s/diffusion_models" % (models_root(iid), models_root(iid)) if guarded(_is_vast, iid)
-               else "%s/StableDiffusion %s/Packages/*/models/checkpoints" % (MODELS_ROOT, SM_DATA))
+    folders = "%s/checkpoints %s/diffusion_models" % (MODELS_ROOT, MODELS_ROOT)
     code, out = guarded(run_remote, iid,
         "for d in %s; do [ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
         % (folders, shlex.quote(name), shlex.quote(name)))
@@ -2172,8 +2017,7 @@ def ui_identify_lora(body):
     known = load_settings().get("lora_lookup", {})
     if name in known:
         return known[name]
-    folders = ("%s/loras" % models_root(iid) if guarded(_is_vast, iid)
-               else "%s/Lora %s/LyCORIS %s/Packages/*/models/loras" % (MODELS_ROOT, MODELS_ROOT, SM_DATA))
+    folders = "%s/loras" % MODELS_ROOT
     code, out = guarded(run_remote, iid,
         "for d in %s; do [ -f \"$d\"/%s ] && sha256sum \"$d\"/%s | cut -c1-64 && break; done"
         % (folders, shlex.quote(name), shlex.quote(name)))
@@ -2258,10 +2102,20 @@ def _check_gen_settings(o):
 
 def _prompt_request(graph, client_id):
     """What is sent to ComfyUI's /prompt. The live preview is asked for per job: ComfyUI's own default is
-    no previews (--preview-method none), and only a ComfyUI that SMACLE starts itself gets that option;
-    on Vast.ai's image ComfyUI is started by the image. ComfyUI reads extra_data.preview_method
+    no previews (--preview-method none), and on Vast.ai's template ComfyUI is started by the image, without that
+    option. ComfyUI reads extra_data.preview_method
     (execution.py, set_preview_method); versions without it ignore the field."""
     return {"prompt": graph, "client_id": client_id, "extra_data": {"preview_method": "auto"}}
+
+
+def ui_gen_saveway(b):
+    """Remember where images go (and the metadata tick) the moment it is clicked, not only on Generate."""
+    with changing_settings() as settings:
+        gen = dict(GEN_DEFAULTS, **settings.get("generate", {}))
+        gen["ws_save"] = bool(b.get("ws_save"))
+        gen["keep_meta"] = bool(b.get("keep_meta", True))
+        settings["generate"] = gen
+    return {"ok": True}
 
 
 def ui_gen_start(o):
@@ -2291,8 +2145,11 @@ def ui_gen_start(o):
         with _gen_lock:
             _gen["ours"].append(pid)
             _gen["seeds"][pid] = seed
+            if not o.get("keep_meta", True):
+                _gen["plain"].add(pid)                     # save this job's images without settings and prompt
             if o.get("ws_save"):
-                _gen["ws_saves"][pid] = {"node": "8", "prefix": prefix, "graph": graph, "n": 0}
+                _gen["ws_saves"][pid] = {"node": "8", "prefix": prefix, "graph": graph, "n": 0,
+                                         "meta": o.get("keep_meta", True)}
                 while len(_gen["ws_saves"]) > 200:          # old jobs: finished long ago
                     del _gen["ws_saves"][next(iter(_gen["ws_saves"]))]
         ids.append(pid)
@@ -2356,7 +2213,7 @@ def parse_attention(out):
 
 
 def attention_in_use(instance_id):
-    code, out = run_remote(instance_id, attention_lookup_script(comfy_log_path(instance_id)), timeout=60)
+    code, out = run_remote(instance_id, attention_lookup_script(COMFY_LOG), timeout=60)
     return parse_attention(out)
 
 
@@ -2413,7 +2270,7 @@ def ui_gen_status():
 def _remove_collected(instance_id, names):
     """Generate's own images, now safely on this PC: remove them from the instance straight away, whatever
     the main screen's setting for bringing images home (that one is for images made outside Generate)."""
-    folder = fetch_dirs(instance_id)["Text2Img"]
+    folder = FETCH_DIRS["Text2Img"]
     paths = []
     for subfolder, filename in names:
         rel = _safe_filename("%s/%s" % (subfolder, filename) if subfolder else filename, "")
@@ -2440,6 +2297,8 @@ def _collect(pid):
                 query = urllib.parse.urlencode({"filename": img["filename"],
                                                 "subfolder": img.get("subfolder", ""), "type": "output"})
                 data = comfy_request("/view?" + query, raw=True, timeout=120)
+                if pid in _gen["plain"]:
+                    data = png_without_text(data)        # no settings, prompt or workflow inside
                 rel = Path("Text2Img") / (img.get("subfolder") or "") / img["filename"]
                 local = (root / rel).resolve()
                 if root.resolve() not in local.parents:
@@ -2533,6 +2392,24 @@ def _on_ws_binary(data):
         _save_ws_image(pid, job, bytes(image))
 
 
+def png_without_text(data):
+    """PNG data without its text chunks (tEXt, iTXt, zTXt): ComfyUI puts the prompt and the workflow there.
+    The picture itself is untouched; anything that is not a PNG is returned as it is."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data
+    out, pos = [data[:8]], 8
+    while pos + 12 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos:pos + 12 + length]
+        if kind not in (b"tEXt", b"iTXt", b"zTXt"):
+            out.append(chunk)
+        pos += 12 + length
+        if kind == b"IEND":
+            break
+    return b"".join(out)
+
+
 def _png_text(data, items):
     """PNG data with text chunks added after the header (like ComfyUI's own metadata: key "prompt")."""
     import zlib
@@ -2558,7 +2435,8 @@ def _save_ws_image(pid, job, image):
         root = outputs_folder()
         local = _free_name(root / "Text2Img" / ("%s_%05d_.png" % (job["prefix"], n)))
         local.parent.mkdir(parents=True, exist_ok=True)
-        local.write_bytes(_png_text(image, [("prompt", json.dumps(job["graph"]))]))
+        local.write_bytes(_png_text(image, [("prompt", json.dumps(job["graph"]))]) if job.get("meta", True)
+                          else image)
         with _gen_lock:
             _gen["results"].append({"path": local.relative_to(root).as_posix(), "seed": _gen["seeds"].get(pid)})
     except Exception as err:
@@ -2666,8 +2544,7 @@ def gen_image_file(rel):
 
 # ---- Models: download models straight to the instance (the click version of download_models.sh) ----
 # Your list lives on this PC (settings.json), so a fresh instance gets your set back in one go.
-# Files land in Stability Matrix's shared folders (SM image) or in ComfyUI's own models folder (Vast.ai's image).
-MODELS_ROOT = SM_DATA + "/Models"
+# Files land in ComfyUI's own models folder on the instance (MODELS_ROOT, COMFY_FOLDERS).
 MODEL_CATEGORIES = ["StableDiffusion", "Lora", "Embeddings", "VAE", "ESRGAN", "ControlNet",
                     "TextEncoders", "DiffusionModels", "LyCORIS"]
 CIVITAI_TYPES = {"Checkpoint": "StableDiffusion", "LORA": "Lora", "LoCon": "Lora", "DoRA": "Lora",
@@ -2976,7 +2853,7 @@ def move_on_instance(m, category):
         iid = _model_target()
         if not iid:
             return None
-        here, there = _remote_path(m, iid), _remote_path(dict(m, category=category), iid)
+        here, there = _remote_path(m), _remote_path(dict(m, category=category))
         if here == there:
             return None
         code, out = run_remote(iid, "[ -f %s ] || { echo ABSENT; exit 0; }; mkdir -p %s && mv -n %s %s && echo MOVED"
@@ -2985,8 +2862,8 @@ def move_on_instance(m, category):
     except (Exception, SystemExit):
         return None
     if "MOVED" in out:
-        print("Models: %s moved to %s on instance %s (type changed in the list)." % (m["filename"], model_folder(category, iid), iid))
-        return "Moved to %s on the instance as well. Press Refresh (↻) in SMACLE Generate to see it there." % model_folder(category, iid)
+        print("Models: %s moved to %s on instance %s (type changed in the list)." % (m["filename"], model_folder(category), iid))
+        return "Moved to %s on the instance as well. Press Refresh (↻) in SMACLE Generate to see it there." % model_folder(category)
     return None
 
 
@@ -3078,7 +2955,7 @@ def ui_models_inventory(body):
     iid = str(body.get("id"))
     names = " -o ".join("-iname '*.%s'" % e for e in MODEL_EXTENSIONS)
     code, out = guarded(run_remote, iid, "cd %s 2>/dev/null && find . -type f \\( %s \\) -printf '%%s\\t%%P\\n' 2>/dev/null; true"
-                        % (shlex.quote(models_root(iid)), names))
+                        % (shlex.quote(MODELS_ROOT), names))
     files = []
     for line in out.splitlines():
         if "\t" not in line or "/" not in line:
@@ -3086,9 +2963,9 @@ def ui_models_inventory(body):
         size, rel = line.split("\t", 1)
         folder, filename = rel.split("/", 1)
         if size.isdigit():
-            files.append({"category": category_of_folder(folder, iid), "folder": folder, "filename": filename,
+            files.append({"category": category_of_folder(folder), "folder": folder, "filename": filename,
                           "size": int(size)})
-    listed = {(model_folder(m["category"], iid), m["filename"]): m for m in _models()}
+    listed = {(model_folder(m["category"]), m["filename"]): m for m in _models()}
     known, unknown = [], []
     for f in files:
         m = listed.get((f["folder"], f["filename"]))
@@ -3115,8 +2992,8 @@ def ui_models_adopt(body):
     wanted = body.get("files") or []
     if not wanted:
         return {"added": [], "unknown": []}
-    root = models_root(iid)
-    where = lambda f: "%s/%s/%s" % (root, f.get("folder") or model_folder(f["category"], iid), f["filename"])
+    root = MODELS_ROOT
+    where = lambda f: "%s/%s/%s" % (root, f.get("folder") or model_folder(f["category"]), f["filename"])
     paths = " ".join(shlex.quote(where(f)) for f in wanted)
     code, out = guarded(run_remote, iid, "sha256sum %s 2>/dev/null; true" % paths)
     digests = {}
@@ -3192,9 +3069,9 @@ def _model_target():
     return str(running[0]["id"]) if len(running) == 1 else None
 
 
-def _remote_path(m, instance_id=None):
-    """Where a model from your list goes on the instance (its kind decides the folders)."""
-    return "%s/%s/%s" % (models_root(instance_id), model_folder(m.get("category"), instance_id),
+def _remote_path(m):
+    """Where a model from your list goes on the instance."""
+    return "%s/%s/%s" % (MODELS_ROOT, model_folder(m.get("category")),
                          _safe_filename(m.get("filename")))
 
 
@@ -3204,7 +3081,7 @@ def ui_models_check():
     if not iid:
         raise UiError("Start an instance first (or open its tunnel, when several are running).")
     models = _models()
-    checks = "".join("[ -s %s ] && echo HAVE%s; " % (shlex.quote(_remote_path(m, iid)), m["id"]) for m in models)
+    checks = "".join("[ -s %s ] && echo HAVE%s; " % (shlex.quote(_remote_path(m)), m["id"]) for m in models)
     code, out = guarded(run_remote, iid, checks + "echo FREE$(df -B1 --output=avail /workspace | tail -1)")
     if code != 0 and "FREE" not in out:
         raise UiError("Could not look at the instance. Is it running?")
@@ -3285,12 +3162,22 @@ def ui_models_state():
             status = ("present" if m["id"] in present else "-")
             if job and job["instance"] == iid and job["status"] not in ("done", "cancelled"):
                 status = job["status"]
+            note = None
+            if job and job["status"] in ("queued", "downloading"):
+                if job.get("retry_at"):
+                    note = "%s Trying again in %d s." % (job.get("note") or "", max(0, job["retry_at"] - time.time()))
+                elif job.get("quiet_since"):
+                    note = ("No answer from the instance for %d s; the download itself goes on there."
+                            % (time.time() - job["quiet_since"]))
             rows.append(dict(m, status=status, page=model_page(m), alts=(job or {}).get("alts"), stopping=bool(job and job.get("cancel")), speed=(job or {}).get("speed"), done=job["done"] if job else 0,
-                             error=job.get("error") if job else None))
+                             note=note, retry_in=int(max(0, job["retry_at"] - time.time())) if job and job.get("retry_at") else None,
+                             error=job.get("error") if job else None,
+                             starting=int(time.time() - job["starting"]) if job and job.get("starting") and job["status"] == "queued" else None))
         return {"tokens": {k: bool(_token(k)) for k in TOKEN_FILES}, "models": rows, "instance": iid,
                 "categories": MODEL_CATEGORIES, "free": _dl["free"],
                 "storage_cost": (inst or {}).get("storage_cost"), "down_cost": (inst or {}).get("inet_down_cost"),
-                "busy": any(j["status"] in ("queued", "downloading") for j in _dl["jobs"].values())}
+                "busy": any(j["status"] in ("queued", "downloading") for j in _dl["jobs"].values()),
+                "poll": DL_POLL_SECONDS}
 
 
 _hdr = {"lock": threading.Lock(), "on": set()}   # instances that have token header files right now
@@ -3309,9 +3196,14 @@ def _upload_token_headers(iid):
         else:
             script += "rm -f " + target + "; "
     try:
-        subprocess.run(remote_cmd(iid, script), input=payload, capture_output=True, timeout=60)
+        done = subprocess.run(remote_cmd(iid, script), input=payload, capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
-        raise UiError("The instance did not answer within a minute. Try again.")
+        raise NoAnswer("The instance did not answer within a minute.")
+    if done.returncode != 0:                 # the output never holds a token: the script prints nothing itself
+        out = (done.stdout + done.stderr).decode("utf-8", "replace").strip()[-160:]
+        if ssh_no_answer(done.returncode, out):
+            raise NoAnswer("The instance did not answer over SSH (%s)." % (out or "no answer"))
+        raise UiError("Your tokens could not be put on the instance (%s)." % (out or "code %d" % done.returncode))
     _hdr["on"].add(iid)
 
 
@@ -3388,13 +3280,13 @@ def place_model(m, iid):
     if not str(m.get("filename", "")).lower().endswith(".safetensors"):
         return None
     try:
-        here = _remote_path(m, iid)
+        here = _remote_path(m)
         code, out = run_remote(iid, sniff_command(here), timeout=60)
         kind = _last_line(out, lambda l: l.startswith("KIND=")).replace("KIND=", "")
         current = "Lora" if m.get("category") == "LyCORIS" else m.get("category")
         if kind not in SNIFF_KINDS or kind == current:
             return None
-        there = _remote_path(dict(m, category=kind), iid)
+        there = _remote_path(dict(m, category=kind))
         code, out = run_remote(iid, "mkdir -p %s && mv -n %s %s && echo MOVED" % (
             shlex.quote(there.rsplit("/", 1)[0]), shlex.quote(here), shlex.quote(there)), timeout=60)
         if "MOVED" not in out:
@@ -3407,20 +3299,58 @@ def place_model(m, iid):
         _change_models(change)
         names = {"Lora": "a LoRA", "VAE": "a VAE", "TextEncoders": "a text encoder", "ESRGAN": "an upscaler"}
         msg = ("Models: %s was listed as %s, but it is %s: moved to %s on instance %s, and your list corrected."
-               % (m["filename"], m.get("category"), names[kind], model_folder(kind, iid), iid))
+               % (m["filename"], m.get("category"), names[kind], model_folder(kind), iid))
         print(msg)
         return kind
     except (Exception, SystemExit):
         return None
 
 
-def _download_one(job, m):
+DL_RETRY_WAITS = (15, 30, 60)   # seconds between tries while the instance does not answer over SSH; the last repeats
+DL_RETRY_LIMIT = 600            # after this long without any answer a download start is given up, with a plain message
+
+
+def _download_running_cmd(jid, target):
+    """Shell: STARTED when this download's own process still runs on the instance, ALREADY when the file is there.
+    The process is asked (kill -0), not only its pid file: an older download of the same model leaves one behind."""
+    return ('P=$(cat %s/%s.pid 2>/dev/null); if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then echo STARTED; '
+            'elif [ -s %s ]; then echo ALREADY; fi' % (DL_DIR, jid, shlex.quote(target)))
+
+
+def _remote_try(iid, command, timeout):
+    """run_remote for the download queue: raises NoAnswer when SSH (or Vast.ai, for the address) did not get through,
+    so the queue can wait and try again instead of calling the download failed."""
+    code, out = run_remote(iid, command, timeout=timeout)
+    if ssh_no_answer(code, out) or (code != 0 and re.search(r"timed out|timeout", out, re.I)):
+        raise NoAnswer("no answer over SSH: %s" % (out.strip()[-160:] or "no answer"))
+    return code, out
+
+
+def _start_download(job, m):
+    """One try at starting a download on the instance. Returns ("STARTED", target), ("ALREADY", target) or
+    ("FAILED", what the instance said); raises NoAnswer when the instance does not answer (the caller waits and
+    tries again). Seen on 10, 15 and 20 Nov 2026: the start's answer got lost while the download did run, so after
+    a start without a clear answer the next try first looks whether it runs."""
     iid, jid = job["instance"], job["id"]
-    target = _remote_path(m, iid)
+    target = _remote_path(m)
+    job["target"] = target
     part = target + ".part"
     hdr = {"civitai": "/root/.smacle/civitai.hdr", "hf": "/root/.smacle/hf.hdr"}.get(m["source"])
+    if hdr:
+        with _hdr["lock"]:
+            if iid not in _hdr["on"]:
+                _upload_token_headers(iid)
+    if job.get("maybe_started"):
+        code, out = _remote_try(iid, _download_running_cmd(jid, target), timeout=60)
+        if "STARTED" in out:
+            job["maybe_started"] = False
+            print("Models: starting %s gave no clear answer, but it is running on instance %s." % (m["filename"], iid))
+            return "STARTED", target
+        if "ALREADY" in out:
+            return "ALREADY", target
+        job["maybe_started"] = False
     header = ("$( [ -s %s ] && echo -H @%s )" % (hdr, hdr)) if hdr else ""
-    py = ('PY=$(command -v python3 || ls %s/Packages/*/venv/bin/python 2>/dev/null | head -n1); ' % SM_DATA)
+    py = ('PY=$(command -v python3 || command -v %s); ' % COMFY_PYTHON)
     fetch = ('if [ -n "$PY" ]; then "$PY" %s/fetch.py %s %s %s %d %s/%s.prog; '
              'else curl -L --fail -sS --http1.1 --retry 8 --retry-all-errors --retry-delay 3 %s -C - -o %s %s; fi'
              % (DL_DIR, shlex.quote(m["url"]), shlex.quote(part), hdr or "-", DL_CONNECTIONS, DL_DIR, jid,
@@ -3428,40 +3358,101 @@ def _download_one(job, m):
     inner = ("%s{ %s; } > %s/%s.log 2>&1; c=$?; [ $c -eq 0 ] && mv -f %s %s; echo $c > %s/%s.exit"
              % (py, fetch, DL_DIR, jid, shlex.quote(part), shlex.quote(target), DL_DIR, jid))
     start = ("mkdir -p %s %s; cat > %s/fetch.py <<'SMACLE_FETCH_EOF'\n%sSMACLE_FETCH_EOF\n"
-             "if [ -s %s ]; then echo ALREADY; exit 0; fi; rm -f %s/%s.exit %s/%s.prog; "
-             % (shlex.quote(os.path.dirname(target)), DL_DIR, DL_DIR, FETCH_PY, shlex.quote(target), DL_DIR, jid, DL_DIR, jid) +
+             "if [ -s %s ]; then echo ALREADY; exit 0; fi; rm -f %s/%s.exit %s/%s.prog %s/%s.pid; "
+             % (shlex.quote(os.path.dirname(target)), DL_DIR, DL_DIR, FETCH_PY, shlex.quote(target), DL_DIR, jid,
+                DL_DIR, jid, DL_DIR, jid) +
              "setsid nohup bash -c %s > /dev/null 2>&1 < /dev/null & echo $! > %s/%s.pid; echo STARTED"
              % (shlex.quote(inner), DL_DIR, jid))
-    code, out = run_remote(iid, start, timeout=120)     # starting takes a second; never wait for ever
-    if code == 124:
-        # No answer, but the download may well be running (seen on 10 Nov 2026: the file arrived, the answer never did).
-        code, out = run_remote(iid, "[ -f %s/%s.pid ] && echo STARTED" % (DL_DIR, jid), timeout=60)
-        if "STARTED" in out:
-            print("Models: starting %s gave no answer, but it is running on instance %s." % (m["filename"], iid))
-    last_t, last_b = time.time(), 0
+    job.setdefault("starting", time.time())
+    print("Models: asking instance %s to start %s." % (iid, m["filename"]), flush=True)
+    job["maybe_started"] = True                   # until the instance answers: it may have started without telling
+    code, out = _remote_try(iid, start, timeout=120)
+    job["maybe_started"] = False
     if "ALREADY" in out:
+        return "ALREADY", target
+    if "STARTED" in out:
+        return "STARTED", target
+    return "FAILED", out.strip()[-200:] or "no answer from the instance"
+
+
+def _stop_quietly(job):
+    """Best effort: stop a download that may be running on the instance (Cancel while it was not answering)."""
+    if not job.get("target"):
+        return
+    try:
+        run_remote(job["instance"], _stop_download_cmd(job["id"], job["target"] + ".part"), timeout=60)
+    except (Exception, SystemExit):
+        pass
+
+
+def _download_one(job, m):
+    iid, jid = job["instance"], job["id"]
+    since, tries = time.time(), 0
+    while True:
+        try:
+            outcome = _start_download(job, m)
+            break
+        except NoAnswer as err:
+            why = str(err)
+        tries += 1
+        if time.time() - since >= DL_RETRY_LIMIT:
+            job.update(status="failed", note=None, retry_at=None,
+                       error="The instance did not answer for %d minutes (%s). The download may have started there "
+                             "anyway: press \"Check instance\" (next to \"Download selected to instance\") in a while, or "
+                             "try again later." % (DL_RETRY_LIMIT // 60, why))
+            print("[%s] Models: gave up starting %s on instance %s: no answer for %d minutes."
+                  % (clock(), m["filename"], iid, DL_RETRY_LIMIT // 60))
+            return
+        wait = DL_RETRY_WAITS[min(tries - 1, len(DL_RETRY_WAITS) - 1)]
+        job.update(note="The instance does not answer over SSH (attempt %d)." % tries, retry_at=time.time() + wait)
+        print("[%s] Models: instance %s did not answer while starting %s (%s); trying again in %d s."
+              % (clock(), iid, m["filename"], why, wait))
+        for _ in range(int(wait)):
+            if job.get("cancel"):
+                break
+            time.sleep(1)
+        if job.get("cancel"):
+            if job.get("maybe_started"):
+                _stop_quietly(job)
+            job.update(status="cancelled", done=0, error=None, note=None, retry_at=None)
+            print("Models: download of %s cancelled." % m["filename"])
+            return
+    job.update(note=None, retry_at=None)
+    if outcome[0] == "ALREADY":
         job.update(status="done", done=m["size"])
         return
-    if "STARTED" not in out:
-        job.update(status="failed", error="Could not start the download: %s" % (out.strip()[-200:] or "no answer from the instance"))
-        print("Models: could not start the download of %s on instance %s: %s" % (m["filename"], iid, out.strip()[-200:] or "no answer"))
+    if outcome[0] == "FAILED":
+        job.update(status="failed", error="Could not start the download: %s" % outcome[1])
+        print("Models: could not start the download of %s on instance %s: %s" % (m["filename"], iid, outcome[1]))
         return
+    target = outcome[1]
+    part = target + ".part"
     job["status"] = "downloading"
     print("Models: downloading %s to instance %s." % (m["filename"], iid))
+    last_t, last_b = time.time(), 0
     while True:
         # check for a cancel first: "Stop all" may have come while this download was still starting
         if job.get("cancel"):
-            run_remote(iid, _stop_download_cmd(jid, part), timeout=60)
-            job.update(status="cancelled", done=0, error=None)
+            _stop_quietly(job)
+            job.update(status="cancelled", done=0, error=None, quiet_since=None)
             print("Models: download of %s cancelled." % m["filename"])
             return
         time.sleep(DL_POLL_SECONDS)
         if job.get("cancel"):
             continue
-        code, out = run_remote(iid, "if [ -f %s/%s.prog ]; then sed 's/^/PROG/' %s/%s.prog; echo; else stat -c SIZE%%s %s 2>/dev/null; fi; "
-                                    "cat %s/%s.exit 2>/dev/null | sed 's/^/EXIT/'; "
-                                    "tail -c 300 %s/%s.log 2>/dev/null | sed 's/^/LOG/'"
-                               % (DL_DIR, jid, DL_DIR, jid, shlex.quote(part), DL_DIR, jid, DL_DIR, jid), timeout=60)
+        try:
+            code, out = _remote_try(iid, "if [ -f %s/%s.prog ]; then sed 's/^/PROG/' %s/%s.prog; echo; else stat -c SIZE%%s %s 2>/dev/null; fi; "
+                                         "cat %s/%s.exit 2>/dev/null | sed 's/^/EXIT/'; "
+                                         "tail -c 300 %s/%s.log 2>/dev/null | sed 's/^/LOG/'"
+                                    % (DL_DIR, jid, DL_DIR, jid, shlex.quote(part), DL_DIR, jid, DL_DIR, jid), timeout=60)
+        except NoAnswer:
+            # The download runs on the instance by itself; only the look at it failed. Say so, and look again.
+            job["quiet_since"] = job.get("quiet_since") or time.time()
+            continue
+        if job.get("quiet_since"):
+            print("Models: instance %s answers again after %d s; %s kept going."
+                  % (iid, time.time() - job["quiet_since"], m["filename"]))
+            job["quiet_since"] = None
         prog = [l[4:].split() for l in out.splitlines() if l.startswith("PROG")]
         size = [l[4:] for l in out.splitlines() if l.startswith("SIZE")]
         if prog and prog[0] and prog[0][0].isdigit():
@@ -3611,7 +3602,7 @@ def ui_models_stop_all(body):
     guarded(run_remote, iid, "pkill -f %s 2>/dev/null; pkill -f %s 2>/dev/null; sleep 1; "
                              "find %s -name '*.part' -delete 2>/dev/null; rm -f %s/*.exit %s/*.prog %s/*.pid; true"
                              % (_not_self(DL_DIR + "/fetch.py"), _not_self("curl -L --fail -sS"),
-                                shlex.quote(guarded(models_root, iid)), DL_DIR, DL_DIR, DL_DIR))
+                                shlex.quote(MODELS_ROOT), DL_DIR, DL_DIR, DL_DIR))
     print("Models: stopped all downloads on instance %s." % iid)
     return "All downloads on the instance are stopped and their partial files removed."
 
@@ -3629,9 +3620,12 @@ def ui_models_cancel(body):
         m = next((x for x in _models() if x["id"] == job["id"]), None)
     if m is not None:
         # stop it on the instance straight away, without waiting for the progress check
-        code, _out = guarded(run_remote, job["instance"], _stop_download_cmd(job["id"], _remote_path(m, job["instance"]) + ".part"),
-                             60)
-        if code == 124:
+        try:
+            code, _out = guarded(run_remote, job["instance"],
+                                 _stop_download_cmd(job["id"], _remote_path(m) + ".part"), 60)
+        except UiError:
+            code, _out = 124, ""
+        if ssh_no_answer(code, _out):
             return ("The instance did not answer in time. The download is marked to stop; SMACLE tries again "
                     "at its next look.")
     print("Models: cancelling the download of %s." % (m["filename"] if m else job["id"]))
@@ -3656,7 +3650,7 @@ def _dl_worker():
             job.update(status="failed", error=str(err))
         try:
             ui_models_check()
-        except Exception:
+        except (Exception, SystemExit):     # no answer just now: the next look shows it
             pass
     _remove_token_headers()
 
@@ -3670,7 +3664,7 @@ def ui_models_download(body):
         raise UiError("Tick the models you want first.")
     wanted.sort(key=lambda m: (not m.get("size"), m.get("size") or 0))   # smallest first; unknown sizes last
     with _hdr["lock"]:              # so the clean-up after the last download cannot remove them in between
-        guarded(_upload_token_headers, iid)
+        _hdr["on"].discard(iid)     # the first download that needs them puts the current tokens up (no SSH here)
         with _dl_lock:
             for m in wanted:
                 job = _dl["jobs"].get(m["id"])
@@ -3689,7 +3683,7 @@ def ui_models_delete_remote(body):
     m = next((x for x in _models() if x["id"] == body.get("id")), None)
     if not iid or not m:
         raise UiError("Nothing to delete.")
-    target = guarded(_remote_path, m, iid)
+    target = _remote_path(m)
     guarded(run_remote, iid, "rm -f %s %s" % (shlex.quote(target), shlex.quote(target + ".part")))
     print("Models: deleted %s from instance %s." % (m["filename"], iid))
     ui_models_check()
@@ -3834,9 +3828,6 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "tunnel-close": lambda b: ui_close_tunnel(),
     "outputs-info": lambda b: ui_outputs_info(b["id"]),
     "outputs-delete": lambda b: ui_delete_outputs(b["id"]),
-    "uv-info": lambda b: ui_uv_info(b["id"]),
-    "uv-clean": lambda b: ui_uv_clean(b["id"]),
-    "hide-uv-notice": lambda b: ui_hide_uv_notice(),
     "shutdown": lambda b: ui_shutdown(),
     "auto-stop": lambda b: ui_save_auto_stop(b),
     "outputs-fetch": lambda b: ui_fetch_outputs(b["id"]),
@@ -3845,9 +3836,9 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "comfy-log": lambda b: ui_comfy_log(b["id"]),
     "comfy-restart": lambda b: ui_comfy_restart(b["id"]),
     "comfy-live-log": lambda b: ui_comfy_live_log(b["id"]),
-    "desktop-open": lambda b: ui_open_desktop(b["id"]),
     "gen-start": lambda b: ui_gen_start(b),
     "gen-stop": lambda b: ui_gen_stop(),
+    "gen-saveway": lambda b: ui_gen_saveway(b),
     "save-token": lambda b: ui_save_token(b),
     "models-add": lambda b: ui_models_add(b),
     "models-import": lambda b: ui_models_import(b),
@@ -3890,7 +3881,6 @@ def ui_shutdown():
     """Asked to stop, by a newer SMACLE that wants to take over."""
     print("A newer SMACLE is taking over; this one stops.")
     ui_close_tunnel()
-    ui_close_desktop()
     if _server["obj"] is not None:
         threading.Thread(target=_server["obj"].shutdown, daemon=True).start()
     return "stopping"
@@ -3968,7 +3958,6 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._json(lambda: {
                 "setup": ui_setup_state(),
                 "tunnel": ui_tunnel_state(),
-                "hide_uv_notice": bool(load_settings().get("hide_uv_notice")),
                 "auto_stop": ui_auto_stop_state(),
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
@@ -4117,7 +4106,6 @@ def cmd_ui():
         pass
     finally:
         ui_close_tunnel()
-        ui_close_desktop()
         server.server_close()
         if _read_lock().get("token") == UI_TOKEN:   # only remove our own lock
             try:
@@ -4151,8 +4139,9 @@ GEN_PAGE = r"""<!doctype html>
   footer { color:var(--muted); font-size:12px; margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
   header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
   h1 { font-size:20px; margin:0; } h2 { font-size:14px; margin:0 0 8px; }
-  .grid { display:grid; grid-template-columns: 420px 1fr; gap:14px; align-items:start; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  /* the right column may shrink (minmax(0, ...)), so nothing is pushed past the window's edge (the author, 21 Nov) */
+  .grid { display:grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap:14px; align-items:start; }
+  @media (max-width: 980px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
   .row > label { flex:0 0 92px; color:var(--muted); font-size:13px; }
@@ -4183,7 +4172,7 @@ GEN_PAGE = r"""<!doctype html>
   .savefolder { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; }
   .savefolder > span { flex:0 0 100%; }
   .savefolder input { flex:1 1 auto; min-width:0; }
-  .saveway input[type=radio] { width:auto; padding:0; margin:3px 0 0; flex:0 0 auto; border:0; }
+  .saveway input[type=radio], .saveway input[type=checkbox] { width:auto; padding:0; margin:3px 0 0; flex:0 0 auto; border:0; }
   .row > label.previewpick { flex:0 0 auto; display:flex; gap:6px; align-items:center; white-space:nowrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
   .notice { margin-top:8px; padding:8px 10px; border:1px solid var(--line); border-left:3px solid var(--accent);
@@ -4308,6 +4297,9 @@ GEN_PAGE = r"""<!doctype html>
           <div class="savefolder"><span class="muted">Saved in</span>
             <input id="outfolder" spellcheck="false" title="A full folder path on this PC. Empty = the default folder.">
             <button onclick="saveFolder()">Save</button></div>
+          <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:6px 0"><input type="checkbox" id="keep_meta" style="margin-top:3px">
+            <span>Save the settings, prompt and workflow inside each image (so you can see later how it was made). Untick it
+            before sharing images: then they carry only the picture.</span></label>
           <div class="muted" style="font-size:12px">Images made another way on the instance (for example in ComfyUI's own
             screen) are brought here too while the tunnel is open, and removed there.</div>
         </div>
@@ -4629,6 +4621,7 @@ function settings() {
     steps: v("steps"), cfg: v("cfg"), width: v("width"), height: v("height"), seed: v("seed") || -1,
     batch_size: v("batch_size"), batch_count: v("batch_count"), positive: v("positive"), negative: v("negative"),
     ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
+    keep_meta: document.getElementById("keep_meta").checked,
     loras: [...document.querySelectorAll("#loras .lora")].map(d => ({ name: d.querySelector("select").value,
       weight: parseFloat(d.querySelector("input.w").value) || 0 })) };
 }
@@ -4640,8 +4633,11 @@ async function load() {
   const s = opts.settings;
   fill("model", opts.checkpoints, s.model); fill("sampler", opts.samplers, s.sampler); fill("scheduler", opts.schedulers, s.scheduler);
   fillOpt("text_encoder", opts.text_encoders, s.text_encoder);
-  fillUpscalers(s.upscaler);
+  fillUpscalers("");                         // upscaling starts at "none" every time (the author's choice)
+  document.getElementById("keep_meta").checked = s.keep_meta !== false;
   fill("te_type", opts.te_types, s.te_type);
+  for (const id of ["ws_save", "ws_save_off", "keep_meta"])
+    document.getElementById(id).onchange = () => { const o = settings(); act("gen-saveway", { ws_save: o.ws_save, keep_meta: o.keep_meta }).catch(() => {}); };
   { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
     w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
     const f = document.getElementById("outfolder"); f.value = opts.folder; f.placeholder = opts.default_folder;
@@ -4978,8 +4974,8 @@ async function gmState() {
   const active = s.models.filter(m => m.status === "downloading" || m.status === "queued" || (m.status === "failed" && m.error));
   document.getElementById("gm-dl").innerHTML = active.map(m =>
     '<div class="muted" style="margin:4px 0">' + (m.status === "failed" ? '<span class="bad">' + esc(m.filename) + ": " + esc(m.error) + "</span>"
-      : esc(m.filename) + ": " + (m.status === "queued" ? "waiting" : (m.size ? Math.round(100 * m.done / m.size) + "%" : gmSize(m.done)) +
-        (m.speed ? " · " + (m.speed / 1048576).toFixed(1) + " MB/s" : ""))) + "</div>").join("");
+      : esc(m.filename) + ": " + (m.status === "queued" ? (m.starting != null && m.retry_in == null ? "starting… " + m.starting + " s" : "waiting") : (m.size ? Math.round(100 * m.done / m.size) + "%" : gmSize(m.done)) +
+        (m.speed ? " · " + (m.speed / 1048576).toFixed(1) + " MB/s" : "")) + (m.note ? " · " + esc(m.note) : "")) + "</div>").join("");
   if (gm.wasBusy && !s.busy) reloadLists(true);
   gm.wasBusy = s.busy;
   clearTimeout(gm.timer);
@@ -5200,22 +5196,6 @@ UI_PAGE = r"""<!doctype html>
     <div id="setup-body" class="muted">Checking…</div>
   </section>
 
-  <section class="card notice" id="uv-notice" style="display:none">
-    <h2>Disk space you pay for</h2>
-    <p>A fresh ComfyUI install leaves a download cache of roughly <b>23 GB</b> on the instance.
-       That is paid storage for as long as the instance exists. Cleaning it is safe:
-       anything needed is simply downloaded again.</p>
-    <p class="muted">Good to know: Stability Matrix's own <i>Purge automatically</i> setting only cleans the
-       cache on the machine where that Stability Matrix runs. If it runs on the instance, switching it on
-       there helps. Stability Matrix on your own PC cannot clean the instance's cache; that is what
-       SMACLE's button is for.</p>
-    <div class="row">
-      <span class="muted">Each instance below has a <b>Clean download cache</b> button.</span>
-      <span class="grow"></span>
-      <button onclick="act('hide-uv-notice').then(refresh)">Don't show this again</button>
-    </div>
-  </section>
-
   <section class="card" id="autostop">
     <h2>Automatic stop</h2>
     <div class="row">
@@ -5235,8 +5215,10 @@ UI_PAGE = r"""<!doctype html>
       <b>CAREFUL: you can lose your instance for the time being!</b><br>
       Once it is stopped, anyone can rent its GPU. You then cannot start it again until that GPU is
       free, which can take hours. Your files stay on its disk, but you cannot use the instance meanwhile.
-      <div class="muted" style="font-size:13px; margin-top:6px">Not gone for good, though: Vast.ai starts it
-        again by itself once the GPU is free, and nothing on it is lost.</div>
+      <div class="muted" style="font-size:13px; margin-top:6px">Not gone for good while your balance lasts: Vast.ai
+        starts it again by itself once the GPU is free, and nothing on it is lost. A stopped instance still costs
+        storage. If your balance runs out, Vast.ai stops your instances, and after a short grace period it deletes
+        them with everything on them, unless Vast.ai can charge a payment card saved on your account for the shortfall.</div>
     </div>
   </section>
 
@@ -5293,8 +5275,14 @@ UI_PAGE = r"""<!doctype html>
       <div class="row" style="margin:8px 0 0">
         <button title="Ticks every model that is not on the instance yet" onclick="act('models-select-all',{selected:true,ids:(mState?mState.models:[]).filter(m=>m.status!=='present'&&m.status!=='done').map(m=>m.id)}).then(loadModels)">Select all</button>
         <button onclick="act('models-select-all',{selected:false}).then(loadModels)">Deselect all</button>
-        <span class="grow"></span><label class="muted">Sort
-          <select id="m-sort" onchange="mSortSet(this.value)">
+        <span class="grow" style="flex-basis:0"></span><label class="muted">Show
+          <select id="m-filter" style="width:auto" onchange="mFilterSet(this.value)">
+            <option value="all">all</option>
+            <option value="on">on the instance</option>
+            <option value="off">not on the instance</option>
+          </select></label>
+        <label class="muted">Sort
+          <select id="m-sort" style="width:auto" onchange="mSortSet(this.value)">
             <option value="status">on the instance and ticked first</option>
             <option value="size">size, biggest first</option>
             <option value="type">type</option>
@@ -5493,10 +5481,9 @@ function idleText(id) {
 }
 function waitText(t, id) {
   const c = t.comfy;
-  if (c === "missing")
-    return '<span class="bad">ComfyUI was not found on this instance. If the instance has only just started, wait a minute, ' +
-           'then close and reopen the tunnel. On a Stability Matrix image: install ComfyUI once with Stability Matrix ' +
-           'in the instance\'s desktop (Vast.ai: the instance\'s port 3000 link).</span> ';
+  if (c === "notemplate")
+    return '<span class="bad">This instance does not run Vast.ai\'s ComfyUI template (the template named "ComfyUI", ' +
+           'image vastai/comfy). SMACLE works with that template only: rent an instance with it.</span> ';
   if (c === "crashed")
     return '<span class="bad">' + esc(t.problem || "ComfyUI stopped while starting.") + '</span> ';
   if (t.timeout)
@@ -5537,7 +5524,7 @@ function renderInstances(rows, t) {
           '<button title="Stop and start ComfyUI on the instance, e.g. after installing a Python package" onclick="act(\'comfy-restart\',{id:\'' + i.id + '\'}).then(refresh)">Restart ComfyUI</button>' +
           (state.attention_used ? ' <span class="muted" title="What ComfyUI itself says in its log on the instance">Attention in use: <b>' +
                                   esc(state.attention_used) + '</b></span>' : '')
-        : '<button class="primary" onclick="act(\'tunnel-open\',{id:\'' + i.id + '\'}).then(refresh)">Open tunnel to ComfyUI</button>';
+        : '<button class="primary" onclick="openTunnel(\'' + i.id + '\', this)">Open tunnel to ComfyUI</button>';
     } else if (i.running) {
       tunnel = '<span class="muted">No SSH on this instance yet (still starting, or the template lacks SMACLE\'s SSH set-up).</span>';
     }
@@ -5555,26 +5542,21 @@ function renderInstances(rows, t) {
       '<div class="row" style="margin-top:8px">' +
         (i.running ? '<button onclick="stopInstance(\'' + i.id + '\')">Stop instance</button>'
                    : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start instance</button>') +
-        (i.running && i.ssh ? (i.kind === "vast" ? "" :          // Vast.ai's own ComfyUI image has no desktop
-                                '<button onclick="openDesktop(\'' + i.id + '\')" title="The instance\'s own desktop (KasmVNC), through the private tunnel">Open instance desktop</button>') +
-                              '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
-                              '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' +
-                              '<button onclick="uv(\'' + i.id + '\')">Clean download cache</button>' : "") +
+        (i.running && i.ssh ? '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
+                              '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' : "") +
         '<div style="flex-basis:100%; display:flex; justify-content:flex-end">' +    // always its own line: same place for every kind
           '<button class="danger" onclick="destroy(\'' + i.id + '\')">Delete instance</button></div>' +
       '</div></div>';
   }).join("");
 }
 
-async function openDesktop(id) {
-  // Open the tab straight away (browsers block tabs opened later), then point it at the desktop.
-  const tab = window.open("", "_blank");
-  if (tab) tab.document.write('<body style="font:16px system-ui;background:#151514;color:#ededea;padding:40px">Opening the instance desktop…</body>');
-  say("Opening the instance desktop…", "ok");
-  try {
-    const r = await act("desktop-open", { id });
-    if (tab) tab.location = r.url; else window.open(r.url, "_blank");
-  } catch (e) { if (tab) tab.close(); }
+async function openTunnel(id, btn) {
+  // The first time per instance SMACLE looks at it over SSH before the tunnel opens: say so, it can take a while.
+  if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  say("Opening the tunnel. SMACLE first checks the instance over SSH; that usually takes a few seconds, " +
+      "but can take up to a minute.", "ok");
+  try { await act("tunnel-open", { id }); } catch (e) { if (btn) { btn.disabled = false; btn.textContent = "Open tunnel to ComfyUI"; } }
+  refresh();
 }
 async function fetchHome(id) {
   say("Bringing images home…", "ok");
@@ -5585,12 +5567,6 @@ async function outputs(id) {
   if (!info.files) { say("There are no generated images on this instance.", "ok"); return; }
   if (confirm(info.files + " generated file(s), about " + info.mb + " MB, are on the instance.\n\nDelete them there WITHOUT bringing them home first? Images that are not on this PC yet are lost. Files on this PC are not touched."))
     await act("outputs-delete", { id });
-}
-async function uv(id) {
-  const info = await act("uv-info", { id });
-  if (info.mb < 1) { say("The download cache on this instance is already empty.", "ok"); return; }
-  if (confirm("The download cache takes about " + info.mb + " MB of paid storage.\n\nClean it now? Anything needed is simply downloaded again."))
-    await act("uv-clean", { id });
 }
 async function destroy(id) {
   // First: what is on the instance, and what should a next instance get back?
@@ -5648,8 +5624,6 @@ async function refresh() {
     if (!state.disclaimer_accepted) showDisclaimer();
     if (!state.setup.api_key) { document.getElementById("instances").textContent = "Set your API key first."; return; }
     const rows = await get("/api/instances");
-    document.getElementById("uv-notice").style.display =
-      (!state.hide_uv_notice && rows.some(i => i.running)) ? "block" : "none";
     renderInstances(rows, state.tunnel);
     if (state.tunnel.open && !state.tunnel.ready && !state.tunnel.timeout) setTimeout(refresh, 3000);
   } catch (e) { say(e.message, "bad"); }
@@ -5774,6 +5748,9 @@ async function installSage() {
 let mState = null, mChecked = false, mTimer = null, mShowAll = false, mOpenedOnce = false;
 let mSort = "status"; try { mSort = localStorage.getItem("smacle-model-sort") || "status"; } catch (e) {}
 function mSortSet(v) { mSort = v; try { localStorage.setItem("smacle-model-sort", v); } catch (e) {} loadModels(); }
+let mFilter = "all"; try { mFilter = localStorage.getItem("smacle-model-filter") || "all"; } catch (e) {}
+function mFilterSet(v) { mFilter = v; try { localStorage.setItem("smacle-model-filter", v); } catch (e) {} loadModels(); }
+const mHere = m => m.status === "present" || m.status === "done";     // on the instance
 function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : "size unknown"; }
 async function loadModels() {
   try { mState = await get("/api/models"); } catch (e) { return; }
@@ -5798,8 +5775,10 @@ async function loadModels() {
     const big = (a, b) => (b.size || 0) - (a.size || 0);
     const how = { status: (a, b) => rank(a) - rank(b), size: big, type: (a, b) => typ(a) - typ(b),
                   typesize: (a, b) => typ(a) - typ(b) || big(a, b) }[mSort] || ((a, b) => rank(a) - rank(b));
-    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) => how(a[0], b[0]) || a[1] - b[1]).map(x => x[0]);
+    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) => how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
+      .filter(m => mFilter === "all" || (mFilter === "on") === mHere(m));
     document.getElementById("m-sort").value = mSort;
+    document.getElementById("m-filter").value = mFilter;
     const shown = mShowAll ? ordered : ordered.slice(0, 10);
     el.innerHTML = shown.map(m => {
       const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
@@ -5807,12 +5786,14 @@ async function loadModels() {
         : m.stopping && (m.status === "downloading" || m.status === "queued") ? '<span class="muted">stopping…</span>'
         : m.status === "downloading" ? '<span class="warn" style="white-space:nowrap">' + (m.size ? pct + "%" : gbs(m.done)) +
             (m.speed ? " &middot; " + (m.speed / 1048576).toFixed(1) + " MB/s" : "") + "</span>"
-        : m.status === "queued" ? '<span class="muted">waiting</span>'
+        : m.status === "queued" ? '<span class="muted">' + (m.retry_in != null ? "no answer, again in " + m.retry_in + " s"
+            : m.starting != null ? "starting on the instance… " + m.starting + " s" : "waiting") + '</span>'
         : m.status === "failed" ? '<span class="bad" title="' + esc(m.error || "") + '">failed</span>'
         : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
       // a grid, so every column has a fixed place and nothing wraps onto its own line
       return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
-        '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">' +
+        (mHere(m) ? '<input type="checkbox" disabled title="Already on the instance: nothing to download">'
+          : '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
         '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + " &middot; " + gbs(m.size) + "</span></span>" +
         '<select style="width:100%" onchange="act(\'models-update\',{id:\'' + m.id + '\',category:this.value}).then(loadModels)">' +
           s.categories.map(c => '<option' + (c === m.category ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
@@ -5825,17 +5806,20 @@ async function loadModels() {
         (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) +
           '</b></span> <button onclick="act(\'models-take-update\',{id:\'' + m.id + '\'}).then(loadModels)">Add newer version</button></div>' : "") +
         (m.status === "failed" && m.error ? '<div class="bad" style="grid-column:1/-1; font-size:13px">' + esc(m.error) + "</div>" : "") +
+        (m.note && !m.stopping ? '<div class="warn" style="grid-column:1/-1; font-size:13px">' + esc(m.note) + "</div>" : "") +
         (m.alts && m.alts.length ? '<div class="row" style="grid-column:1/-1; font-size:13px; margin:4px 0 0">' +
           '<select id="alt-' + m.id + '" class="grow">' + m.alts.map(a => '<option value="' + a.version_id + '">' + esc(a.name) +
             (a.base ? " (" + esc(a.base) + ")" : "") + (a.base && a.base === m.base ? " - same base model" : "") + "</option>").join("") + "</select>" +
           '<button onclick="act(\'models-take-alt\',{id:\'' + m.id + '\',version:document.getElementById(\'alt-' + m.id + '\').value}).then(loadModels)">Use this version instead</button></div>' : "") +
         "</div>";
     }).join("") +
-    (s.models.length > 10
+    (!ordered.length ? '<div class="muted" style="padding:6px 0">' +
+        (mFilter === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
+    (ordered.length > 10
       ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
-        (mShowAll ? "Showing all " + s.models.length + " models." : "Showing the first 10 of " + s.models.length + " models.") +
-        " For a big library, Stability Matrix's own Checkpoint Manager on the instance desktop is the better place.</span>" +
-        '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + s.models.length) + "</button></div>"
+        (mShowAll ? "Showing all " + ordered.length + " models." : "Showing the first 10 of " + ordered.length + " models.") +
+        "</span>" +
+        '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + ordered.length) + "</button></div>"
       : "");
   }
   const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
@@ -5849,6 +5833,9 @@ async function loadModels() {
   if (sel.length && s.storage_cost) sum += " &middot; storage about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + "/month while the instance exists";
   if (sel.length && s.down_cost) sum += " &middot; download traffic about $" + (total / 1073741824 * s.down_cost).toFixed(2);
   if (!s.instance) sum += ' &middot; <span class="warn">no running instance to download to</span>';
+  if (s.models.some(m => m.status === "downloading"))
+    sum += ' &middot; <span class="muted">progress and speed are updated every ' + s.poll + ' seconds (each look is a ' +
+           'separate connection to the instance)</span>';
   document.getElementById("m-sum").innerHTML = sum;
   document.getElementById("m-go").disabled = !sel.length || !s.instance;
   if (s.instance && !mChecked) { mChecked = true; act("models-check").then(loadModels).catch(() => {}); }
@@ -6031,10 +6018,8 @@ def cmd_billing():
 # ---------------------------------------------------------------------------------------------------------------
 READY_WORDS = "To see the GUI go to"
 # ComfyUI logs the folder of every model it loads (comfy/storage.py: "Model storage policy: ... paths=[...]",
-# with os.path.realpath). Stability Matrix's image keeps models in Data/Models/<category>; Vast.ai's image in
-# ComfyUI/models/<folder>.
-MODEL_LOADED = re.compile(r"paths=\['[^']*/(?:Models/(?:StableDiffusion|DiffusionModels)|"
-                          r"models/(?:checkpoints|diffusion_models))/([^']+)'\]")
+# with os.path.realpath). On Vast.ai's template that is ComfyUI/models/<folder>.
+MODEL_LOADED = re.compile(r"paths=\['[^']*/models/(?:checkpoints|diffusion_models)/([^']+)'\]")
 PACKAGE_CLEAN_MINUTES = 3
 _announced = set()
 
@@ -6160,7 +6145,7 @@ def cost_ticker(instance_id):
 
 def package_tunnel_command(instance_id, port):
     options, target = ssh_target(instance_id)
-    return ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (port, remote_comfy_port(instance_id)),
+    return ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (port, COMFY_REMOTE_PORT),
                                 "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
                                 # quiet: otherwise every knock while ComfyUI is still starting
                                 # prints "channel N: open failed: connect failed: Connection refused"
@@ -6260,7 +6245,7 @@ def follow_log(instance_id):
     base = ["ssh"] + options + ["-T", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", target]
     backlog = 15
     while True:
-        cmd = base + [follow_log_command(comfy_log_path(instance_id), backlog)]
+        cmd = base + [follow_log_command(COMFY_LOG, backlog)]
         backlog = 0                       # after a dropped connection: only new lines, no repeats
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         pending = b""
@@ -6285,11 +6270,11 @@ def follow_log(instance_id):
         time.sleep(5)                     # connection dropped: follow again
 
 
-def package_clean_script(instance_id):
+def package_clean_script():
     """Only ComfyUI's temp folder: a launcher's workflow that ends with a PreviewImage node (Stability Matrix's
     Inference does) writes there, and the launcher fetches its copy right away. The output folder is left
     alone, so images made another way are never deleted from here."""
-    dirs = " ".join(shlex.quote(d) for d in output_dirs(instance_id) if d.rstrip("/").endswith("/temp"))
+    dirs = " ".join(shlex.quote(d) for d in OUTPUT_DIRS if d.rstrip("/").endswith("/temp"))
     return ("for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' "
             "-mmin +%d -print -delete; done 2>/dev/null | wc -l" % (dirs, PACKAGE_CLEAN_MINUTES))
 
@@ -6299,7 +6284,7 @@ def package_clean(instance_id):
     while True:
         time.sleep(60)
         try:
-            code, out = run_remote(instance_id, package_clean_script(instance_id), timeout=60)
+            code, out = run_remote(instance_id, package_clean_script(), timeout=60)
             count = _last_line(out, str.isdigit)
             if code == 0 and count.isdigit() and int(count):
                 print("[SMACLE] Removed %s image(s) older than %d minutes from the instance's temp folder "
@@ -6432,25 +6417,26 @@ def run_package(argv, before_ready=None):
         print("Several instances are running; using instance %s." % iid, flush=True)
     print("Starting ComfyUI on instance %s if needed ..." % iid, flush=True)
     try:
-        kind = instance_kind(iid)
-        used = ("--port", "--preview-method") if kind == "vast" else ("--port",)
+        used = ("--port", "--preview-method")
         ignored = unused_launch_options(argv, used)
         taken = used_launch_options(argv, used)
         if taken:
             print("Launch options used by SMACLE: %s" % " ".join(taken), flush=True)
         if ignored:
             print("Launch options not used by SMACLE: %s" % " ".join(ignored), flush=True)
-        if kind == "vast":
-            # first everything ComfyUI reads at start (RES4LYF, attention, preview), then at most one restart
-            code, out = run_remote(iid, vast_prepare_script(), timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
-            _vast_prepare_report(iid, out)
-            vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway="R4LINSTALLED" in out)
+        # first everything ComfyUI reads at start (RES4LYF, attention, preview), then at most one restart
+        code, out = run_remote(iid, vast_prepare_script(), timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+        if "NOTEMPLATE" in out:
+            sys.exit(NOT_TEMPLATE)
+        if code in (124, 255):
+            raise SystemExit("%s%s" % (out.strip()[-200:] or "no answer", ssh_key_hint(out)))
+        _vast_prepare_report(iid, out)
+        vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway="R4LINSTALLED" in out)
         state = start_comfy(iid)
     except SystemExit as err:
         sys.exit("Could not reach instance %s over SSH: %s%s" % (iid, err, ssh_busy_hint(str(err))))
-    if state == "missing":
-        sys.exit("ComfyUI was not found on instance %s. If it has only just started, wait a minute and launch again; "
-                 "on a Stability Matrix image, install ComfyUI once with Stability Matrix there." % iid)
+    if state == "notemplate":
+        sys.exit(NOT_TEMPLATE)
     if state == "failed":
         sys.exit("ComfyUI could not be started on instance %s (see above)." % iid)
     proc = subprocess.Popen(package_tunnel_command(iid, port), stdin=subprocess.DEVNULL)
@@ -6522,7 +6508,7 @@ def main(argv):
     needs_id = {"stop": cmd_stop, "start": cmd_start, "destroy": cmd_destroy,
                 "ssh-attach": cmd_ssh_attach,
                 "tunnel": lambda i: cmd_tunnel(i, local_port),
-                "clean-outputs": cmd_clean_outputs, "uv-clean": cmd_uv_clean}
+                "clean-outputs": cmd_clean_outputs}
     if cmd in ("version", "--version", "-v"):
         print("SMACLE version %s" % VERSION)
     elif cmd == "status":
@@ -6531,16 +6517,12 @@ def main(argv):
         cmd_stop_all()
     elif cmd == "volumes":
         cmd_volumes()
-    elif cmd == "templates":
-        cmd_templates()
     elif cmd == "ssh-keys":
         cmd_ssh_keys()
     elif cmd == "billing":
         cmd_billing()
     elif cmd == "ssh-setup":
         cmd_ssh_setup()
-    elif cmd == "pubkey":
-        cmd_pubkey()
     elif cmd == "shell":
         rest = argv[2:]
         if rest and rest[0].isdigit():

@@ -5,6 +5,149 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.67.0 - 21 November 2026
+- **Lines about SSH in the log carry the time of day** ("[20:57:18] Tunnel: …"): the tunnel's check, downloads that
+  wait for an answer, and auto-start (the author's wish, to line them up with what he saw).
+- **When the instance does not answer over SSH before the tunnel opens, SMACLE takes one closer look**, in the
+  background: a connection with `ssh -v`, and the log says how far it got and when ("connected after 0.1 s, greeting
+  from the server after 0.3 s, key exchange started after 0.3 s; no further step within 60 s"). Only the names of the
+  steps are logged, never ssh's own lines (they hold paths and addresses). At most once every 5 minutes per instance.
+  Why: on 21 November SSH hung for minutes while the instance answered over plain HTTP at once; this shows where.
+- Tested: 2 new checks (187 in total): the look with a fake ssh that stops after the key exchange started (the steps
+  and times named, nothing of ssh's own lines, not repeated within 5 minutes), and the time on the lines. The step
+  names follow OpenSSH's own debug messages; not yet seen with Windows' OpenSSH or on a real instance.
+
+## 0.66.3 - 21 November 2026
+- The stop question's warning no longer says only "nothing on it is lost" (the author: that could be read as "safe
+  forever"). It now adds: while your balance lasts; a stopped instance still costs storage; when the balance runs out
+  Vast.ai stops your instances and, after a short grace period, deletes them with everything on them, unless Vast.ai can
+  charge a payment card saved on the account (Vast.ai's docs say "credit card"; the screen avoids that word, because
+  many debit cards also carry a card network logo and are easily taken for credit cards, the author's remark) (Vast.ai's billing pages, docs/SOURCE_REFERENCES.md #37).
+- Tested: all 185 checks; text only. Not yet seen on screen.
+
+## 0.66.2 - 21 November 2026
+- **Opening the tunnel says what it is doing.** The first time per instance SMACLE checks it over SSH before the
+  tunnel opens, which usually takes seconds but can take up to a minute; until now the button just sat there. Now
+  the button says "Opening…" and the message line says why it can take a while (the author, 21 November 2026, after
+  waiting and getting "timed out"). When the instance does not answer in time the message says so in plain words
+  ("running, but did not answer over SSH within a minute … try again in a moment"), and the log notes it, with how
+  long it took; a slow answer (over 10 s) is logged too, for the open puzzle about SSH.
+- Tested: 1 new check (185 in total); the button in a real browser with a simulated slow instance. Not yet seen on a
+  real instance.
+
+## 0.66.1 - 21 November 2026
+- While a download runs, the line under the model list says that progress and speed are updated every 10 seconds,
+  and why (each look is a separate connection to the instance). The author's wish.
+- Seen on a real instance (21 November 2026, 0.66.0): "Delete on instance", the download of the same model again
+  (an old pid file of the earlier download did not get in the way), "on instance" without a tick, the Show filter,
+  and a large download showing percentage and speed.
+- Tested: 1 new check (184 in total). Not yet seen in a browser.
+
+## 0.66.0 - 21 November 2026
+- **A model that is on the instance shows no tick in your model list** (the author's wish): there is nothing to
+  download, so its box is greyed out ("Already on the instance"). Whether it belongs to your set is kept: when it is
+  deleted from the instance it shows ticked again, and a fresh instance still gets your whole set back in one go.
+- **Show: all / on the instance / not on the instance**, next to Sort above the list; remembered in this browser.
+  "Show all" and the count follow the chosen filter.
+- Tested: 1 new check (183 in total). In a real browser (Chromium, simulated SMACLE with three models, one on the
+  instance): no tick on that one (greyed out), the others as stored, the summary counting only the ticked one; the
+  filter showing one and two rows, and kept after a reload; Show and Sort on one line. Not yet seen on a real instance.
+
+## 0.65.0 - 21 November 2026
+- **One kind of instance: Vast.ai's own ComfyUI template** (image `vastai/comfy`). The Stability Matrix image with an
+  SSH server is no longer supported (the author: it is never used again; Vast.ai's template on the rented machine and
+  Stability Matrix on your own PC, which is to see SMACLE as an Inference backend, make it unnecessary). Gone with it:
+  the instance's desktop (button, tunnel on port 8191), "Clean download cache" and its notice (Stability Matrix's uv
+  cache), SMACLE starting ComfyUI itself from Stability Matrix's `Data/Packages`, Stability Matrix's model and image
+  folders, the look at which kind an instance is (also the background one of 0.64.0), and the test commands
+  `smacle templates` and `smacle pubkey` (both only for that image's own template).
+- **Another image is named as such.** Before the tunnel opens, SMACLE looks once per instance whether it runs the
+  template (one SSH call, as the kind look did); every start and restart script checks it again first, at no extra
+  cost. On another image the screen, the log and package mode say: "This instance does not run Vast.ai's ComfyUI
+  template … SMACLE works with that template only", and nothing else is done there. That first look still catches a
+  refused key and opens the "Attach SMACLE's key" section by itself, as before; package mode now also points to that
+  button when the key is refused.
+- The instance's folders, port and log are plain constants now (`COMFY_DIR`, `COMFY_REMOTE_PORT`, `COMFY_LOG`,
+  `MODELS_ROOT`, `OUTPUT_DIRS`, `FETCH_DIRS`); `model_folder`, `_remote_path` and the image-folder commands no longer
+  take an instance. Downloads no longer need any SSH call to know where a file goes.
+- SMACLE for Stability Matrix 0.12.0 (see CHANGELOG_SM.md): the same, and the mirror's embeddings and custom nodes
+  are now read from ComfyUI's own folders on the template.
+- Documents: README, GETTING_STARTED, the developer brief and CLAUDE.md describe the template only; the brief's
+  section on building a Stability Matrix image with an SSH server is gone (it is in the history of this file and of
+  git).
+- Tested: 182 checks (`tests/test_instance_kinds.py` is `tests/test_template.py` now). New: the template check first
+  in every start script, the tunnel after one look per instance, another image named at the start, the restart, the
+  tunnel button and in package mode, a refused key in package mode, three looks at once making one SSH call, no SSH
+  call in the instance list, no desktop or cache buttons left, and the stand-in's embeddings and custom nodes found
+  in a local copy of the template's folders. Checks that were only about the Stability Matrix image are gone. In a
+  real browser (Chromium, simulated SMACLE behind it): the instance row without the desktop and cache buttons and
+  without errors; "Open tunnel" on a simulated instance that refuses the key shows the hint and opens the key
+  section; on a simulated other image it shows the template sentence. Not yet seen on a real instance.
+
+## 0.64.0 - 21 November 2026
+- **A moment without an answer no longer makes a download "failed".** Seen on 21 November 2026: "Could not look at
+  instance … over SSH: timed out" next to an upscaler that had not even been started; SMACLE had asked the instance
+  which kind it is, got no answer, and gave up on the download. Now, when SSH does not get through (a time-out, or a
+  dropped or refused connection) before a download runs, the download waits and tries again after 15, 30 and then
+  every 60 seconds; the list says "no answer, again in … s" with the reason underneath. After a start without a clear
+  answer, the next try first asks whether the download runs (its own process, not only its pid file: an older
+  download of the same model leaves one behind) and follows it when it does. Only after ten minutes without any
+  answer is it given up, with a message that says it may have started anyway. A refused key ("Permission denied")
+  is not a moment without an answer: that still fails at once, with the reason.
+- **A running download whose progress look gets no answer goes on.** The list says "No answer from the instance for
+  … s; the download itself goes on there", and the note goes once the instance answers again (the log says so too).
+  Before, the progress simply stood still. The same when Vast.ai itself cannot be reached for a moment (SMACLE asks it
+  for the instance's address).
+- **Your tokens are put on the instance by the first download that needs them**, not by pressing "Download selected
+  to instance": the button no longer waits for the instance (up to a minute). The result is now checked: before, a
+  failed hand-over went unnoticed and showed up later as "this model needs a token".
+- **Cancel while the instance does not answer** cancels at once, and stops a start that may have got through.
+- **The check after each download could stop the download queue** when the instance did not answer (the queue then
+  stood still until SMACLE was restarted). It no longer can.
+- **The desktop button only where there is a desktop.** SMACLE learns an instance's kind in the background as soon as
+  it runs (one SSH call; again a minute later when it gets no answer), so on Vast.ai's image the button goes before
+  anyone presses it; and the desktop is refused there. Seen on 21 November 2026: a desktop tunnel opened to Vast.ai's
+  image, which has none, because the kind was not known yet. Several questions at the same moment about an
+  instance's kind now share one SSH call.
+- Vast.ai being out of reach or too busy is now a "no answer right now" (`NoAnswer`, still a `SystemExit`, so every
+  other place behaves as before); only the download queue tells it apart and waits.
+- Documents: README and GETTING_STARTED brought in line with the program (route A tried end to end and the one to
+  start with; attaching the key to an existing instance from the screen; Linux without a terminal; "private for now"
+  gone; what a download's "no answer" means). Stability Matrix's developers are named as such instead of by name.
+- Tested: 13 new checks (186 in total), each failing on 0.63.2 first where it describes a fix: no answer to the kind
+  question, then a start and a finished download; no answer to a progress look; a refused key; the ten-minute limit;
+  Cancel while waiting; Vast.ai out of reach during a download; the token hand-over (no answer, other error); no SSH
+  in the button; the list's note; the kind learned in the background and the desktop refused; three kind questions
+  at once making one SSH call. Two older checks were adapted (they set Cancel before the start; a Cancel while
+  waiting now cancels instead of starting first). The pages' scripts were syntax-checked; the notes in the list
+  were not looked at in a browser. Not yet seen on a real instance.
+
+## 0.63.2
+
+Fixed:
+- SMACLE Generate: "Straight to this PC" / "Via the instance" and the tick box for generation data are remembered
+  the moment they are clicked. Before, they were only saved when Generate was pressed, so closing the screen without
+  generating brought back the old choice.
+
+Tested: 173 checks pass (one new). Not yet seen on a real instance.
+
+## 0.63.1
+
+Changed:
+- While a download is being started on the instance, the model list shows "starting on the instance… N s" instead of
+  "waiting", and the log window gets a line "Models: asking instance … to start …". Before, a start that hung on the
+  SSH connection looked exactly like a queue that never moved.
+
+Tested: all 172 checks pass. Not yet seen on a real instance.
+
+## 0.63.0 - 20 November 2026
+- **SMACLE Generate: save images with or without what made them.** Under "Where your images go" a tick box (on by default): "Save the settings, prompt and workflow inside each image". Untick it before sharing images: then they carry only the picture. With "Straight to this PC" SMACLE simply does not write the workflow into the image; with "Via the instance" it takes ComfyUI's text chunks (prompt, workflow) out of the PNG before saving it on this PC. The picture itself is untouched. Remembered like the other settings. Only for images made in SMACLE Generate; Stability Matrix's Inference saves its own images.
+- **A download whose start "timed out" is no longer given up too early** (seen on 20 November 2026: "could not start the download …: timed out", the model was marked failed, yet the file arrived on the instance: the command had run and only its answer was lost, as on 10 November). SMACLE now waits 8 seconds, looks whether the download runs, and follows it when it does; only when it does not run is it started once more. Fits the open puzzle in CLAUDE.md (many SSH connections at once right after SMACLE started); not proven.
+- SMACLE Generate's "Upscale with" starts at "none" every time Generate opens (the author's choice); it is no longer remembered from the last time. Refreshing the lists keeps the current choice.
+- **SMACLE Generate no longer runs off the right edge of a narrower window** (the author's screenshot: the Generate button and the image cut off). The right column may now shrink, the left one is 320-420 px wide, and below 980 px the page uses one column. Checked in Chromium from 700 to 1300 px wide with a large (upscaled) image: nothing past the window's edge (before: about 20 px past it at 905 px).
+- Documents: dragging an image into SMACLE Generate is dropped (the author: maybe on request later); list A in the brief is done.
+- Tested: 5 new checks (172 in total): a start that timed out and did not run (started once more), and one that ran anyway (followed, not started twice); text chunks taken out with the picture byte for byte the same; the websocket save with the box ticked and unticked; the tick box on, sent, and off in a real browser (Chromium). Verified by the author on a real instance (20 November 2026): with the box ticked the image carries the workflow (a `tEXt` chunk "prompt"), and the option works.
+
 ## 0.62.0 - 19 November 2026
 - **A crash of ComfyUI on start is recognised at once.** While the tunnel waits, SMACLE looks at ComfyUI's log every 10 seconds. When ComfyUI itself stopped with an error (a traceback through `main.py`, after its latest start, with no ready line after it), the instance says so straight away instead of "starting…" for 3 minutes. When the GPU is gone ("CUDA unknown error" and the like), it says that this is a problem of the rented machine: stop and start the instance, or report it to Vast.ai and rent another. Seen on 19 November 2026 on a real instance whose GPU had stopped answering (Vast.ai's own portal: "No GPU detected"). A custom node that fails to load is not taken for a crash.
 - **A half-minute countdown after "Attach SMACLE's key"**, then "Ready: open the tunnel now." (the author's wish: half a minute feels long without one).
@@ -226,7 +369,7 @@ Review by Claude Fable 5.2 (asked for by the user); every fix below was first re
 - Fields used, as documented by Civitai (developer.civitai.com): description (model, HTML), modelVersions.description, modelVersions.images.meta.
 
 ## 0.43.0 - 8 November 2026
-- Generate: new tick box under Seed and batch, "Send images straight here (nothing saved on the instance)". The workflow then ends with ComfyUI's own SaveImageWebsocket node (it ships with ComfyUI): the finished image comes back over the websocket the same way previews do, SMACLE saves it in your SMACLE folder, and nothing is written on the instance, so there is nothing to clean up there. SMACLE writes the workflow into the image ("prompt", as ComfyUI's own SaveImage does). Off by default for now; greyed out when the instance's ComfyUI lacks the node. Idea from Mohnjiles (Stability Matrix). If the connection drops exactly while an image is sent, that image is lost: there is no copy on the instance.
+- Generate: new tick box under Seed and batch, "Send images straight here (nothing saved on the instance)". The workflow then ends with ComfyUI's own SaveImageWebsocket node (it ships with ComfyUI): the finished image comes back over the websocket the same way previews do, SMACLE saves it in your SMACLE folder, and nothing is written on the instance, so there is nothing to clean up there. SMACLE writes the workflow into the image ("prompt", as ComfyUI's own SaveImage does). Off by default for now; greyed out when the instance's ComfyUI lacks the node. Idea from Stability Matrix's developers. If the connection drops exactly while an image is sent, that image is lost: there is no copy on the instance.
 
 ## 0.42.2 - 8 November 2026
 - "Delete images on instance" counted ComfyUI's empty marker file (_output_images_will_be_put_here) as an image, so it said "1 generated file, about 0 MB" when there were none, while bringing home rightly found nothing. The count, the delete and the testing command clean-outputs now leave that file out; the size is the size of the images themselves.
@@ -481,10 +624,10 @@ A review round: everything checked again, without assumptions (the user approved
 - New test command `billing`: shows only the balance and the fields `autobill_threshold`, `balance_threshold_enabled`, `balance_threshold`, to find out which one reflects Vast.ai's auto top-up (the user has it switched off). Nothing else from the account reply is printed.
 
 ## 0.13.0 - 7 November 2026
-- New on SMACLE's screen: a Costs line, refreshed every minute: money spent since SMACLE started (from the change in the Vast.ai account balance, so GPU, storage and bandwidth are all included), the current hourly rate of running instances, and the balance. Idea from Mohnjiles. Vast.ai's reply for the balance also contains the API key; SMACLE takes only the balance and never shows or logs the rest.
+- New on SMACLE's screen: a Costs line, refreshed every minute: money spent since SMACLE started (from the change in the Vast.ai account balance, so GPU, storage and bandwidth are all included), the current hourly rate of running instances, and the balance. Idea from Stability Matrix's developers. Vast.ai's reply for the balance also contains the API key; SMACLE takes only the balance and never shows or logs the rest.
 
 ## 0.12.1 - 7 November 2026
-- The download-cache notice is now accurate: Stability Matrix's own "Purge automatically" only cleans the cache on the machine where that Stability Matrix runs. SM on your own PC cannot clean the instance's cache; SMACLE's button does (pointed out by Mohnjiles).
+- The download-cache notice is now accurate: Stability Matrix's own "Purge automatically" only cleans the cache on the machine where that Stability Matrix runs. SM on your own PC cannot clean the instance's cache; SMACLE's button does (pointed out by Stability Matrix's developers).
 
 ## 0.12.0 - 7 November 2026
 - New: SMACLE's own screen. Double-click `smacle.bat` (or run `smacle ui`) and it opens in the browser at http://127.0.0.1:8190, served only on this PC. No typing needed:

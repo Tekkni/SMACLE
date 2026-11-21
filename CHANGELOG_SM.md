@@ -4,6 +4,17 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.12.0 - 21 November 2026
+- Vast.ai's ComfyUI template only, as SMACLE 0.65.0: the Stability Matrix image with an SSH server is no longer
+  supported (the author: Vast.ai's template plus Stability Matrix on your own PC make it unnecessary). Needs SMACLE
+  0.65.0 or newer (it says so otherwise).
+- The mirror's embeddings and custom nodes are read from ComfyUI's own folders on the template
+  (`models/embeddings`, `custom_nodes`). Until 0.11.2 they were looked for only in Stability Matrix's folders, which
+  the template does not have (read in the source; not noticed on a real instance).
+- Tested: the Anima link and the embeddings and custom-node look-ups in a local bash with the template's folders
+  (tests/test_package.py). Seen in Stability Matrix on a real instance of the template (21 November 2026, with SMACLE
+  0.65.0): launch, the preview restart, two Anima links, the mirror with 3 custom nodes, the ready line, the live log.
+
 ## 0.11.2 - 15 November 2026
 - A copyright line with the author's handle at the top (also in `smacle_sm_main.py`). Nothing else changed.
 

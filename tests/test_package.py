@@ -26,26 +26,21 @@ check(not wrong, "package mode starts only for `--port ...` or `package ...` (wr
 check(sm.launch_port(["--port", "8191"]) == 8191 and sm.launch_port(["--port=8192"]) == 8192
       and sm.launch_port([]) == 8188, "the port comes from --port, else ComfyUI's default 8188")
 
-# 2. Model names in ComfyUI's log, on both instance kinds (comfy/storage.py logs os.path.realpath)
-lines = {"sm": "Model storage policy: fast_disk=False paths=['/data/Models/StableDiffusion/a/x.safetensors']",
-         "sm-unet": "Model storage policy: fast_disk=False paths=['/data/Models/DiffusionModels/anima.safetensors']",
-         "vast": "Model storage policy: fast_disk=False paths=['/workspace/ComfyUI/models/checkpoints/y.safetensors']",
+# 2. Model names in ComfyUI's log (comfy/storage.py logs os.path.realpath)
+lines = {"vast": "Model storage policy: fast_disk=False paths=['/workspace/ComfyUI/models/checkpoints/a/y.safetensors']",
          "vast-unet": "Model storage policy: fast_disk=False paths=['/workspace/ComfyUI/models/diffusion_models/z.safetensors']"}
 found = {k: (sm.MODEL_LOADED.search(v) or [None, None])[1] for k, v in lines.items()}
-check(found == {"sm": "a/x.safetensors", "sm-unet": "anima.safetensors", "vast": "y.safetensors",
-                "vast-unet": "z.safetensors"}, "loaded models are recognised on both kinds: %s" % found)
+check(found == {"vast": "a/y.safetensors", "vast-unet": "z.safetensors"}, "loaded models are recognised: %s" % found)
 check(sm.MODEL_LOADED.search("paths=['/workspace/ComfyUI/models/loras/l.safetensors']") is None,
       "a LoRA is not taken for a model")
 check(sm.package_log_line("To see the GUI go to: http://127.0.0.1:18188") ==
       "[instance] ComfyUI on the instance is ready at: http://127.0.0.1:18188",
       "ComfyUI's own ready line is reworded, so the launcher only sees SMACLE's")
 
-# 3. Clean-up: only the temp folder, on both kinds; run the script in a local bash
-for kind, dirs in (("vast", ["/workspace/ComfyUI/output", "/workspace/ComfyUI/temp"]), ("sm", sm.OUTPUT_DIRS)):
-    sm._kinds["k"] = kind
-    script = sm.package_clean_script("k")
-    check(all((d in script) == d.rstrip("/").endswith("/temp") for d in dirs),
-          "%s: the clean-up looks only in the temp folder" % kind)
+# 3. Clean-up: only the temp folder; run the script in a local bash
+script = sm.package_clean_script()
+check(all((d in script) == d.rstrip("/").endswith("/temp") for d in sm.OUTPUT_DIRS),
+      "the clean-up looks only in the temp folder")
 root = HOME / "inst"
 for name in ("output", "temp"):
     (root / name).mkdir(parents=True)
@@ -53,8 +48,10 @@ for name in ("output", "temp"):
         (root / name / f).write_bytes(b"x")
     old = time.time() - 10 * 60
     os.utime(root / name / "old.png", (old, old))
-sm.output_dirs = lambda iid=None: [str(root / "output"), str(root / "temp")]
-out = subprocess.run(["bash", "-c", sm.package_clean_script("k")], capture_output=True, text=True).stdout.strip()
+real_output_dirs = sm.OUTPUT_DIRS
+sm.OUTPUT_DIRS = [str(root / "output"), str(root / "temp")]
+out = subprocess.run(["bash", "-c", sm.package_clean_script()], capture_output=True, text=True).stdout.strip()
+sm.OUTPUT_DIRS = real_output_dirs
 left = sorted(str(p.relative_to(root)) for p in root.rglob("*.png"))
 check(out == "1" and left == ["output/new.png", "output/old.png", "temp/new.png"],
       "the clean-up removes only old files in temp: %s, left %s" % (out, left))
@@ -78,7 +75,6 @@ os.environ["PATH"] = str(fake_bin) + os.pathsep + os.environ["PATH"]
 sm.get_instances = lambda: [{"id": 7, "actual_status": "running", "ssh_host": "h", "ssh_port": 2}]
 sm.ssh_target = lambda iid: ([], "root@instance")
 sm.start_comfy = lambda iid: "already"
-sm._kinds["7"] = "vast"
 sm.package_clean = lambda iid: None
 sm.cost_ticker = lambda iid: None                            # checked on its own below (13)
 real_preview = sm.vast_package_preview
@@ -128,22 +124,36 @@ try:
 except SystemExit as err:
     check("No running Vast.ai instance" in str(err.code), "no running instance: a clear sentence, exit code 1")
 
-# 7. smacle_sm 0.11.1: the Anima link (for Stability Matrix's UNETLoader) on both instance kinds, run in a local bash
+# 7. smacle_sm: the Anima link (for Stability Matrix's UNETLoader), run in a local bash; 0.12.0: the mirror's
+# embeddings and custom nodes come from ComfyUI's own folders on Vast.ai's template (they were looked for in
+# Stability Matrix's folders, which the template does not have)
 import importlib.util
 spec = importlib.util.spec_from_file_location("smacle_sm_t", str(ROOT / "smacle_sm.py"))
 stand_in_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stand_in_mod)
-for kind, src, dst in (("vast", "checkpoints", "diffusion_models"), ("sm", "StableDiffusion", "DiffusionModels")):
-    sm._kinds["a"] = kind
-    base = HOME / ("anima-" + kind)
-    (base / src).mkdir(parents=True)
-    (base / src / "WAI ANIMA $(x).safetensors").write_bytes(b"m")
-    sm.models_root = lambda iid=None, base=base: str(base)
-    out = subprocess.run(["bash", "-c", stand_in_mod.anima_link_script(sm, "a", ["WAI ANIMA $(x).safetensors"])],
-                         capture_output=True, text=True).stdout
-    link = base / dst / "WAI ANIMA $(x).safetensors"
-    check(link.is_symlink() and link.resolve() == (base / src / "WAI ANIMA $(x).safetensors").resolve() and "LINKED" in out,
-          "%s: an Anima checkpoint gets a link in the diffusion-model folder (odd name kept intact)" % kind)
+comfy = HOME / "anima" / "ComfyUI"
+real_dirs = sm.COMFY_DIR, sm.MODELS_ROOT
+sm.COMFY_DIR, sm.MODELS_ROOT = str(comfy), str(comfy / "models")
+(comfy / "models" / "checkpoints").mkdir(parents=True)
+(comfy / "models" / "checkpoints" / "WAI ANIMA $(x).safetensors").write_bytes(b"m")
+out = subprocess.run(["bash", "-c", stand_in_mod.anima_link_script(sm, "a", ["WAI ANIMA $(x).safetensors"])],
+                     capture_output=True, text=True).stdout
+link = comfy / "models" / "diffusion_models" / "WAI ANIMA $(x).safetensors"
+check(link.is_symlink() and link.resolve() == (comfy / "models" / "checkpoints" / "WAI ANIMA $(x).safetensors").resolve()
+      and "LINKED" in out, "an Anima checkpoint gets a link in the diffusion-model folder (odd name kept intact)")
+(comfy / "models" / "embeddings" / "sub").mkdir(parents=True)
+(comfy / "models" / "embeddings" / "sub" / "easyneg.safetensors").write_bytes(b"e")
+(comfy / "custom_nodes" / "RES4LYF" / ".git").mkdir(parents=True)
+(comfy / "custom_nodes" / "RES4LYF" / ".git" / "config").write_text('[remote "origin"]\n\turl = https://github.com/ClownsharkBatwing/RES4LYF\n')
+real_rr7 = sm.run_remote
+sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout + r.stderr))(
+    subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
+embeddings = stand_in_mod.remote_embeddings(sm, "a")
+nodes = stand_in_mod.remote_custom_nodes(sm, "a")
+sm.run_remote = real_rr7
+sm.COMFY_DIR, sm.MODELS_ROOT = real_dirs
+check(embeddings == ["sub/easyneg.safetensors"] and nodes == [("RES4LYF", "https://github.com/ClownsharkBatwing/RES4LYF")],
+      "the mirror finds embeddings and custom nodes in ComfyUI's own folders: %s, %s" % (embeddings, nodes))
 
 # 8. 0.54.3: old log lines and new ones are told apart (old errors looked like new ones)
 script = sm.follow_log_command("/var/log/my log.txt")
@@ -209,12 +219,10 @@ opts = ["--lowvram", "--reserve-vram", "0.9", "--preview-method", "auto", "--por
 check(sm.unused_launch_options(opts, ("--port", "--preview-method")) == ["--lowvram", "--reserve-vram", "0.9", "--directml"]
       and sm.unused_launch_options(["--port=8188", "--preview-method=auto"], ("--port", "--preview-method")) == []
       and "--preview-method" in sm.unused_launch_options(opts, ("--port",)),
-      "the console lists only the launch options SMACLE does not use, per instance kind")
+      "the console lists only the launch options SMACLE does not use")
 
 # 11. 0.56.0: RES4LYF off by default and pinned; RES4LYF and the attention choice on Vast.ai's image
 check(sm.res4lyf_wanted() is False, "RES4LYF is off unless switched on")
-check("\"$R4L_SHA\"" in sm.COMFY_START and "git clone" not in sm.COMFY_START and "R4LFAILED" in sm.COMFY_START,
-      "the Stability Matrix image fetches RES4LYF at the fixed commit, and cleans up when that fails")
 work = HOME / "prep"
 (work / "ComfyUI" / "custom_nodes").mkdir(parents=True)
 tools = HOME / "tools"
@@ -225,8 +233,9 @@ tools.mkdir()
 for f in ("git", "uv", "py"):
     (tools / f).chmod(0o755)
 def prepare(**env):
-    script = (sm.vast_prepare_script().replace(sm.VAST_COMFY_DIR, str(work / "ComfyUI"))
-              .replace(sm.KINDS["vast"]["python"], str(tools / "py")).replace("/usr/local/bin/uv", str(tools / "uv"))
+    script = (sm.vast_prepare_script().replace(sm.COMFY_DIR, str(work / "ComfyUI"))
+              .replace("/etc/supervisor/conf.d/comfyui.conf", str(tools / "py"))      # any file that exists
+              .replace(sm.COMFY_PYTHON, str(tools / "py")).replace("/usr/local/bin/uv", str(tools / "uv"))
               .replace("/workspace/.env", str(work / ".env")).replace(sm.RES4LYF_LOG, str(work / "r4l.log")))
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                           env=dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"], **env)).stdout
@@ -252,12 +261,11 @@ state_answer = "METHOD=auto\nQUEUE=0\n"
 sm.run_remote = fake_remote
 check(sm.vast_package_preview("7", "auto", restart_anyway=True) == "restarted",
       "package mode restarts once when RES4LYF was just installed, also when the preview was already on")
-sm._kinds["8"] = "vast"
 sm._tunnel["instance"] = "8"
 seen_cmd = []
 sm.run_remote = lambda iid, cmd, timeout=None: (seen_cmd.append(cmd), (0, "HAVE sageattention\n"))[1]
 got = sm.ui_attention_check()
-check(got["sage"] and sm.KINDS["vast"]["python"] in seen_cmd[-1] and "Packages" not in seen_cmd[-1],
+check(got["sage"] and sm.COMFY_PYTHON in seen_cmd[-1] and "Packages" not in seen_cmd[-1],
       "the attention check looks in Vast.ai's image's own Python")
 sm.run_remote = real_remote
 
@@ -339,10 +347,9 @@ check('id="keybox"' in sm.UI_PAGE and ">Attach SMACLE's key</button>" in sm.UI_P
 check("kb.open = true" in sm.UI_PAGE, "the key section opens by itself when SMACLE shows the key hint")
 check("Attach SMACLE's key" in sm.ssh_key_hint("root@1.2.3.4: Permission denied (publickey).")
       and sm.ssh_key_hint("Connection timed out") == "", "a refused key points to that button, other errors do not")
-sm._kinds.pop("21", None)
 sm.run_remote = lambda iid, cmd, timeout=None: (255, "root@1.2.3.4: Permission denied (publickey).")
 try:
-    sm.instance_kind("21")
+    sm.check_template("21")
     check(False, "a refused key should stop")
 except SystemExit as err:
     check("Attach SMACLE's key" in str(err.code), "looking at an instance that refuses the key says what to do")
@@ -423,16 +430,6 @@ check("full text</summary>" not in sm.GEN_PAGE and "Checkpoint maker's notes" in
       "checkpoint button says what it is for, and changing the LoRAs closes their notes")
 check("function loraRange(name)" in sm.GEN_PAGE and "smacle-lora-range" in sm.GEN_PAGE and 'loraRangeSet(sel.value, "user"' in sm.GEN_PAGE,
       "a slider LoRA's range follows the maker's notes or the user's own bigger value, remembered per LoRA")
-
-# 22. 0.60.0: no desktop button on Vast.ai's own image (it has no desktop)
-sm.get_instances = lambda: [{"id": 5, "actual_status": "running", "num_gpus": 1, "gpu_name": "X"}]
-sm.is_running = lambda i: True
-sm.ssh_address = lambda i: ("h", 1)
-sm._kinds.clear()
-k_before = sm.ui_instances()[0]["kind"]
-sm._kinds["5"] = "vast"
-check(k_before is None and sm.ui_instances()[0]["kind"] == "vast" and 'i.kind === "vast" ? ""' in sm.UI_PAGE,
-      "the instance list says which kind SMACLE found, and hides the desktop button for Vast.ai's image")
 
 # 23. 0.60.0: "Use these settings" (A7): only the example images' values, in ComfyUI's own names
 check(sm.comfy_sampler("DPM++ 2M Karras") == ("dpmpp_2m", "karras") and sm.comfy_sampler("Euler a") == ("euler_ancestral", None)
@@ -578,10 +575,10 @@ def _st(path, keys):
 _st(_root / "StableDiffusion" / "qwen_te.safetensors", ["model.embed_tokens.weight", "model.layers.0.mlp.up_proj.weight"])
 _st(_root / "StableDiffusion" / "real_ckpt.safetensors", ["model.diffusion_model.x", "first_stage_model.y"])
 real_rp, real_rr, real_mf = sm._remote_path, sm.run_remote, sm.model_folder
-sm._remote_path = lambda m, iid=None: str(_root / m["category"] / m["filename"])
+sm._remote_path = lambda m: str(_root / m["category"] / m["filename"])
 sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
     subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
-sm.model_folder = lambda category, iid=None: category
+sm.model_folder = lambda category: category
 sm.save_settings({"models": [{"id": "te", "filename": "qwen_te.safetensors", "category": "StableDiffusion"},
                              {"id": "ck", "filename": "real_ckpt.safetensors", "category": "StableDiffusion"}]})
 try:
@@ -596,10 +593,10 @@ check(kept is None and (_root / "StableDiffusion" / "real_ckpt.safetensors").is_
       and sm._models()[1]["category"] == "StableDiffusion", "a real checkpoint stays where it is")
 _st(_root / "Lora" / "2x-AnimeSharpV4_RCAN.safetensors", ["head.0.weight", "body.0.body.0.weight", "tail.0.weight"])
 _st(_root / "Lora" / "upscale_detail_lora.safetensors", ["lora_unet_x.lora_down.weight"])
-sm._remote_path = lambda m, iid=None: str(_root / m["category"] / m["filename"])
+sm._remote_path = lambda m: str(_root / m["category"] / m["filename"])
 sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
     subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
-sm.model_folder = lambda category, iid=None: category
+sm.model_folder = lambda category: category
 sm.save_settings({"models": [{"id": "up", "filename": "2x-AnimeSharpV4_RCAN.safetensors", "category": "Lora"},
                              {"id": "lo", "filename": "upscale_detail_lora.safetensors", "category": "Lora"}]})
 try:
@@ -612,10 +609,10 @@ check(up == "ESRGAN" and (_root / "ESRGAN" / "2x-AnimeSharpV4_RCAN.safetensors")
 
 # 34. 0.62.0: changing a type in the list also moves the file on the instance (the author's find, 19 November 2026)
 _st(_root / "Lora" / "4x_test.safetensors", ["head.0.weight"])
-sm._remote_path = lambda m, iid=None: str(_root / m["category"] / m["filename"])
+sm._remote_path = lambda m: str(_root / m["category"] / m["filename"])
 sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
     subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
-sm.model_folder = lambda category, iid=None: category
+sm.model_folder = lambda category: category
 real_target = sm._model_target
 sm._model_target = lambda: "1"
 sm.save_settings({"models": [{"id": "t", "filename": "4x_test.safetensors", "category": "Lora"}]})
@@ -636,6 +633,43 @@ check(plain["8"]["inputs"]["images"] == ["7", 0] and "9" not in plain
       and big["9"] == {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "2x-AnimeSharpV4_RCAN.safetensors"}}
       and big["10"]["inputs"] == {"upscale_model": ["9", 0], "image": ["7", 0]} and big["8"]["inputs"]["images"] == ["10", 0],
       "without an upscaler the image goes straight to saving; with one it is enlarged first")
-check('id="upscaler"' in sm.GEN_PAGE and 'upscaler: v("upscaler")' in sm.GEN_PAGE and "upscaler" in sm.GEN_DEFAULTS,
-      "the choice is on the screen, sent with each job and remembered")
+check('id="upscaler"' in sm.GEN_PAGE and 'upscaler: v("upscaler")' in sm.GEN_PAGE and 'fillUpscalers("");' in sm.GEN_PAGE,
+      "the choice is on the screen, sent with each job, and starts at none when SMACLE Generate opens")
+
+# 36. 0.62.0: images can be saved without settings, prompt and workflow inside (for sharing)
+import zlib as _zlib
+def _chunk(kind, body):
+    return len(body).to_bytes(4, "big") + kind + body + _zlib.crc32(kind + body).to_bytes(4, "big")
+_png = (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", (1).to_bytes(4, "big") * 2 + b"\x08\x02\x00\x00\x00")
+        + _chunk(b"IDAT", _zlib.compress(b"\x00\xff\x00\x00")) + _chunk(b"IEND", b""))
+_with = sm._png_text(_png, [("prompt", '{"6": {"text": "a secret prompt"}}'), ("workflow", "w\u00e9")])
+_without = sm.png_without_text(_with)
+check(b"secret prompt" in _with and _without == _png and sm.png_without_text(b"not a png") == b"not a png",
+      "the text chunks (prompt, workflow) are taken out and the picture stays exactly as it was")
+check('id="keep_meta"' in sm.GEN_PAGE and "keep_meta: document.getElementById" in sm.GEN_PAGE
+      and sm.GEN_DEFAULTS["keep_meta"] is True, "the choice is on the screen, on by default, and sent with each job")
+_home_out = Path(_tempfile.mkdtemp())
+real_out = sm.outputs_folder
+sm.outputs_folder = lambda: _home_out
+try:
+    sm._save_ws_image("p1", {"prefix": "SMACLE_test", "graph": {"6": {"text": "x"}}, "n": 0, "meta": False}, _png)
+    sm._save_ws_image("p2", {"prefix": "SMACLE_test", "graph": {"6": {"text": "x"}}, "n": 0, "meta": True}, _png)
+finally:
+    sm.outputs_folder = real_out
+_saved = sorted((_home_out / "Text2Img").glob("*.png"))
+check(len(_saved) == 2 and any(f.read_bytes() == _png for f in _saved) and any(b"prompt" in f.read_bytes() for f in _saved),
+      "Straight to this PC: with the box unticked the image carries no text; ticked it carries the workflow")
+sm.set_settings(generate=dict(sm.GEN_DEFAULTS, steps="31"))
+sm.ui_gen_saveway({"ws_save": False, "keep_meta": False})
+_g = sm.load_settings()["generate"]
+check(_g["ws_save"] is False and _g["keep_meta"] is False and _g["steps"] == "31" and "gen-saveway" in sm.GEN_PAGE,
+      "Via the instance is remembered the moment it is clicked, and other settings stay as they were")
+# 0.66.0: a model on the instance shows no tick (nothing to download; its place in your set is kept), and the list
+# can show only the models on the instance, or only the others (the author's wish, 21 November 2026)
+check('id="m-filter"' in sm.UI_PAGE and "smacle-model-filter" in sm.UI_PAGE
+      and "mHere(m) ? '<input type=\"checkbox\" disabled" in sm.UI_PAGE,
+      "the model list: no tick on models already there, and a Show filter that is remembered")
+import inspect as _inspect
+check("progress and speed are updated every" in sm.UI_PAGE and '"poll": DL_POLL_SECONDS' in _inspect.getsource(sm),
+      "while downloading, the list says how often the progress is looked at")
 finish()

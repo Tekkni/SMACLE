@@ -19,10 +19,10 @@ SMACLE is written with an AI assistant (Claude) under the direction of its autho
 ## Architecture
 
 1. **Python core** (one file, standard library only, nothing to install), started by double-clicking a small `.bat`. It serves its own screen on `http://127.0.0.1:8190` (stdlib `http.server`; every POST needs a random per-session token header, the Host header is checked).
-2. **C# package in SM** (not built yet): installs and launches the Python core, so Inference connects to it like any running ComfyUI. SM developer Mohnjiles confirmed this has to be C#. Until then a stand-in without any C# proves the route: see "SMACLE for Stability Matrix" below.
+2. **C# package in SM** (not built yet): installs and launches the Python core, so Inference connects to it like any running ComfyUI. Stability Matrix's developers confirmed this has to be C#. Until then a stand-in without any C# proves the route: see "SMACLE for Stability Matrix" below.
 3. **SMACLE Generate** (built, a stopgap): a basic text-to-image page inside SMACLE, so the tool is useful on its own. The package route must work with SM Inference itself, including its future versions, not re-implement it.
 
-Local ports: 8188 = a local ComfyUI (left free), 8189 = ComfyUI tunnel, 8190 = SMACLE's screen, 8191 = the instance's desktop (KasmVNC, port 3000 there) through its own tunnel.
+Local ports: 8188 = a local ComfyUI (left free), 8189 = ComfyUI tunnel, 8190 = SMACLE's screen. (8191 was the tunnel to the desktop of the Stability Matrix image, gone since 0.65.0.)
 
 Files on the user's PC: `%USERPROFILE%\.smacle\` holds the Vast.ai API key, SMACLE's own SSH key pair, optional Civitai / Hugging Face tokens and `settings.json` (settings and the model list; written atomically, one change at a time). These are never printed or logged. `terminal.txt` next to the script is a troubleshooting log (the home folder is shown as `~`); it can contain instance numbers, addresses and model names, so read it before sharing it.
 
@@ -30,39 +30,41 @@ Files on the user's PC: `%USERPROFILE%\.smacle\` holds the Vast.ai API key, SMAC
 
 - **Instances**: list, start, stop, delete (typed confirmation). Costs: balance, spending this session, cost per hour, hours of balance left, auto top-up state, and a pop-up when the balance would last less than N hours.
 - **Automatic stop** (opt-in): an instance with no ComfyUI work and no model download for N minutes is stopped. Verified; downloads counting as activity is new in 0.40.0 and tested locally.
-- **Tunnel and ComfyUI**: SMACLE opens the tunnel and starts ComfyUI over SSH itself (no need to open SM on the instance): it looks for `Data/Packages/*/` with `main.py`, `comfy/` and `venv/`, and starts `main.py --listen 127.0.0.1 --port 8188 --preview-method auto`, plus an attention flag (e.g. `--use-sage-attention`) only when that Python package can be imported. Optional: installs the RES4LYF custom nodes before the start. "Restart ComfyUI", a live log and the attention in use are shown.
+- **Tunnel and ComfyUI**: SMACLE opens the tunnel and makes sure ComfyUI runs on the instance (on Vast.ai's template a service: `supervisorctl start/restart comfyui`), with an attention flag (e.g. `--use-sage-attention`) only when that Python package can be imported. Optional: installs the RES4LYF custom nodes before the start. "Restart ComfyUI", a live log and the attention in use are shown.
 - **Requirement 2**: finished images are copied home (tar over `ssh -T`, size check per file) and only then deleted on the instance.
-- **Later additions** (0.41 - 0.46, see CHANGELOG.md): a model-page link and Civitai look-up for LoRAs that are not in the list; "Maker's notes" (the settings lines of a model's Civitai page, read only); "Send images straight here" (websocket save); prompts scrubbed from the log; the second instance kind; the security fixes. Of these, only the second instance kind has not run on a real instance yet (the rest was verified on 10 November 2026).
+- **Later additions** (0.41 - 0.46, see CHANGELOG.md): a model-page link and Civitai look-up for LoRAs that are not in the list; "Maker's notes" (the settings lines of a model's Civitai page, read only); "Send images straight here" (websocket save); prompts scrubbed from the log; Vast.ai's template as a second kind of instance (the only one since 0.65.0); the security fixes.
 - **SMACLE Generate**: model, prompt, negative prompt, several LoRAs (trigger words from Civitai, slider LoRAs), embeddings, optional separate text encoder and VAE (Anima-type checkpoints have none inside), sampler settings, batches, live preview over ComfyUI's websocket, stop. The workflow is built in code per generation, as SM does. Suggested settings per base model say where they come from (model cards are linked).
-- **Models**: a model list (Civitai, Hugging Face or direct links; import of a `models.conf` list or of links in text) that is downloaded straight onto the instance into SM's shared `Data/Models/<category>/` folders. A small downloader runs on the instance (4 range connections, resume, a silent connection is dropped after 30 s and resumed with a fresh signed link). A test download from Civitai reached 17.6 MB/s. Cancel, "Stop all downloads", checks for free disk space, and a check before deleting an instance that can identify unknown model files by SHA256 on Civitai.
+- **Models**: a model list (Civitai, Hugging Face or direct links; import of a `models.conf` list or of links in text) that is downloaded straight onto the instance into ComfyUI's own `models/<folder>` folders. A small downloader runs on the instance (4 range connections, resume, a silent connection is dropped after 30 s and resumed with a fresh signed link). A test download from Civitai reached 17.6 MB/s. Cancel, "Stop all downloads", checks for free disk space, and a check before deleting an instance that can identify unknown model files by SHA256 on Civitai.
 - **Civitai panel** in Generate: search and browse (with the API key: your favourites), filter by base model and type, "Get" adds and downloads.
-- **Desktop button**: opens the instance's KasmVNC desktop through its own private tunnel.
 
-## Two kinds of instance (since 0.45.0)
+## The instance: Vast.ai's ComfyUI template (the only kind since 0.65.0)
 
-SMACLE looks once over SSH when the tunnel opens (`KIND_PROBE`) and keeps per-kind values in `KINDS`:
+From 0.45.0 to 0.64.0 SMACLE also worked with a Stability Matrix image with an SSH server (ComfyUI started by
+SMACLE from SM's `Data/Packages`, models in SM's `Data/Models`, a KasmVNC desktop through its own tunnel, a uv-cache
+clean-up). That route is gone since 0.65.0 (the author, 21 November 2026): Vast.ai's template on the rented machine,
+and Stability Matrix on the user's own PC (which is to recognise SMACLE as an Inference backend), make it
+unnecessary; such an image would also have to be rebuilt for every Stability Matrix release, for three kinds of
+release (public, preview for supporters, development builds). Its history is in CHANGELOG.md.
 
-| | `"sm"`: Stability Matrix image | `"vast"`: Vast.ai's own ComfyUI image (`vastai/comfy`) |
-| --- | --- | --- |
-| Recognised by | `/workspace/StabilityMatrix/Data` exists | `/etc/supervisor/conf.d/comfyui.conf` exists |
-| ComfyUI | started by SMACLE on 127.0.0.1:8188 | a supervisor service on 127.0.0.1:18188; SMACLE only runs `supervisorctl start/restart comfyui` |
-| Log | `/workspace/smacle-comfyui.log` | `/var/log/portal/comfyui.log` |
-| First boot | - | while `/.provisioning` exists SMACLE reports "provisioning" and keeps checking (up to 20 minutes) |
-| Models (since 0.49.0) | `Data/Models/<SM category>` | `/workspace/ComfyUI/models/<ComfyUI folder>`: StableDiffusion -> checkpoints, Lora and LyCORIS -> loras, Embeddings -> embeddings, VAE -> vae, ESRGAN -> upscale_models, ControlNet -> controlnet, TextEncoders -> text_encoders, DiffusionModels -> diffusion_models (folder names from ComfyUI's `folder_paths.py`) |
-| Images (since 0.49.0) | brought home from `Data/Images/Text2Img` and `Inference`; deleted also in ComfyUI's temp | brought home from `ComfyUI/output` (into the same `Text2Img` folder on the PC); deleted in `output` and `temp` |
+| | Vast.ai's own ComfyUI template (`vastai/comfy`) |
+| --- | --- |
+| Recognised by | `/etc/supervisor/conf.d/comfyui.conf` exists: looked at once per instance before the tunnel opens (`check_template`), and again at the start of every start or restart script (`TEMPLATE_CHECK`, no extra SSH call). Another image is named as such and nothing else is done there. |
+| ComfyUI | a supervisor service on 127.0.0.1:18188; SMACLE only runs `supervisorctl start/restart comfyui` |
+| Log | `/var/log/portal/comfyui.log` |
+| First boot | while `/.provisioning` exists SMACLE reports "provisioning" and keeps checking (up to 20 minutes) |
+| Models (since 0.49.0) | `/workspace/ComfyUI/models/<ComfyUI folder>`: StableDiffusion -> checkpoints, Lora and LyCORIS -> loras, Embeddings -> embeddings, VAE -> vae, ESRGAN -> upscale_models, ControlNet -> controlnet, TextEncoders -> text_encoders, DiffusionModels -> diffusion_models (folder names from ComfyUI's `folder_paths.py`; the list keeps Stability Matrix's category names) |
+| Images (since 0.49.0) | brought home from `ComfyUI/output` (into `Text2Img` on the PC); deleted in `output` and `temp` |
 
-Why the second kind: Stability Matrix on the instance is not needed to run ComfyUI there, and Vast.ai's template needs no own Docker image and no template changes. Facts used, from Vast.ai's open source image (`github.com/vast-ai/base-image`, folder `derivatives/pytorch/derivatives/comfyui`, read at commit `99db19e`, 2 November 2026):
+Facts used, from Vast.ai's open source image (`github.com/vast-ai/base-image`, folder `derivatives/pytorch/derivatives/comfyui`, read at commit `99db19e`, 2 November 2026):
 
 - README: "SSH forward to internal port 18188 to access ComfyUI directly without authentication."
-- The image's QA template (`templates/comfyui-qa/template.yml`, which says it mirrors the production template) launches with `runtype: jupyter`, `use_ssh: true`, `ssh_direct: true`. In Vast.ai's SSH launch modes the platform puts the account's SSH keys on new instances (docs.vast.ai), so no `SMACLE_PUBKEY` variable should be needed. *Correction of 11 November: this was earlier attributed to the image's boot script `46-user-propagate-ssh-keys.sh`; that script only passes the keys on to the image's `user` account.*
-- The service script (`ROOT/opt/supervisor-scripts/comfyui.sh`) sources `utils/exit_portal.sh "ComfyUI"`, which can make the service skip itself when ComfyUI is not in the instance's portal configuration; `supervisorctl start comfyui` would not help then. Not seen in practice, to watch for in the real test.
-- ComfyUI in `${WORKSPACE}/ComfyUI` (copied there at first boot by `vast_boot.d/36-sync-workspace.sh`, which is why the probe does not ask for that folder), Python in `/venv/main`, models in `${WORKSPACE}/ComfyUI/models/<type>`, start options in `COMFYUI_ARGS` (`/workspace/.env`).
+- The image's QA template (`templates/comfyui-qa/template.yml`, which says it mirrors the production template) launches with `runtype: jupyter`, `use_ssh: true`, `ssh_direct: true`. In Vast.ai's SSH launch modes the platform puts the account's SSH keys on new instances (docs.vast.ai). *Correction of 11 November: this was earlier attributed to the image's boot script `46-user-propagate-ssh-keys.sh`; that script only passes the keys on to the image's `user` account.*
+- The service script (`ROOT/opt/supervisor-scripts/comfyui.sh`) sources `utils/exit_portal.sh "ComfyUI"`, which can make the service skip itself when ComfyUI is not in the instance's portal configuration; `supervisorctl start comfyui` would not help then. Not seen in practice.
+- ComfyUI in `${WORKSPACE}/ComfyUI` (copied there at first boot by `vast_boot.d/36-sync-workspace.sh`, which is why the check does not ask for that folder), Python in `/venv/main`, models in `${WORKSPACE}/ComfyUI/models/<type>`, start options in `COMFYUI_ARGS` (`/workspace/.env`).
 - SageAttention 1.0.6, xformers and ComfyUI-Manager are pre-installed. No desktop (KasmVNC); an "Instance Portal" on port 11111.
 - `/workspace` only survives deleting the instance when a volume is attached.
 
-**Not verified on a real instance yet.** Known gaps for this kind: the desktop button (no desktop; there is an Instance Portal), cleaning the uv cache (not applicable); `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). The stand-in `smacle_sm` only follows the tunnel port and the log; its mirror, Anima links and clean-up still use the Stability Matrix image's folders.
-
-Why this is the main route rather than a public Stability Matrix image with an SSH server: that image would have to be rebuilt for every Stability Matrix release, for three kinds of release (public, preview for supporters, development builds). Vast.ai maintains its template, and SMACLE only needs to follow its folders. (The author's decision, 11 November 2026.)
+Verified on real instances (11 to 21 November 2026; see CLAUDE.md and CHANGELOG.md). Known gaps: `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). Whether the template leaves a large download cache on the instance (as Stability Matrix's install did, about 23 GB of uv cache) was not looked at.
 
 ## Vast.ai findings
 
@@ -76,7 +78,7 @@ Why this is the main route rather than a public Stability Matrix image with an S
 - With a port mapping for 22, the SSH address is `public_ipaddr` + `ports["22/tcp"][0]["HostPort"]`; otherwise fall back to `ssh_host` / `ssh_port` (+1 for jupyter runtypes), the same logic as vast-cli's `_ssh_url`.
 - Template environment values containing spaces must be wrapped in quotes in the Vast.ai web UI; the image script below strips such quotes.
 - A volume created together with an instance is removed when that instance is destroyed.
-- Disk: a fresh ComfyUI install leaves a uv cache of about 23 GB (paid storage). A 30 GB template disk left too little room for a typical model set; 40 GB or more is advisable. SMACLE can clean the cache over SSH the way SM does: `UV_CACHE_DIR=<SM data>/Assets/uv/cache <SM data>/Assets/uv/uv cache clean`.
+- Disk: on the Stability Matrix image a fresh ComfyUI install left a uv cache of about 23 GB (paid storage), and a 30 GB disk left too little room for a typical model set; 40 GB or more is advisable.
 - When the docs fall short, the vast-cli source (`github.com/vast-ai/vast-cli`, `vast.py`) is the most reliable reference.
 
 ## Civitai findings
@@ -88,55 +90,6 @@ Why this is the main route rather than a public Stability Matrix image with an S
 - A 403 on a download is not documented. Early Access versions are not always flagged in the version data, so SMACLE asks the download address of other versions (HEAD, no redirect) to find ones the user may download, same base model first.
 - Signed storage links expire; a long download that stalls needs a fresh link from the original URL. Send the API key only to Civitai / Hugging Face itself, never to the storage host it redirects to.
 - How SMACLE's downloader on the instance copes with erratic Civitai downloads (`FETCH_PY` in `smacle.py`; downloads verified on real instances): it splits the file into ranges over several connections; a connection that is silent for 30 seconds is dropped and resumed from the same byte, up to 8 times per range, each time with a fresh signed link asked from the original URL; a file without a known size is fetched in one stream; on an instance without Python it falls back to `curl` with retries and resume. The token is read from a header file on the instance (`curl -H @file`, or by the Python downloader), never put on a command line. Several connections worked well from a data-centre instance; whether that holds on a home connection was not tested. Advice that sometimes circulates, to copy browser cookies into a download tool, is not followed: a session cookie gives access to the account.
-
-## SSH server in the image (KasmVNC / s6-overlay based SM image)
-
-Added to the Dockerfile: `openssh-server` in the apt list, `chmod +x` for the new run script, and `EXPOSE 22`. Plus an s6 longrun service:
-
-```
-root/etc/s6-overlay/s6-rc.d/svc-sshd/type                         -> longrun
-root/etc/s6-overlay/s6-rc.d/svc-sshd/dependencies.d/init-services  (empty file)
-root/etc/s6-overlay/s6-rc.d/user/contents.d/svc-sshd               (empty file, enables the service)
-root/etc/s6-overlay/s6-rc.d/svc-sshd/run
-```
-
-`run`:
-
-```bash
-#!/usr/bin/with-contenv bash
-# SSH server for SMACLE's private tunnel.
-# Only key login, using the public key passed in the SMACLE_PUBKEY
-# environment variable (set in the Vast.ai template). No key, no SSH.
-
-if [ -z "${SMACLE_PUBKEY:-}" ]; then
-    echo "[svc-sshd] SMACLE_PUBKEY is not set, SSH server not started."
-    exec sleep infinity
-fi
-
-# Vast.ai requires quotes around values with spaces; strip them if they
-# arrived inside the value, plus any surrounding whitespace.
-KEY="$SMACLE_PUBKEY"
-KEY="${KEY#"${KEY%%[![:space:]]*}"}"; KEY="${KEY%"${KEY##*[![:space:]]}"}"
-KEY="${KEY#\"}"; KEY="${KEY%\"}"; KEY="${KEY#\'}"; KEY="${KEY%\'}"
-
-mkdir -p /root/.ssh /run/sshd
-printf '%s\n' "$KEY" > /root/.ssh/authorized_keys
-chmod 700 /root/.ssh
-chmod 600 /root/.ssh/authorized_keys
-
-# Host keys are created fresh per container if missing.
-ssh-keygen -A >/dev/null 2>&1
-
-echo "[svc-sshd] Starting SSH server (key login only)."
-exec /usr/sbin/sshd -D -e \
-    -o PasswordAuthentication=no \
-    -o KbdInteractiveAuthentication=no \
-    -o PermitRootLogin=prohibit-password \
-    -o AllowTcpForwarding=yes \
-    -o X11Forwarding=no
-```
-
-Template additions: port `-p 22:22` and env var `SMACLE_PUBKEY="<public key>"`. For now only the testing CLI prints the public key (`smacle pubkey`); SMACLE's screen creates the key and adds it to the account, but does not show it yet. To do before a public release.
 
 ## SM source findings (LykosAI/StabilityMatrix, public `main` at commit 87dced7, 20 Oct 2026)
 
@@ -166,7 +119,7 @@ The checklist itself can only be ticked by the author, not annotated, so the mea
   1. A Stability Matrix package that starts `smacle.py --port <port>` itself. Then the `main.py` swap and `smacle_sm_main.py` go.
   2. Inference filling its model, VAE, text encoder, upscaler, LoRA and embedding lists and its custom-node check from the connected ComfyUI (`/object_info`) instead of local folders only. Then the stand-in files (`smacle_sm`'s mirror) go. Details under "SM source findings" and "Open questions".
 - **Done:** licence (AGPL-3.0), name (no longer reads as an official Stability Matrix product), fixed file names with version tags, a public image route (Vast.ai's own ComfyUI template), tests in CI.
-- **RES4LYF: ticked = done.** Off unless switched on, pinned to one commit, on both kinds of instance; verified on a real instance (0.56.0).
+- **RES4LYF: ticked = done.** Off unless switched on, pinned to one commit; verified on a real instance (0.56.0).
 - **Cost line in the console: ticked = done on SMACLE's side** (0.58.0, package mode). Whether it should also live in Stability Matrix's own interface is in "Open questions".
 - **Platforms: ticked = Windows for everyone, Linux for advanced users** (the author's decision, 15 November 2026). Windows is what end users get and what is tested most on real instances. Linux works (first run below) but still needs a terminal here and there; research continues. macOS was never tried.
 - **Linux, first run (15 November 2026; Bazzite live ISO, Firefox, the release ZIP of 0.58.3, a fresh user folder):** the screen, API key, costs, SSH key, tunnel and SMACLE Generate with images saved on the PC all worked. Found on the way, for whoever takes Linux further:
@@ -194,7 +147,7 @@ Which instance: the first running one with SSH (with several, the console says w
 
 **Live preview (temporary, SMACLE 0.55.0).** Inference does not ask ComfyUI for a preview with each job; it relies on ComfyUI having been started with `--preview-method`. Vast.ai's image starts ComfyUI without it, so package mode passes the launcher's `--preview-method` on through a marked line in the image's `/workspace/.env` and restarts ComfyUI once when it is idle (`vast_package_preview` in `smacle.py`). **To pick up, by the developers or an AI assistant, without waiting for the author:** once Stability Matrix sends `extra_data.preview_method` with each job (as SMACLE Generate's `_prompt_request` does; read by ComfyUI in `execution.py`), remove `vast_package_preview` and its call in `run_package`, and leave the `.env` clean-up (`vast_preview_env_script(None)`) in for one release so existing instances lose the line. Neither side has to wait for the other: with both in place nothing breaks, the per-job request simply wins.
 
-**Images, and what is asked of Stability Matrix here.** Inference ends its workflow with a `PreviewImage` node (named "SaveImage"; `ComfyNodeBuilderExtensions.cs` 265-269 at 54c66e2), so every image is first written to ComfyUI's temp folder on the rented machine. Package mode removes it there three minutes later: seen on a real instance of Vast.ai's template on 15 November 2026 ("Removed 1 image(s) older than 3 minutes from the instance's temp folder"). That is a stopgap. The route the author wants for Stability Matrix is the one Mohnjiles suggested and SMACLE Generate uses by default since 0.53.0: end the workflow with `SaveImageWebsocket`, so the image comes back over the websocket and nothing is written on the instance at all. SMACLE cannot do this for Inference: Inference builds the workflow, and SMACLE never changes a workflow in transit (rule 5). It needs a change in Stability Matrix for remote backends; see "Open questions".
+**Images, and what is asked of Stability Matrix here.** Inference ends its workflow with a `PreviewImage` node (named "SaveImage"; `ComfyNodeBuilderExtensions.cs` 265-269 at 54c66e2), so every image is first written to ComfyUI's temp folder on the rented machine. Package mode removes it there three minutes later: seen on a real instance of Vast.ai's template on 15 November 2026 ("Removed 1 image(s) older than 3 minutes from the instance's temp folder"). That is a stopgap. The route the author wants for Stability Matrix is the one Stability Matrix's developers suggested and SMACLE Generate uses by default since 0.53.0: end the workflow with `SaveImageWebsocket`, so the image comes back over the websocket and nothing is written on the instance at all. SMACLE cannot do this for Inference: Inference builds the workflow, and SMACLE never changes a workflow in transit (rule 5). It needs a change in Stability Matrix for remote backends; see "Open questions".
 
 What a package still cannot get from this alone, and the stand-in below works around: Inference's model, VAE, text encoder, upscaler, LoRA and embedding lists and the custom-node check come from local folders only (see "More findings" and "Open questions"). The devs' changes 1 and 2 (keep remote models in the lists; `IsInferenceCompatible`) are not in public `main` at 54c66e2 (14 Nov 2026), so their effect on this is not known here.
 
@@ -204,17 +157,17 @@ What a package still cannot get from this alone, and the stand-in below works ar
 
 Purpose: learn what a real package must do, by making SM's Inference work against the instance today without changing SM.
 
-- In a ComfyUI package installed in SM, ComfyUI's `main.py` is renamed to `main_comfyui.py` and `smacle_sm_main.py` takes its place. SM "launches ComfyUI"; the stand-in runs `smacle_sm.py` from the first folder above the package that has it, which imports `smacle.py` from the same folder as a module (keys, SSH, instance kind, starting ComfyUI).
+- In a ComfyUI package installed in SM, ComfyUI's `main.py` is renamed to `main_comfyui.py` and `smacle_sm_main.py` takes its place. SM "launches ComfyUI"; the stand-in runs `smacle_sm.py` from the first folder above the package that has it, which imports `smacle.py` from the same folder as a module (keys, SSH, starting ComfyUI).
 - It takes SM's `--port` (default 8188), starts ComfyUI on the instance, opens the tunnel on that port and prints ComfyUI's own "To see the GUI go to: ..." line. Inference connects. **Verified on a real instance**: text to image, HiresFix, LoRAs, embeddings, upscalers.
 - **Mirror**, because of the local-only lists and the list resets described above: at every launch it creates an empty stand-in file in SM's `Data\Models` for each VAE, LoRA and embedding on the instance (SM only sends the name; ComfyUI on the instance uses its real file), and per custom node a folder holding only `.git/config`. It records what it made in `.smacle_mirror.json` and only ever removes those. Verified.
-- **Anima**: SM's Anima workflow uses `UNETLoader`, which only looks in `DiffusionModels`; known Anima checkpoints in `StableDiffusion` get a symbolic link there on the instance. Verified.
+- **Anima**: SM's Anima workflow uses `UNETLoader`, which only looks in ComfyUI's `diffusion_models`; known Anima checkpoints in `checkpoints` get a symbolic link there on the instance. Verified.
 - **Live log**: ComfyUI's log on the instance appears in SM's console with an `[instance]` prefix. Verified.
 - **Clean-up** (requirement 2): every minute, files older than 3 minutes in ComfyUI's temp folder on the instance are deleted; SM has fetched its copy by then. Verified when it also covered the output folders; temp-only since 0.8.0 (see the finding above), not yet re-run on a real instance.
 - **Maker's notes**: when a checkpoint loads for the first time in a session, the settings lines from its Civitai page are printed in the console, read only. Verified on 10 November 2026.
 
 What the stand-in cannot do, and a C# package could: show the cost line and the disclaimer inside SM, a first-launch setup, auto-filling model lists without stand-in files, cleaning up on stop.
 
-A cleaner alternative to the PreviewImage route, suggested by Mohnjiles and built into SMACLE Generate (0.43.0, opt-in, verified on a real instance): end the workflow with ComfyUI's built-in `SaveImageWebsocket` node. The finished image arrives over the websocket like a preview and nothing is written on the instance at all. SMACLE recognises final frames by the node that is currently "executing" and writes the workflow into the PNG itself (a "prompt" text chunk, as ComfyUI's SaveImage does).
+A cleaner alternative to the PreviewImage route, suggested by Stability Matrix's developers and built into SMACLE Generate (0.43.0, opt-in, verified on a real instance): end the workflow with ComfyUI's built-in `SaveImageWebsocket` node. The finished image arrives over the websocket like a preview and nothing is written on the instance at all. SMACLE recognises final frames by the node that is currently "executing" and writes the workflow into the PNG itself (a "prompt" text chunk, as ComfyUI's SaveImage does).
 
 ## Security: design and the review of 10 November 2026
 
@@ -236,15 +189,18 @@ Known and left open: `known_hosts_<id>` files are never removed; some helper cod
 ## Proposed SM integration
 
 - A SMACLE package class: installs the Python core (git repo + venv, like other packages) and on Launch starts it; SMACLE opens the tunnel, starts ComfyUI on the instance and prints the "ready" line, so `OnStartupComplete` fires and Inference connects to `127.0.0.1:8189`. The stand-in above shows this sequence works with SM as it is today.
-- Inference then works unchanged against the remote GPU. SMACLE keeps doing what SM cannot do from the user's PC: instance control and costs, starting ComfyUI on the instance, models on the instance, bringing images home and deleting them there, cleaning the instance's uv cache.
+- Inference then works unchanged against the remote GPU. SMACLE keeps doing what SM cannot do from the user's PC: instance control and costs, starting ComfyUI on the instance, models on the instance, bringing images home and deleting them there.
 
-Answers from Mohnjiles (7 Nov 2026): do not subclass `ComfyUI` unless the package really is ComfyUI-derived, so the Inference check should move to something like `IsInferenceCompatible` (to be agreed); a small first-launch setup (API key, SSH key) is welcome, in SM or on the Python side; previews are wanted; any port is fine; SMACLE's own small UI is fine too.
+Answers from Stability Matrix's developers (7 Nov 2026): do not subclass `ComfyUI` unless the package really is ComfyUI-derived, so the Inference check should move to something like `IsInferenceCompatible` (to be agreed); a small first-launch setup (API key, SSH key) is welcome, in SM or on the Python side; previews are wanted; any port is fine; SMACLE's own small UI is fine too.
 
 ## Planned work, by estimated effort (18 November 2026)
 
 Smallest first, as estimated by the author and his assistant (an estimate, not a measurement); anyone may pick an
 item up. A is SMACLE's own work and needs nothing from Stability Matrix. B needs a change in Stability Matrix first. The
 numbers changed on 18 November 2026; CHANGELOG.md 0.60.0 still uses the old ones (A1-A8).
+
+**Dropped (the author, 20 November 2026): dragging an image into SMACLE Generate to fill in its settings; maybe on
+request later. Saving images without generation data stays a parked idea (CLAUDE.md).**
 
 **Dropped until someone complains (the author, 18 November 2026):** opening the tunnel on Vast.ai's image takes
 about half a minute longer since 0.56.0 (suspicion: the attention check imports PyTorch every time; not checked).
@@ -263,8 +219,8 @@ notes, the Ko-fi link.
 3. Every model in its own folder on the instance, whatever its Civitai type says (text encoders arrive as
    "Checkpoint"). The Anima half of the old item moved to B (B6). **Done in 0.62.0.**
 4. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one. **Done in 0.62.0.**
-5. Drag an image into SMACLE Generate to fill in its settings (SMACLE's own, ComfyUI's and Inference's PNGs; see
-   "Parked ideas" in CLAUDE.md), and an option to save images without generation data.
+
+All of A is done or dropped (20 November 2026).
 
 **B. Needs Stability Matrix first**
 1. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.

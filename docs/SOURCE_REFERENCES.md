@@ -145,8 +145,14 @@ of this has been seen on a running instance by SMACLE yet.
 
 Fixed in SMACLE although the image lets them vary: `/workspace` (V3, V6) and port 18188 (V3).
 
+## Vast.ai billing (read 21 November 2026)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 37 | When the balance reaches zero or below, instances are stopped automatically; storage of stopped instances is still billed, also with a negative balance. After a short grace period (based on the account's average daily spend, no fixed length given) instances and stored data are destroyed, unless a saved card is charged to cover the negative balance. Used in the stop question's warning (0.66.3). | docs.vast.ai/guides/reference/billing and /guides/reference/faq/billing (pages as served on 21 November 2026) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live
 services between late October and 10 November 2026. They were true when seen and were not repeated for this check.
-Statements attributed to Mohnjiles are from conversations relayed by the author, not quotations.
+Statements attributed to Stability Matrix's developers are from conversations relayed by the author, not quotations.
