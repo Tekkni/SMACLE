@@ -202,7 +202,10 @@ learns which models someone has). Together with: the stand-in's mirror following
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: adding a link to the model list in SMACLE's main screen resets the list's filters (the "Show" filter,
+Parked ideas: when SMACLE runs as a package, models downloaded with Stability Matrix's own model browser should land
+on the instance (the author, 22 Nov): a user who works through Stability Matrix must never have to do things outside
+it. How is open: something on top of SMACLE's process that catches the browser's downloads, or simpler; needs
+Stability Matrix's side too (B10 in docs/DEVELOPER_BRIEF.md). Adding a link to the model list in SMACLE's main screen resets the list's filters (the "Show" filter,
 `#m-filter`, remembered in the browser as `smacle-model-filter`), so the new model is always shown (the author, 22 Nov:
 with a filter on, a new entry can be hidden). The clean-up's console line says "(the launcher keeps its own copy)"; clearer wording wanted (the
 author, 22 Nov; suggested: "(already copied to your PC by the launcher)"; package mode is meant for any launcher, so
