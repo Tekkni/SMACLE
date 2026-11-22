@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.68.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.69.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1511,6 +1511,7 @@ def ui_open_tunnel(instance_id):
                    ready=False, comfy="starting", opened=time.time(), problem=None)
     print("Tunnel to instance %s opened on port %d." % (instance_id, TUNNEL_PORT))
     threading.Thread(target=_start_comfy_for_tunnel, args=(instance_id,), daemon=True).start()
+    threading.Thread(target=auto_identify, args=(instance_id,), daemon=True).start()
     return "Tunnel opening, and ComfyUI is being started on the instance if needed."
 
 
@@ -2060,19 +2061,119 @@ def ui_identify_model(body):
     digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
     if len(digest) != 64:
         raise UiError("Could not find or read that file on the instance.")
-    code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
-    if code == 404:
-        info = {"base": None, "name": "not found on Civitai", "page": None}
-    elif code != 200:                         # a passing problem: not remembered, asked again next time
+    info, code = _civitai_by_hash(digest)
+    if info is None:                          # a passing problem: not remembered, asked again next time
         raise UiError("Civitai answered with HTTP %d. Try again in a moment." % code)
-    else:
-        data = json.loads(raw)
-        info = {"base": data.get("baseModel"), "name": "%s - %s" % ((data.get("model") or {}).get("name") or "?", data.get("name") or ""),
-                "page": "https://%s/models/%s?modelVersionId=%s" % (civitai_site(), data.get("modelId"), data.get("id"))}
     with changing_settings() as settings:
         settings.setdefault("model_info", {})[name] = info
     print("Models: identified %s as %s (%s)." % (name, info["name"], info["base"] or "unknown base model"))
     return info
+
+
+def _civitai_by_hash(digest):
+    """(info, HTTP code) for a model file's SHA256: info is base model, name and page; "not found on Civitai" for a
+    404 (worth remembering); None for any other answer (a passing problem, worth asking again later)."""
+    code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+    if code == 404:
+        return {"base": None, "name": "not found on Civitai", "page": None}, code
+    if code != 200:
+        return None, code
+    data = json.loads(raw)
+    return {"base": data.get("baseModel"), "name": "%s - %s" % ((data.get("model") or {}).get("name") or "?", data.get("name") or ""),
+            "page": "https://%s/models/%s?modelVersionId=%s" % (civitai_site(), data.get("modelId"), data.get("id"))}, code
+
+
+# Identifying checkpoints by themselves (0.69.0; the author, 22 Nov 2026): after the tunnel opens, every checkpoint and
+# diffusion model on the instance that SMACLE does not know yet is fingerprinted there (SHA256) and looked up at
+# Civitai, one at a time, in the background. The answer is remembered per file name and size, "not on Civitai" too, so
+# each file is asked once; a passing problem is not remembered. Civitai learns which models you have, nothing else.
+# Why: Stability Matrix's Inference chooses its workflow from what it knows about a model (seen on 22 Nov: an Anima
+# checkpoint SMACLE did not know got the plain workflow and failed), and SMACLE Generate's settings and maker's notes
+# need the base model too.
+AUTO_IDENTIFY_DELAY = 30           # seconds after the tunnel opens: the start itself goes first
+AUTO_IDENTIFY_LEAST = 100 * 1024 * 1024    # smaller files are not checkpoints
+AUTO_IDENTIFY_FOLDERS = ("checkpoints", "diffusion_models")
+_auto_identify = {"running": set()}
+_auto_identify_lock = threading.Lock()
+
+
+def auto_identify_list_script():
+    """Shell: "<folder>\t<size>\t<name>" per model file in the checkpoint folders. A link counts only when it points
+    outside the models folder (Vast.ai's template links SD 1.5 to /opt/model_store, seen on 22 Nov 2026); a link to
+    a file inside it (the stand-in's links into diffusion_models) points at a file that is listed already."""
+    q = shlex.quote
+    names = ("\\( -name '*.safetensors' -o -name '*.ckpt' -o -name '*.sft' -o -name '*.gguf' -o -name '*.pt' "
+             "-o -name '*.pth' -o -name '*.bin' \\)")
+    root = q(MODELS_ROOT.rstrip("/"))
+    return ("R=$(readlink -f %s); for d in %s; do cd %s/\"$d\" 2>/dev/null || continue; "
+            "find . -type f -size +%dc %s -printf \"$d\\t%%s\\t%%P\\n\"; "
+            "find . -type l %s -print0 | while IFS= read -r -d '' l; do t=$(readlink -f \"$l\"); "
+            "case \"$t\" in \"$R\"/*) continue;; esac; [ -f \"$t\" ] || continue; s=$(stat -Lc %%s \"$l\"); "
+            "[ \"$s\" -ge %d ] && printf '%%s\\t%%s\\t%%s\\n' \"$d\" \"$s\" \"${l#./}\"; done; done; true"
+            % (root, " ".join(AUTO_IDENTIFY_FOLDERS), root, AUTO_IDENTIFY_LEAST - 1, names, names, AUTO_IDENTIFY_LEAST))
+
+
+def auto_identify_hash_script(folder, name):
+    """Shell: the SHA256 of one file, read at the lowest priority so a generation never waits for it."""
+    path = "%s/%s/%s" % (MODELS_ROOT, folder, name)
+    return ('I=; command -v ionice >/dev/null 2>&1 && I="ionice -c3"; nice -n 19 $I sha256sum -- %s 2>/dev/null '
+            '| cut -c1-64' % shlex.quote(path))
+
+
+def _auto_identify_unknown(listing):
+    """(folder, name, size) of the files in the listing that SMACLE does not know (or that changed size)."""
+    known = known_checkpoints()
+    found = []
+    for line in listing.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3 or parts[0] not in AUTO_IDENTIFY_FOLDERS or not parts[1].isdigit():
+            continue
+        folder, size, name = parts[0], int(parts[1]), _safe_filename(parts[2])
+        info = known.get(name)
+        if (info is None or (info.get("size") not in (None, size))) and name not in {n for _f, n, _s in found}:
+            found.append((folder, name, size))
+    return found
+
+
+def auto_identify(instance_id, delay=AUTO_IDENTIFY_DELAY):
+    """In the background after the tunnel opened: look up every unknown checkpoint once (see above)."""
+    with _auto_identify_lock:
+        if instance_id in _auto_identify["running"]:
+            return
+        _auto_identify["running"].add(instance_id)
+    try:
+        time.sleep(delay)
+        try:
+            code, out = run_remote(instance_id, auto_identify_list_script(), timeout=60)
+        except (Exception, SystemExit):
+            return                                    # no answer now: the next tunnel tries again
+        todo = _auto_identify_unknown(out)
+        if not todo:
+            return
+        print("Models: %d checkpoint(s) on instance %s not known to SMACLE yet; looking them up at Civitai by their "
+              "fingerprint, one at a time, in the background." % (len(todo), instance_id), flush=True)
+        for folder, name, size in todo:
+            try:
+                code, out = run_remote(instance_id, auto_identify_hash_script(folder, name), timeout=900)
+                digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
+                if len(digest) != 64:
+                    continue
+                info, http = _civitai_by_hash(digest)
+            except (Exception, SystemExit):
+                continue
+            if info is None:
+                print("Models: Civitai did not answer properly for %s (HTTP %d); asked again next time." % (name, http),
+                      flush=True)
+                continue
+            with changing_settings() as settings:
+                settings.setdefault("model_info", {})[name] = dict(info, size=size)
+            if info["base"]:
+                print("Models: identified %s as %s (%s)." % (name, info["name"], info["base"]), flush=True)
+            else:
+                print("Models: %s is not on Civitai (remembered; not asked again)." % name, flush=True)
+    finally:
+        with _auto_identify_lock:
+            _auto_identify["running"].discard(instance_id)
 
 
 SETTING_WORDS = re.compile(r"\b(cfg|steps?|weights?|strength|trigger\w*|sampler|scheduler|clip ?skip|resolution|size|hi-?res|hires ?fix|denois\w*|"
@@ -6734,6 +6835,7 @@ def run_package(argv, before_ready=None):
     threading.Thread(target=follow_log, args=(iid,), daemon=True).start()
     threading.Thread(target=package_clean, args=(iid,), daemon=True).start()
     threading.Thread(target=cost_ticker, args=(iid,), daemon=True).start()
+    threading.Thread(target=auto_identify, args=(iid,), daemon=True).start()
     try:
         proc.wait()
     except KeyboardInterrupt:

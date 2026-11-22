@@ -4,6 +4,22 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.15.0 - 22 November 2026
+- The minute link look now also links Anima checkpoints SMACLE has just identified (SMACLE 0.69.0 looks up unknown
+  checkpoints by itself), and when it made a link, the mirror follows straight away (quietly, one line), so
+  Stability Matrix can show the model without a new launch. Not when the mirror is off (`--smacle-no-mirror`).
+- A problem in the minute look (no answer from the instance or ComfyUI) is shown once in the console instead of
+  being skipped silently; the same problem is not repeated every minute.
+- Seen on a real instance on 22 November 2026: SMACLE 0.69.0 identified a new Anima checkpoint at launch; no new link
+  was needed (the model already worked with UNETLoader). Inference first answered "No Clip Type Selected"; after
+  switching Anima -> Auto -> Anima it made the image (B4 in docs/DEVELOPER_BRIEF.md, Stability Matrix's side).
+- Seen on a real instance on 22 November 2026, the whole chain without a click or a new launch: an Anima
+  all-in-one checkpoint unknown to SMACLE was identified at launch, got its link a minute later, and the mirror
+  followed ("Mirror: updated for the new link(s)"). In Inference it works both ways: "Auto" uses the file's own
+  text encoder and VAE, "Anima" a separate text encoder.
+- Tested: two new checks (the mirror follows a new link, not when switched off; a problem is shown once). Not run from Stability Matrix; when
+  Stability Matrix refreshes its model lists was not traced (a code comment says: when the Inference page is shown).
+
 ## 0.14.1 - 22 November 2026
 - Security review: a custom node's git address comes from the instance (a stranger's machine) and was written as is
   into the stand-in's `.git/config` on this PC, where Stability Matrix may read it or run git. Now only a plain https

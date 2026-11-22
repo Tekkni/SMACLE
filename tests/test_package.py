@@ -779,4 +779,98 @@ check(cfg("good").is_file() and "github.com/someone/good-node.git" in cfg("good"
       and not cfg("odd").exists() and not cfg("odd2").exists() and not cfg("plain").exists()
       and all((pkg2 / "custom_nodes" / n / stand_in_mod.MIRROR_MARK).is_file() for n in ("good", "odd", "odd2", "plain")),
       "custom node stand-ins: a plain https git address is copied, anything else is not (the stand-in is still made)")
+# 0.69.0: unknown checkpoints are identified by themselves (fingerprint on the instance, look-up at Civitai, once)
+import hashlib as _hashlib
+idroot = HOME / "ident" / "models"
+for rel, size in (("checkpoints/known.safetensors", 200 << 20), ("checkpoints/sub/new one.safetensors", 150 << 20),
+                  ("checkpoints/tiny.safetensors", 10), ("diffusion_models/unet.gguf", 120 << 20),
+                  ("checkpoints/changed.safetensors", 130 << 20), ("checkpoints/old.safetensors", 140 << 20),
+                  ("checkpoints/flaky.safetensors", 110 << 20)):
+    (idroot / rel).parent.mkdir(parents=True, exist_ok=True)
+    with open(idroot / rel, "wb") as f:
+        f.write(rel.encode())
+        f.truncate(size)
+(idroot / "diffusion_models" / "linked.safetensors").symlink_to(idroot / "checkpoints" / "known.safetensors")
+store = HOME / "ident" / "opt_store"                 # Vast.ai's template links SD 1.5 from /opt/model_store
+store.mkdir()
+with open(store / "v1-5.safetensors", "wb") as f:
+    f.write(b"sd15")
+    f.truncate(160 << 20)
+(idroot / "checkpoints" / "v1-5 link.safetensors").symlink_to(store / "v1-5.safetensors")
+real_root, real_remote, real_web = sm.MODELS_ROOT, sm.run_remote, sm._web
+sm.MODELS_ROOT = str(idroot)
+sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout))(
+    subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
+digest = lambda rel: _hashlib.sha256(open(idroot / rel, "rb").read()).hexdigest()
+answers = {digest("checkpoints/sub/new one.safetensors"): (200, b'{"baseModel": "Anima", "modelId": 1, "id": 2, '
+                                                               b'"name": "v1", "model": {"name": "New"}}'),
+           digest("diffusion_models/unet.gguf"): (404, b""), digest("checkpoints/changed.safetensors"): (200,
+           b'{"baseModel": "SDXL 1.0", "modelId": 3, "id": 4, "name": "v2", "model": {"name": "Changed"}}'),
+           digest("checkpoints/flaky.safetensors"): (503, b"")}
+asked = []
+sm._web = lambda url, method="GET", token="", follow=True: (asked.append(url.rsplit("/", 1)[-1]),
+                                                            answers.get(url.rsplit("/", 1)[-1], (404, b"")))[1][:1] + \
+    ({},) + answers.get(url.rsplit("/", 1)[-1], (404, b""))[1:]
+sm.set_settings(models=[], model_info={"known.safetensors": {"base": "Pony", "name": "K", "page": None, "size": 200 << 20},
+                                       "changed.safetensors": {"base": "SD 1.5", "name": "C", "page": None, "size": 1},
+                                       "old.safetensors": {"base": "SD 1.5", "name": "O", "page": None}})
+listing = sm.run_remote("x", sm.auto_identify_list_script())[1]
+todo = sorted(n for _f, n, _s in sm._auto_identify_unknown(listing))
+check(todo == ["changed.safetensors", "flaky.safetensors", "sub/new one.safetensors", "unet.gguf", "v1-5 link.safetensors"],
+      "unknown: new files, a link to outside the models folder, and a known name with another size; small files, "
+      "links to files inside it and files known before sizes were kept are left alone: %s" % todo)
+sm.auto_identify("x", delay=0)
+info = sm.load_settings().get("model_info", {})
+check(info.get("sub/new one.safetensors", {}).get("base") == "Anima" and info["unet.gguf"]["name"] == "not found on Civitai"
+      and info["changed.safetensors"]["base"] == "SDXL 1.0" and info["changed.safetensors"]["size"] == 130 << 20
+      and "flaky.safetensors" not in info and info["v1-5 link.safetensors"]["size"] == 160 << 20 and len(asked) == 5,
+      "found ones are remembered with base model and size, 'not on Civitai' too, a passing problem is not (%d asked)"
+      % len(asked))
+asked.clear()
+sm.auto_identify("x", delay=0)
+check(asked == [digest("checkpoints/flaky.safetensors")], "the next time only the one with the passing problem is asked again")
+check(sm.run_remote("x", sm.auto_identify_hash_script("checkpoints", "sub/new one.safetensors"))[1].strip()
+      == digest("checkpoints/sub/new one.safetensors"), "the fingerprint is read at the lowest priority and is right")
+sm.MODELS_ROOT, sm.run_remote, sm._web = real_root, real_remote, real_web
+sm.set_settings(model_info={})
+
+# smacle_sm 0.15.0: the minute link look also links Anima checkpoints SMACLE has just identified, and the mirror follows
+calls = []
+
+
+class _Stop(Exception):
+    pass
+
+
+sleeps = iter([None])
+fake_sm = type("FakeSm", (), {})()
+fake_sm.time = type("T", (), {"sleep": staticmethod(lambda s: next(sleeps) if True else None)})()
+real = (stand_in_mod.link_diffusion_only, stand_in_mod.link_anima_checkpoints, stand_in_mod.mirror)
+stand_in_mod.link_diffusion_only = lambda *a, **k: []
+stand_in_mod.link_anima_checkpoints = lambda *a, **k: (calls.append("anima"), ["Animaika.safetensors"])[1]
+stand_in_mod.mirror = lambda *a, **k: calls.append(("mirror", k.get("quiet")))
+try:
+    stand_in_mod.keep_linking(fake_sm, "x", 1, every=0, package=HOME, mirror_off=False)
+except StopIteration:
+    pass
+sleeps = iter([None])
+try:
+    stand_in_mod.keep_linking(fake_sm, "x", 1, every=0, package=HOME, mirror_off=True)
+except StopIteration:
+    pass
+stand_in_mod.link_diffusion_only, stand_in_mod.link_anima_checkpoints, stand_in_mod.mirror = real
+check(calls == ["anima", ("mirror", True), "anima"],
+      "a new link in the minute look updates the mirror (quietly), not when the mirror is switched off: %s" % calls)
+import contextlib as _ctx, io as _io
+sleeps = iter([None, None])
+stand_in_mod.link_diffusion_only = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer"))
+said = _io.StringIO()
+with _ctx.redirect_stdout(said):
+    try:
+        stand_in_mod.keep_linking(fake_sm, "x", 1, every=0, package=HOME)
+    except StopIteration:
+        pass
+stand_in_mod.link_diffusion_only = real[0]
+check(said.getvalue().count("did not get through (no answer)") == 1,
+      "a problem in the minute look is shown once, not swallowed and not repeated: %r" % said.getvalue())
 finish()

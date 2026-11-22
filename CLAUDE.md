@@ -88,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.68.1, SMACLE for Stability Matrix 0.14.1 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.69.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -195,14 +195,18 @@ simple. 1. Find out what the community uses: the simplest set-up with good quali
 extreme). 2. A switch between text to image and text to video (image to video later). 3. A ready-made list based on
 point 1, "download these for a good start".
 
-Decided, not yet built (the author, 22 Nov): after SMACLE starts (and in package mode), identify every checkpoint on
+Built in 0.69.0 / 0.15.0, not yet seen on a real instance (the author decided it on 22 Nov): after SMACLE starts (and in package mode), identify every checkpoint on
 the instance that SMACLE does not know yet, by its SHA256 at Civitai, in the background after the tunnel is open,
 once per file (the answer is remembered). No tick box: the author finds the privacy cost negligible (Civitai only
 learns which models someone has). Together with: the stand-in's mirror following its every-minute link look, so
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: a clean-up time people can set (the author, 22 Nov), in whole minutes only (no seconds): for SMACLE
+Parked ideas: adding a link to the model list in SMACLE's main screen resets the list's filters (the "Show" filter,
+`#m-filter`, remembered in the browser as `smacle-model-filter`), so the new model is always shown (the author, 22 Nov:
+with a filter on, a new entry can be hidden). The clean-up's console line says "(the launcher keeps its own copy)"; clearer wording wanted (the
+author, 22 Nov; suggested: "(already copied to your PC by the launcher)"; package mode is meant for any launcher, so
+not Stability Matrix's own words). A clean-up time people can set (the author, 22 Nov), in whole minutes only (no seconds): for SMACLE
 through Stability Matrix a launch argument (Extra Launch Arguments, like `--smacle-no-mirror`; today
 `PACKAGE_CLEAN_MINUTES` = 1, and nothing is removed while ComfyUI still has a job); in SMACLE's own screen a default of
 1 minute with a field for a custom time, shown when "Via the instance" is on. From the maker's notes of a model version, offer a recommended negative prompt (when the page has one)
@@ -232,7 +236,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 229 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 235 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

@@ -5,6 +5,34 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.69.0 - 22 November 2026
+- **Unknown checkpoints are identified by themselves** (decided by the author on 22 November). After the tunnel
+  opens (SMACLE's own screen and package mode), every checkpoint and diffusion model on the instance that SMACLE does
+  not know yet is fingerprinted there (SHA256, at the lowest priority, one at a time, from 30 s after the tunnel
+  opened) and looked up at Civitai. The answer is remembered per file name and size, "not on Civitai" too, so each
+  file is asked once; a file that changed size is asked again; a passing problem at Civitai is not remembered. No
+  tick box: Civitai only learns which models you have. One line in the log per file. Why: Stability Matrix's
+  Inference chooses its workflow from what it knows about a model (an Anima checkpoint SMACLE did not know got the
+  plain workflow and failed), and SMACLE Generate's settings and maker's notes need the base model.
+  The "Identify via Civitai" button stays, for a file added while the tunnel is open.
+  Links count when they point outside the models folder: Vast.ai's template links SD 1.5 from `/opt/model_store`
+  (seen on a real instance on 22 November: the first version of this skipped every link, so only SDXL Turbo was
+  looked up; it was found "not on Civitai"). Links to files inside it (the stand-in's) are skipped, as those files
+  are listed already.
+- Seen on a real instance on 22 November 2026 (0.68.1): Inference's images left the temp folder a minute after the
+  last job, not while jobs were still running (5 and 6 images in a row).
+- Tests: one check of 0.68.1 failed on GitHub ("Vast.ai out of reach is a NoAnswer"): it simulated Vast.ai being
+  offline by replacing `urlopen`, which `call()` no longer uses since 0.68.1, so on GitHub it reached the real
+  Vast.ai. Here it passed only because this machine cannot reach Vast.ai. The check now replaces the opener too; all
+  checks were run once more with every connection outside this PC blocked, and none tried one. The program itself
+  was not affected.
+- Seen on a real instance (22 Nov, before the link fix): the one unknown file was found, looked up and remembered.
+- Seen on a real instance (22 Nov, after the link fix): a newly downloaded Anima checkpoint and the template's SD 1.5
+  link were both looked up at launch (the Anima one found, SD 1.5 "not on Civitai").
+- Tested: 4 new checks with a simulated instance (which files count as unknown, the look-ups and what is
+  remembered, asking again only after a passing problem, the fingerprint), 235 in all with the stand-in's. Not yet seen on a real
+  instance; the time a fingerprint takes for a large file there was not measured.
+
 ## 0.68.1 - 22 November 2026
 Security review of everything since the review of 10 November (0.46.0). Each finding was first reproduced by a
 check that failed on 0.68.0, then fixed; the checks are in the new `tests/test_security.py`, together with the

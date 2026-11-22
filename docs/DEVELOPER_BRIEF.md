@@ -258,7 +258,15 @@ All of A is done or dropped (20 November 2026).
    again on 18 November 2026: after loading an image into Inference, the checkpoint was detected wrongly and the job
    failed at once ("clip input is invalid: None"); switching the choice from Anima to Auto and back to Anima set
    everything right (the author). Still so on 22 November 2026 in a test build from Stability Matrix's developers:
-   settings filled in from an image's metadata are incomplete until Anima -> auto -> Anima.
+   settings filled in from an image's metadata are incomplete until Anima -> auto -> Anima. Again on 22 November
+   2026 with a newly downloaded Anima checkpoint that SMACLE had just identified (0.69.0): Inference answered
+   "Validation Error: No Clip Type Selected" before sending anything; Anima -> Auto -> Anima, and the image was made.
+   Also on 22 November 2026, an Anima "all-in-one" checkpoint (its own VAE and a slightly altered Qwen3-0.6b text
+   encoder inside, per its maker): with Workflow "Auto", Inference detected "Default / Checkpoint", sent
+   CheckpointLoaderSimple, and ComfyUI loaded model, text encoder (1136 MB, fp16, from the file itself) and VAE from
+   the checkpoint; the image was made. With "Anima" it asks for a separate text encoder (UNETLoader through the
+   stand-in's link), so the maker's own encoder is not used. Both routes work; the stand-in's link does not stand in
+   the way of "Auto".
 5. Cost information inside Inference, only if the console line is not enough.
 6. Diffusion models on their own (Anima, Flux, Z-Image and the like: a model without its own text encoder and VAE)
    recognised and moved to the diffusion-model folder instead of linked, so Stability Matrix no longer lists them twice.

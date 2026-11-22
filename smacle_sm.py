@@ -68,7 +68,7 @@ import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.14.1"
+VERSION = "0.15.0"
 HERE = Path(__file__).resolve().parent
 
 
@@ -123,24 +123,26 @@ def anima_link_script(sm, instance_id, names):
                    '&& echo LINKED %s; ' % (q(source), q(c), q(target), q(c), q(c)) for c in names) + "true"
 
 
-def link_anima_checkpoints(sm, instance_id, port):
-    """Anima checkpoints in StableDiffusion: a symbolic link in DiffusionModels, for UNETLoader."""
+def link_anima_checkpoints(sm, instance_id, port, quiet=False):
+    """Anima checkpoints in StableDiffusion: a symbolic link in DiffusionModels, for UNETLoader. Returns the new links."""
     try:
         checkpoints = node_options(port, "CheckpointLoaderSimple", "ckpt_name")
         unets = set(node_options(port, "UNETLoader", "unet_name"))
     except Exception as err:
-        print("Anima: could not ask ComfyUI for its model lists (%s)." % err, flush=True)
-        return
+        if not quiet:
+            print("Anima: could not ask ComfyUI for its model lists (%s)." % err, flush=True)
+        return []
     known = sm.known_checkpoints()
     wanted = [c for c in checkpoints if c not in unets and ".." not in c
               and str((known.get(c) or {}).get("base") or "").lower().startswith("anima")]
     if not wanted:
-        return
+        return []
     code, out = sm.run_remote(instance_id, anima_link_script(sm, instance_id, wanted), timeout=60)
     linked = [line[7:] for line in out.splitlines() if line.startswith("LINKED ")]
     if linked:
         print("Anima: %d checkpoint(s) also offered to UNETLoader (for Stability Matrix's Anima workflow): %s"
               % (len(linked), ", ".join(linked)), flush=True)
+    return linked
 
 
 # 0.13.0: a checkpoint file that holds only the diffusion model (no VAE and no text encoder inside, as Anima's do)
@@ -245,11 +247,25 @@ def link_diffusion_only(sm, instance_id, port=None):
     return linked
 
 
-def keep_linking(sm, instance_id, port, every=60):
-    """In the background, while Stability Matrix runs: new diffusion-only checkpoints get their link too."""
+def keep_linking(sm, instance_id, port, every=60, package=None, mirror_off=False):
+    """In the background, while Stability Matrix runs: new diffusion-only checkpoints get their link too, and since
+    0.15.0 also Anima checkpoints SMACLE has just identified (SMACLE 0.69.0 looks up unknown checkpoints by itself);
+    when a link was made, the mirror follows, so Stability Matrix sees the model without a new launch."""
+    told = set()
     while True:
         sm.time.sleep(every)
-        link_diffusion_only(sm, instance_id, port)
+        try:
+            new = (link_diffusion_only(sm, instance_id, port) or []) + \
+                  (link_anima_checkpoints(sm, instance_id, port, quiet=True) or [])
+            if new and package is not None and not mirror_off:
+                mirror(sm, instance_id, port, package, quiet=True)
+                print("Mirror: updated for the new link(s); Stability Matrix shows them the next time its model "
+                      "lists are refreshed.", flush=True)
+        except (Exception, SystemExit) as err:            # instance busy or unreachable: next minute
+            said = "%s" % err
+            if said not in told:                          # each kind of problem once, so it is seen but not repeated
+                told.add(said)
+                print("Links: the minute look did not get through (%s); trying again every minute." % said, flush=True)
 
 
 def remote_vaes(port):
@@ -326,7 +342,7 @@ GIT_URL_OK = re.compile(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._
 NO_MIRROR = "--smacle-no-mirror"     # launch argument (Extra Launch Arguments in Stability Matrix): no stand-ins
 
 
-def mirror(sm, instance_id, port, package, off=False):
+def mirror(sm, instance_id, port, package, off=False, quiet=False):
     """Put stand-ins for the instance's VAEs and custom nodes in the local Stability Matrix folders. With off=True
     (launch argument --smacle-no-mirror) it makes none and removes its own, so Stability Matrix shows only what it
     finds by itself: to see how far Stability Matrix gets without them."""
@@ -401,7 +417,7 @@ def mirror(sm, instance_id, port, package, off=False):
     record_file.write_text(json.dumps(record, indent=1), encoding="utf-8")
     if nodes is not None:
         counts["custom node"] = len(nodes)
-    if off:
+    if off or quiet:
         return
     print("Mirror: visible to Stability Matrix from the instance: %s."
           % ", ".join("%d %s(s)" % (n, label) for label, n in counts.items()), flush=True)
@@ -418,9 +434,10 @@ def main(argv):
     def before_ready(instance_id, port):
         link_diffusion_only(sm, instance_id, port)       # from the files themselves: needs nothing SMACLE knows
         link_anima_checkpoints(sm, instance_id, port)   # Anima files SMACLE knows that also hold a text encoder
-        threading.Thread(target=keep_linking, args=(sm, instance_id, port), daemon=True).start()
         # first the links: the mirror below then sees them too
         package = package_folder()
+        threading.Thread(target=keep_linking, args=(sm, instance_id, port),
+                         kwargs={"package": package, "mirror_off": mirror_off}, daemon=True).start()
         if package is None:
             print("Mirror: the ComfyUI package folder was not found; VAEs and custom nodes are not mirrored.",
                   flush=True)

@@ -148,17 +148,20 @@ sm._download_one(job, sm._models()[0])
 check(job["status"] == "done", "Vast.ai out of reach for a moment (the instance's address): the download goes on")
 
 import urllib.error
-real_open = sm.urllib.request.urlopen
+real_open, real_opener = sm.urllib.request.urlopen, sm.urllib.request.build_opener
 sm._key_cache = "test-not-a-key"
 def offline(*a, **k):
     raise urllib.error.URLError("offline")
+# call() opens through its own opener since 0.68.1 (no token after a redirect to another host): both are replaced,
+# so the check never reaches the real Vast.ai (on GitHub it did, and got a real answer)
 sm.urllib.request.urlopen = offline
+sm.urllib.request.build_opener = lambda *handlers: type("Offline", (), {"open": staticmethod(offline)})()
 try:
     sm.call("GET", "/v1/instances/")
     got = None
 except BaseException as err:
     got = err
-sm.urllib.request.urlopen = real_open
+sm.urllib.request.urlopen, sm.urllib.request.build_opener = real_open, real_opener
 check(isinstance(got, sm.NoAnswer) and isinstance(got, SystemExit),
       "Vast.ai out of reach is a NoAnswer, still a SystemExit for every other place")
 
