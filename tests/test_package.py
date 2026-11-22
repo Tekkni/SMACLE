@@ -672,4 +672,71 @@ check('id="m-filter"' in sm.UI_PAGE and "smacle-model-filter" in sm.UI_PAGE
 import inspect as _inspect
 check("progress and speed are updated every" in sm.UI_PAGE and '"poll": DL_POLL_SECONDS' in _inspect.getsource(sm),
       "while downloading, the list says how often the progress is looked at")
+
+# smacle_sm 0.13.0: checkpoints that hold only the diffusion model (no VAE, no text encoder) get a link for UNETLoader,
+# decided on the instance from each file's own header (seen on 22 November 2026: Inference sent UNETLoader for an Anima
+# checkpoint SMACLE had not looked up, and ComfyUI answered "not in list"); run in a local bash
+import json as _json
+dm = HOME / "diffonly" / "models"
+def _hdr(path, keys):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = _json.dumps({k: {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]} for k in keys}).encode()
+    path.write_bytes(_struct.pack("<Q", len(head)) + head + b"\0\0")
+_hdr(dm / "checkpoints" / "Anima like.safetensors", ["net.blocks.0.attn.q.weight", "net.final_layer.linear.weight"])
+_hdr(dm / "checkpoints" / "sub" / "bare unet.safetensors", ["model.diffusion_model.input_blocks.0.0.weight"])
+_hdr(dm / "checkpoints" / "full.safetensors", ["model.diffusion_model.x", "first_stage_model.y", "conditioner.z"])
+_hdr(dm / "checkpoints" / "flux aio.safetensors", ["model.diffusion_model.x", "vae.decoder.y", "text_encoders.t5xxl.z"])
+_hdr(dm / "checkpoints" / "a lora.safetensors", ["lora_unet_x.lora_down.weight"])
+real_root = sm.MODELS_ROOT
+sm.MODELS_ROOT = str(dm)
+script = stand_in_mod.diffusion_only_script(sm, least=1)
+first = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout
+second = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout
+sm.MODELS_ROOT = real_root
+linked = sorted(l[7:] for l in first.splitlines() if l.startswith("LINKED "))
+check(linked == ["Anima like.safetensors", "sub/bare unet.safetensors"] and "LINKED" not in second
+      and (dm / "diffusion_models" / "sub" / "bare unet.safetensors").is_symlink()
+      and not (dm / "diffusion_models" / "full.safetensors").exists(),
+      "diffusion-only checkpoints get a link (also in a sub-folder, odd names kept); full ones, all-in-ones and LoRAs "
+      "do not; a second run adds nothing: %s" % linked)
+small = stand_in_mod.diffusion_only_script(sm)
+check(str(stand_in_mod.DIFFUSION_ONLY_LEAST) in small and "keep_linking" in stand_in,
+      "small files are left alone, and the look is repeated every minute while Stability Matrix runs")
+other = HOME / "diffonly" / "elsewhere"
+_hdr(other / "Animaika like.safetensors", ["net.blocks.0.x"])
+real_root = sm.MODELS_ROOT
+sm.MODELS_ROOT = str(dm)
+out3 = subprocess.run(["bash", "-c", stand_in_mod.diffusion_only_script(sm, least=1, sources=[str(dm / "checkpoints"), str(other)])],
+                      capture_output=True, text=True).stdout
+sm.MODELS_ROOT = real_root
+check("LINKED Animaika like.safetensors" in out3 and (dm / "diffusion_models" / "Animaika like.safetensors").is_symlink(),
+      "a checkpoint in another folder ComfyUI searches (extra_model_paths) gets its link too")
+# smacle_sm 0.13.4: empty model files the record forgot are removed when the instance no longer has them
+mf = HOME / "mirror-forgot" / "DiffusionModels"
+mf.mkdir(parents=True)
+(mf / "Animaika_v49.safetensors").write_bytes(b"")            # forgotten stand-in
+(mf / "kept.safetensors").write_bytes(b"")                    # still on the instance
+(mf / "real.safetensors").write_bytes(b"real model data")     # a real file: never touched
+(mf / "notes.txt").write_bytes(b"")                           # not a model file: left alone
+made = stand_in_mod._mirror_files(mf, set(), ["kept.safetensors"])
+check(not (mf / "Animaika_v49.safetensors").exists() and (mf / "kept.safetensors").exists()
+      and (mf / "real.safetensors").exists() and (mf / "notes.txt").exists() and "kept.safetensors" in made,
+      "an empty model file the mirror's record forgot goes when the instance no longer has it; real files stay")
+# smacle_sm 0.14.0: launch argument --smacle-no-mirror: no stand-ins, its own removed, real files and folders kept
+pkg = HOME / "nomirror" / "Packages" / "ComfyUI"
+models = HOME / "nomirror" / "Models"
+(models / "VAE").mkdir(parents=True)
+(models / "VAE" / "stand.safetensors").write_bytes(b"")
+(models / "VAE" / "real.safetensors").write_bytes(b"real")
+(pkg / "custom_nodes" / "ours").mkdir(parents=True)
+(pkg / "custom_nodes" / "ours" / stand_in_mod.MIRROR_MARK).write_text("x")
+(pkg / "custom_nodes" / "theirs").mkdir()
+(pkg / ".smacle_mirror.json").write_text('{"vae": ["stand.safetensors"], "nodes": ["ours", "theirs"]}')
+stand_in_mod.mirror(None, "a", 1, pkg, off=True)
+check(not (models / "VAE" / "stand.safetensors").exists() and (models / "VAE" / "real.safetensors").exists()
+      and not (pkg / "custom_nodes" / "ours").exists() and (pkg / "custom_nodes" / "theirs").exists(),
+      "--smacle-no-mirror: the mirror's stand-ins go, nothing is asked of the instance, real files and unmarked "
+      "folders stay")
+check("NO_MIRROR in argv" in stand_in and "a != NO_MIRROR" in stand_in,
+      "--smacle-no-mirror is taken out before package mode sees the launch options")
 finish()

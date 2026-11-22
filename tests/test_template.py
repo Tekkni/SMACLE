@@ -142,6 +142,7 @@ check("openDesktop" not in sm.UI_PAGE and "Clean download cache" not in sm.UI_PA
       and not any(k in sm.UI_ACTIONS for k in ("desktop-open", "uv-info", "uv-clean", "hide-uv-notice")),
       "no desktop and no download-cache buttons, and their actions are gone")
 sm.run_remote = lambda iid, cmd, timeout=None: (124, "timed out")
+sm.ssh_diagnose = lambda *a, **k: None        # tested on its own in test_timeouts.py
 sm._template_ok.discard("12")
 try:
     sm.ui_open_tunnel("12"); said = ""

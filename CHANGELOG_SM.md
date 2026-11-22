@@ -4,6 +4,75 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.14.0 - 22 November 2026
+- New launch argument `--smacle-no-mirror` (Stability Matrix: the package's "Extra Launch Arguments"). For that
+  launch the mirror makes no stand-ins and removes the ones it made (also forgotten empty model files and its marked
+  custom node folders), so Stability Matrix shows only what it finds by itself; the links on the instance stay. The
+  argument is taken out before package mode sees the launch options. Next launch without it: the mirror is back.
+- Seen on 22 November 2026: Stability Matrix passes Extra Launch Arguments on to the stand-in (an extra `--log ...`
+  appeared in "Launch options not used by SMACLE", quotes removed, words split).
+- Seen working from Stability Matrix on 22 November 2026: off, all stand-ins gone; next launch without it, the four
+  diffusion-model stand-ins back. The line "visible ... 0 VAE(s), ..." is no longer printed when off (it read as
+  if the instance had nothing).
+- Tested: one new check (stand-ins gone, real files and unmarked folders kept, the instance not asked), 202 checks
+  in all.
+
+## 0.13.4 - 22 November 2026
+- The mirror also cleans up empty model files it no longer has on its record. Found on 22 November 2026 (the
+  author's screenshot of `Data\Models\DiffusionModels`): two empty Anima files from 18 November, not in
+  `.smacle_mirror.json`, so never removed; Stability Matrix kept offering them, chose the Anima workflow, and ComfyUI
+  answered "not in list" (the instance no longer had them). A model file of 0 bytes in a folder the mirror fills is
+  now treated as a stand-in: removed when the instance does not have it. Real (non-empty) files and other files are
+  never touched. Why the record forgot them is not known (suspicion: it was started afresh on 19 November).
+- Tested: 1 new check (200 in total). Seen in Stability Matrix on a real instance (22 November 2026, the author): the
+  two forgotten empty files disappeared at the launch.
+
+## 0.13.3 - 22 November 2026
+- Seen with 0.13.2 on a real instance: the look named the two checkpoints in `/workspace/ComfyUI/models/checkpoints`,
+  but not Animaika, which ComfyUI's CheckpointLoaderSimple did find. So ComfyUI also searches another folder there
+  (its `extra_model_paths.yaml`, as far as known; which one was not seen). The stand-in now asks ComfyUI itself which
+  folders it searches for checkpoints (`GET /internal/folder_paths` through the tunnel; docs/SOURCE_REFERENCES.md
+  #38), says them once in the console, and looks in all of them. When ComfyUI does not answer, it looks in the old
+  folder only.
+- Tested: 1 new check (199 in total): a checkpoint in a second folder gets its link. On a real instance (22 November
+  2026) the result was the same as with 0.13.2 (the author; the console lines were not looked at further, left for later).
+
+## 0.13.2 - 22 November 2026
+- Seen on a real instance: Nova (an Anima checkpoint) works through UNETLoader, Animaika does not, and the console
+  said nothing at all about Animaika, although ComfyUI's CheckpointLoader found it in `checkpoints` and it has no text
+  encoder (ComfyUI: "clip input is invalid: None"). The look skipped some files without a word. Now it says why for
+  every checkpoint it leaves alone: already linked to another file of the same name, smaller than 500 MB (with its
+  size), or a complete checkpoint.
+- A link in `diffusion_models` that points to a file that is gone is removed and made again when the file fits (only
+  symbolic links are touched). Folders linked into `checkpoints` are looked in too.
+- Tested in a local bash: a dangling link replaced, a model in a linked folder linked. 189 checks pass. Not yet seen
+  in Stability Matrix; the cause for Animaika is not known yet.
+
+## 0.13.1 - 22 November 2026
+- Seen with 0.13.0 on a real instance: no link for the Anima checkpoint that Inference asked for, and no word why.
+  Now the console says, once per launch, why a checkpoint of 500 MB or more was left alone ("it also holds a VAE and a
+  text encoder", with the top-level names in its header, or "unreadable header"), and when the look on the instance
+  did not work at all. Diagnosis first; what to do with such a file is decided after seeing the answer.
+- Wording (the author: "left as a checkpoint" read as "not understood"): "… is a complete checkpoint, no link
+  needed (it holds its own VAE and text encoder; …)". Seen on a real instance: an SD 1.5 and an SDXL checkpoint named
+  that way, correctly; the Anima checkpoint Inference asked for was not in the instance's checkpoints at all.
+- Tested in a local bash: an all-in-one file and a broken file each named once with their reason. 189 checks pass.
+
+## 0.13.0 - 22 November 2026
+- **Checkpoints without a VAE or text encoder inside (Anima's, for example) get their link for UNETLoader from the
+  file itself**, no longer only when SMACLE knows the model (from its model list or a look-up). Seen on 22 November
+  2026: Inference sent UNETLoader for an Anima checkpoint SMACLE had never looked up, and ComfyUI answered
+  "value not in list". The stand-in now reads each checkpoint's header on the instance (one SSH call): a file of at
+  least 500 MB with no VAE, no text encoder and no LoRA weights in it gets a symbolic link in `diffusion_models`
+  (same file, no extra space). Such a file cannot be loaded as a full checkpoint anyway, so the link is always right.
+  The author's wish: the Stability Matrix route should depend as little as possible on what SMACLE's own window knows.
+- **Looked at again every minute while Stability Matrix runs**, so a checkpoint downloaded after the launch gets its
+  link without launching again.
+- The old link for Anima checkpoints SMACLE knows stays, for the ones that also hold a text encoder.
+- Tested: 2 new checks (in tests/test_package.py; SMACLE has 189 in total): in a local bash, diffusion-only files
+  linked (also in a sub-folder, odd names kept), a full checkpoint, an all-in-one with VAE and text encoder, and a
+  LoRA not; a second run adds nothing. Not yet run in Stability Matrix.
+
 ## 0.12.0 - 21 November 2026
 - Vast.ai's ComfyUI template only, as SMACLE 0.65.0: the Stability Matrix image with an SSH server is no longer
   supported (the author: Vast.ai's template plus Stability Matrix on your own PC make it unnecessary). Needs SMACLE

@@ -58,6 +58,11 @@ it; SMACLE only follows its folders. Tested on real instances from 11 to 21 Nove
 
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 
+**Which models were tried:** testing so far was done mostly with Anima models (a diffusion model with a separate text
+encoder). The expectation is that other image models work too, both in
+SMACLE Generate and through Stability Matrix's Inference; that has not been checked model by model yet. Reports are
+welcome.
+
 Until 0.64.0 SMACLE also worked with a Stability Matrix image with an SSH server (with the instance's own desktop).
 That route is gone since 0.65.0 (the author's decision, 21 November 2026): Vast.ai's template on the rented machine,
 and Stability Matrix on your own PC (which will see SMACLE as an Inference backend), make it unnecessary. Such an image

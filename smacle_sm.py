@@ -62,11 +62,12 @@ This is a stand-in for the real SMACLE package for Stability Matrix (C#), to lea
 import importlib.util
 import json
 import re
+import threading
 import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.12.0"
+VERSION = "0.14.0"
 HERE = Path(__file__).resolve().parent
 
 
@@ -141,6 +142,115 @@ def link_anima_checkpoints(sm, instance_id, port):
               % (len(linked), ", ".join(linked)), flush=True)
 
 
+# 0.13.0: a checkpoint file that holds only the diffusion model (no VAE and no text encoder inside, as Anima's do)
+# cannot be loaded by CheckpointLoaderSimple anyway, so offering it to UNETLoader as well is always right. This is
+# decided on the instance from the file's own header, so it needs nothing that SMACLE knows (its model list), and it
+# also catches files that arrive while Stability Matrix is running: it is looked at again every minute.
+DIFFUSION_ONLY_PY = r"""
+import json, os, struct, sys
+dst, least = sys.argv[1], int(sys.argv[2])
+FULL = ("first_stage_model.", "conditioner.", "cond_stage_model.", "text_encoders.")
+ALSO = ("vae.", "clip_l.", "clip_g.", "t5xxl.")
+LORA = ("lora_down", "lora_up", "lora_A", "lora_B", "lora_unet_", "lora_te")
+for src in sys.argv[3:]:
+  for root, _dirs, files in os.walk(src, followlinks=True):
+    for name in files:
+        path = os.path.join(root, name)
+        rel = os.path.relpath(path, src)
+        target = os.path.join(dst, rel)
+        if not name.lower().endswith(".safetensors"):
+            continue
+        if os.path.islink(target) and not os.path.exists(target):
+            os.remove(target)                     # a link to a file that is gone: made again below when it fits
+            print("SKIP %s|an old link in diffusion_models pointed nowhere; it was removed" % rel)
+        if os.path.lexists(target):
+            if not os.path.samefile(path, target):
+                print("SKIP %s|diffusion_models already has another file with this name" % rel)
+            continue
+        if os.path.getsize(path) < least:
+            print("SKIP %s|smaller than %d MB (%d MB)" % (rel, least // 1048576, os.path.getsize(path) // 1048576))
+            continue
+        try:
+            with open(path, "rb") as f:
+                n = struct.unpack("<Q", f.read(8))[0]
+                keys = [k for k in json.loads(f.read(min(n, 100000000))) if k != "__metadata__"]
+        except Exception as err:
+            print("SKIP %s|its header could not be read (%s)" % (rel, type(err).__name__))
+            continue
+        holds = [what for what, found in (
+            ("a VAE", any(p in k for k in keys for p in FULL[:1]) or any(k.startswith("vae.") for k in keys)),
+            ("a text encoder", any(p in k for k in keys for p in FULL[1:]) or any(k.startswith(ALSO[1:]) for k in keys)),
+            ("LoRA weights", any(p in k for k in keys for p in LORA))) if found]
+        if not keys or holds:
+            prefixes = sorted({k.split(".", 1)[0] for k in keys})[:8]
+            print("SKIP %s|it holds its own %s; top-level names: %s" % (rel, " and ".join(h.replace("a ", "") for h in holds) or "nothing", ", ".join(prefixes)))
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        os.symlink(path, target)
+        print("LINKED " + rel)
+"""
+DIFFUSION_ONLY_LEAST = 500 * 1024 * 1024      # smaller files are something else (a LoRA, an embedding, a broken file)
+
+
+def comfy_folders(port, kind):
+    """Every folder ComfyUI itself searches for one kind of model (its own and those from extra_model_paths.yaml),
+    asked through the tunnel: GET /internal/folder_paths (api_server/routes/internal/internal_routes.py,
+    get_folder_paths: folder_names_and_paths[key][0], the list of folders). Seen on 22 November 2026: ComfyUI
+    loaded a checkpoint that was not in /workspace/ComfyUI/models/checkpoints. [] when ComfyUI does not say."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open("http://127.0.0.1:%d/internal/folder_paths" % port, timeout=15) as resp:
+            found = json.loads(resp.read()).get(kind) or []
+    except Exception:
+        return []
+    return [f for f in found if isinstance(f, str) and f.startswith("/")] if isinstance(found, list) else []
+
+
+def diffusion_only_script(sm, least=DIFFUSION_ONLY_LEAST, sources=None):
+    root = sm.MODELS_ROOT
+    q = sm.shlex.quote
+    sources = sources or ["%s/%s" % (root, sm.model_folder("StableDiffusion"))]
+    return ('for p in python3 %s; do command -v "$p" >/dev/null 2>&1 && break; done; "$p" -c %s %s %d %s'
+            % (q(sm.COMFY_PYTHON), q(DIFFUSION_ONLY_PY), q("%s/%s" % (root, sm.model_folder("DiffusionModels"))), least,
+               " ".join(q(f) for f in sources)))
+
+
+_told = set()                                 # each "left as a checkpoint" is said once per launch
+
+
+def link_diffusion_only(sm, instance_id, port=None):
+    """Link every diffusion-only checkpoint into diffusion_models (see DIFFUSION_ONLY_PY). Returns the names linked."""
+    try:
+        sources = comfy_folders(port, "checkpoints") if port else []
+        if sources and tuple(sources) not in _told:
+            _told.add(tuple(sources))
+            print("Diffusion models: ComfyUI looks for checkpoints in: %s" % ", ".join(sources), flush=True)
+        code, out = sm.run_remote(instance_id, diffusion_only_script(sm, sources=sources), timeout=120)
+    except (Exception, SystemExit):
+        return []
+    linked = [line[7:] for line in out.splitlines() if line.startswith("LINKED ")]
+    for line in out.splitlines():
+        if line.startswith("SKIP ") and line[5:] not in _told:
+            _told.add(line[5:])
+            name, _, why = line[5:].partition("|")
+            print("Diffusion models: %s: %s." % (name, why) if not why.startswith("it holds its own") else
+                  "Diffusion models: %s is a complete checkpoint, no link needed (%s)." % (name, why), flush=True)
+    if code != 0 and not linked:
+        print("Diffusion models: the look on the instance did not work (%s)." % (out.strip()[-200:] or "code %s" % code),
+              flush=True)
+    if linked:
+        print("Diffusion models: %d checkpoint(s) without VAE or text encoder also offered to UNETLoader (for "
+              "Stability Matrix's Anima workflow and the like): %s" % (len(linked), ", ".join(linked)), flush=True)
+    return linked
+
+
+def keep_linking(sm, instance_id, port, every=60):
+    """In the background, while Stability Matrix runs: new diffusion-only checkpoints get their link too."""
+    while True:
+        sm.time.sleep(every)
+        link_diffusion_only(sm, instance_id, port)
+
+
 def remote_vaes(port):
     """The VAE names ComfyUI on the instance accepts, asked through the tunnel."""
     names = node_options(port, "VAELoader", "vae_name")
@@ -174,9 +284,24 @@ def remote_custom_nodes(sm, instance_id):
     return found
 
 
+MODEL_SUFFIXES = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
+
+
+def _empty_models(folder):
+    """Model files of 0 bytes in folder (relative names). A real model is never empty, so these are stand-ins: also
+    ones the record forgot (seen on 22 November 2026: two empty Anima files from 18 November, unknown to the record,
+    made Stability Matrix offer models the instance no longer had)."""
+    if not folder.is_dir():
+        return set()
+    return {p.relative_to(folder).as_posix() for p in folder.rglob("*")
+            if p.is_file() and not p.is_symlink() and p.suffix.lower() in MODEL_SUFFIXES and p.stat().st_size == 0}
+
+
 def _mirror_files(folder, made_before, names):
     """Empty stand-in files in folder for names; returns the stand-ins made by us that exist now.
-    Ours that are gone from the instance are removed, only while still empty; real files are never touched."""
+    Ours that are gone from the instance are removed, only while still empty; real files are never touched. Empty model
+    files the record does not know are treated as ours too (0.13.4)."""
+    made_before = set(made_before) | _empty_models(folder)
     made = set(made_before)
     for rel in sorted(made_before - set(names)):
         target = _safe(folder, rel)
@@ -192,8 +317,13 @@ def _mirror_files(folder, made_before, names):
     return made
 
 
-def mirror(sm, instance_id, port, package):
-    """Put stand-ins for the instance's VAEs and custom nodes in the local Stability Matrix folders."""
+NO_MIRROR = "--smacle-no-mirror"     # launch argument (Extra Launch Arguments in Stability Matrix): no stand-ins
+
+
+def mirror(sm, instance_id, port, package, off=False):
+    """Put stand-ins for the instance's VAEs and custom nodes in the local Stability Matrix folders. With off=True
+    (launch argument --smacle-no-mirror) it makes none and removes its own, so Stability Matrix shows only what it
+    finds by itself: to see how far Stability Matrix gets without them."""
     nodes_dir = package / "custom_nodes"
     record_file = package / ".smacle_mirror.json"
     try:
@@ -221,6 +351,8 @@ def mirror(sm, instance_id, port, package):
                "upscaler": ("ESRGAN", "upscaler",
                             lambda: [n for n in node_options(port, "UpscaleModelLoader", "model_name")
                                      if "." in n.replace("\\", "/").rsplit("/", 1)[-1]])}
+    if off:
+        sources = {key: (folder, label, lambda: []) for key, (folder, label, _f) in sources.items()}
     counts = {}
     for key, (folder, label, fetch) in sources.items():
         try:
@@ -231,7 +363,7 @@ def mirror(sm, instance_id, port, package):
         record[key] = sorted(_mirror_files(data / folder, set(record.get(key, [])), names))
         counts[label] = len(names)
     try:
-        nodes = remote_custom_nodes(sm, instance_id)
+        nodes = [] if off else remote_custom_nodes(sm, instance_id)
     except Exception as err:
         print("Mirror: could not list the custom nodes on the instance (%s); left as they were." % err, flush=True)
         nodes = None
@@ -260,22 +392,33 @@ def mirror(sm, instance_id, port, package):
     record_file.write_text(json.dumps(record, indent=1), encoding="utf-8")
     if nodes is not None:
         counts["custom node"] = len(nodes)
+    if off:
+        return
     print("Mirror: visible to Stability Matrix from the instance: %s."
           % ", ".join("%d %s(s)" % (n, label) for label, n in counts.items()), flush=True)
 
 
 def main(argv):
     print("SMACLE for Stability Matrix %s (temporary stand-in)" % VERSION, flush=True)
+    mirror_off = NO_MIRROR in argv
+    argv = [a for a in argv if a != NO_MIRROR]
     sm = load_smacle()
     if not hasattr(sm, "COMFY_DIR"):           # SMACLE 0.65.0: Vast.ai's template only, with these names
         sys.exit("This stand-in needs SMACLE 0.65.0 or newer (smacle.py in %s is %s)." % (HERE, sm.VERSION))
 
     def before_ready(instance_id, port):
-        link_anima_checkpoints(sm, instance_id, port)   # first: the mirror below then sees the new links too
+        link_diffusion_only(sm, instance_id, port)       # from the files themselves: needs nothing SMACLE knows
+        link_anima_checkpoints(sm, instance_id, port)   # Anima files SMACLE knows that also hold a text encoder
+        threading.Thread(target=keep_linking, args=(sm, instance_id, port), daemon=True).start()
+        # first the links: the mirror below then sees them too
         package = package_folder()
         if package is None:
             print("Mirror: the ComfyUI package folder was not found; VAEs and custom nodes are not mirrored.",
                   flush=True)
+        elif mirror_off:
+            mirror(sm, instance_id, port, package, off=True)
+            print("Mirror: off for this launch (%s): its stand-in files are removed, none are made; Stability Matrix "
+                  "shows only what it finds by itself." % NO_MIRROR, flush=True)
         else:
             mirror(sm, instance_id, port, package)
 

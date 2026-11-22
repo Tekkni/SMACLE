@@ -151,6 +151,12 @@ Fixed in SMACLE although the image lets them vary: `/workspace` (V3, V6) and por
 | --- | --- | --- |
 | 37 | When the balance reaches zero or below, instances are stopped automatically; storage of stopped instances is still billed, also with a negative balance. After a short grace period (based on the account's average daily spend, no fixed length given) instances and stored data are destroyed, unless a saved card is charged to cover the negative balance. Used in the stop question's warning (0.66.3). | docs.vast.ai/guides/reference/billing and /guides/reference/faq/billing (pages as served on 21 November 2026) |
 
+## ComfyUI's folders (read 22 November 2026)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 38 | `GET /internal/folder_paths` answers, per kind of model, the list of folders ComfyUI searches (`folder_names_and_paths[key][0]`), including those from `extra_model_paths.yaml`. Used by the stand-in (0.13.3) to find every checkpoint folder. Marked "for ComfyUI frontend use only", so it may change. | `api_server/routes/internal/internal_routes.py`, `get_folder_paths` (master, read 22 November 2026; no commit noted) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

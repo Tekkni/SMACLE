@@ -159,7 +159,7 @@ Purpose: learn what a real package must do, by making SM's Inference work agains
 
 - In a ComfyUI package installed in SM, ComfyUI's `main.py` is renamed to `main_comfyui.py` and `smacle_sm_main.py` takes its place. SM "launches ComfyUI"; the stand-in runs `smacle_sm.py` from the first folder above the package that has it, which imports `smacle.py` from the same folder as a module (keys, SSH, starting ComfyUI).
 - It takes SM's `--port` (default 8188), starts ComfyUI on the instance, opens the tunnel on that port and prints ComfyUI's own "To see the GUI go to: ..." line. Inference connects. **Verified on a real instance**: text to image, HiresFix, LoRAs, embeddings, upscalers.
-- **Mirror**, because of the local-only lists and the list resets described above: at every launch it creates an empty stand-in file in SM's `Data\Models` for each VAE, LoRA and embedding on the instance (SM only sends the name; ComfyUI on the instance uses its real file), and per custom node a folder holding only `.git/config`. It records what it made in `.smacle_mirror.json` and only ever removes those. Verified.
+- **Mirror**, because of the local-only lists and the list resets described above: at every launch it creates an empty stand-in file in SM's `Data\Models` for each VAE, LoRA and embedding on the instance (SM only sends the name; ComfyUI on the instance uses its real file), and per custom node a folder holding only `.git/config`. It records what it made in `.smacle_mirror.json` and only ever removes those. Verified. Switched off per launch with `--smacle-no-mirror` in the package's Extra Launch Arguments (smacle_sm 0.14.0): its stand-ins are then removed and none are made, so you see what SM finds by itself; the Anima links on the instance stay. Stability Matrix passes Extra Launch Arguments on to the stand-in (seen on 22 November 2026: an extra `--log ...` appeared in its "Launch options not used by SMACLE" line). Verified from SM the same day: off and on again.
 - **Anima**: SM's Anima workflow uses `UNETLoader`, which only looks in ComfyUI's `diffusion_models`; known Anima checkpoints in `checkpoints` get a symbolic link there on the instance. Verified.
 - **Live log**: ComfyUI's log on the instance appears in SM's console with an `[instance]` prefix. Verified.
 - **Clean-up** (requirement 2): every minute, files older than 3 minutes in ComfyUI's temp folder on the instance are deleted; SM has fetched its copy by then. Verified when it also covered the output folders; temp-only since 0.8.0 (see the finding above), not yet re-run on a real instance.
@@ -225,13 +225,16 @@ All of A is done or dropped (20 November 2026).
 **B. Needs Stability Matrix first**
 1. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
 2. Inference asking for a live preview with each job (`extra_data.preview_method`); then SMACLE's temporary `.env`
-   line goes.
+   line goes. Checked on 22 November 2026 in a test build from Stability Matrix's developers: not yet. With
+   `--preview-method none` in the launch options (ComfyUI on the instance restarted without a preview), Inference
+   showed no image while sampling, only the finished one; so the build does not ask per job.
 3. The interrupt registration left behind after a failed run (SOURCE_REFERENCES 27-30): a suspicion from reading the
    source that affects every Stability Matrix user; worth a look.
 4. The Anima workflow choice and the model loader getting out of step (SOURCE_REFERENCES 23-26). Seen
    again on 18 November 2026: after loading an image into Inference, the checkpoint was detected wrongly and the job
    failed at once ("clip input is invalid: None"); switching the choice from Anima to Auto and back to Anima set
-   everything right (the author).
+   everything right (the author). Still so on 22 November 2026 in a test build from Stability Matrix's developers:
+   settings filled in from an image's metadata are incomplete until Anima -> auto -> Anima.
 5. Cost information inside Inference, only if the console line is not enough.
 6. Diffusion models on their own (Anima, Flux, Z-Image and the like: a model without its own text encoder and VAE)
    recognised and moved to the diffusion-model folder instead of linked, so Stability Matrix no longer lists them twice.
@@ -259,6 +262,27 @@ to the instance through SMACLE gave Stability Matrix's "An unexpected error occu
 `InternalSelectionModel.OnSourceCollectionChangeFinished`. Stability Matrix offered "Continue". Not traced; a
 suspicion only: a list that changes under a selection (for example the stand-in's mirror files for the new LoRAs
 appearing at the restart). The author has the full details ("Copy Details" and the zipped logs).
+
+**Seen again on 22 November 2026:** the same exception, from the same place
+(`InternalSelectionModel.OnSourceCollectionChangeFinished` -> `SelectedItems.GetEnumerator` -> `List.get_Item`), this
+time right after pressing Stop on the package in Stability Matrix (Stability Matrix's Sentry ID `3601d804`). At Stop
+the stand-in changes nothing in Stability Matrix's folders: its mirror adds and removes stand-in files only while a
+launch starts (`mirror` and `_mirror_files` in `smacle_sm.py`; read in the source). So the earlier suspicion (mirror
+files appearing) does not fit this case. Not traced further; for the developers. Again on 22 November 2026 after Stop, in a test
+build from Stability Matrix's developers (Sentry ID `2412de86`; the trace now also shows
+`Avalonia.Controls.ItemsSourceView.GetAt` before `SelectedItems.GetEnumerator`).
+
+**Seen on 22 November 2026, explained the same day:** an Anima checkpoint
+(diffusion model only, no CLIP or VAE inside) on the instance that SMACLE did not know showed in Inference's model
+picker with its file name under its name, and Inference sent CheckpointLoaderSimple; ComfyUI failed with "clip input
+is invalid: None". Anima checkpoints SMACLE knows (base model from Civitai) work: the stand-in links them into
+`diffusion_models` and mirrors a stand-in file in `Data\Models\DiffusionModels`, and Inference then uses the Anima
+workflow with UNETLoader. Whether the picker's file-name line means "no metadata" was not checked in Stability
+Matrix's source. Explained: the instance no longer had that checkpoint; two empty stand-ins from 18 November, which
+the mirror's record had forgotten, made Stability Matrix offer it anyway (smacle_sm 0.13.4 cleans such files up; seen
+working). After downloading it to the instance, Inference made images with it. Still true for a remote backend:
+Inference deciding the loader from what the connected ComfyUI reports (`/object_info`) would make the stand-in files
+unnecessary (B7, B9).
 
 ## Open questions
 

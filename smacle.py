@@ -61,8 +61,10 @@ terminal.txt is a log for troubleshooting. It can contain instance numbers, addr
 and model names: read it before you share it with anyone.
 """
 
+import base64
 import json
 import os
+import queue
 import shutil
 import subprocess
 import time
@@ -82,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.67.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.68.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 # Names of your own Vast.ai templates; adjust these to match your account.
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
@@ -558,9 +560,186 @@ def _last_line(out, accept):
     return ""
 
 
+# ---- Lasting SSH connections (planned work A, 0.68.0) ----
+# Until 0.67.0 every command to the instance was a new SSH connection with a full login: about 6 to 12 a minute in the
+# background, several at once at start-up, and on some hosts a login hung for a minute or more (CLAUDE.md, open
+# puzzles). Now short commands go through at most LASTING_MAX lasting connections per instance: one login, then each
+# command is written to a shell on the instance and its answer read back. New logins happen one at a time. A command
+# that may take long (time limit above LASTING_LIMIT) keeps its own connection, so it never holds up the short ones.
+# Tunnels, the live log, bringing images home and the token hand-over keep their own connections as before.
+LASTING_MAX = 2
+LASTING_LIMIT = 120          # seconds; commands allowed longer than this get a connection of their own
+LASTING_IDLE = 300           # a lasting connection unused this long is closed
+LOGIN_LIMIT = 60             # seconds for a login before it counts as no answer
+SLOW_LOGIN = 5               # a login slower than this is noted in the log
+
+
+class _Lasting:
+    """One lasting SSH connection: a shell on the instance that runs one command at a time."""
+
+    def __init__(self, instance_id):
+        self.instance = instance_id
+        self.proc = None
+        self.lines = queue.Queue()
+        self.errors = []
+        self.used = time.time()
+        self.busy = False
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def close(self):
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                try:
+                    self.proc.kill()
+                except OSError:
+                    pass
+            try:
+                self.proc.stdin.close()
+            except (OSError, ValueError):
+                pass                          # the other end is gone already
+        self.proc = None
+
+    def _read(self, stream, into):
+        for raw in stream:
+            line = raw.decode("utf-8", "replace")
+            into.put(line) if hasattr(into, "put") else into.append(line)
+        if hasattr(into, "put"):
+            into.put(None)                    # the connection ended
+
+    def open(self, limit):
+        """Log in; returns (0, "") or (code, what ssh said). Called with _logins held: one login at a time."""
+        options, target = ssh_target(self.instance)
+        began = time.time()
+        self.proc = subprocess.Popen(
+            ["ssh"] + options + ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR",
+                                 "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", target,
+                                 "exec bash --noprofile --norc"],
+            # binary pipes: in text mode Windows would turn every "\n" written into "\r\n", which bash would see
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        threading.Thread(target=self._read, args=(self.proc.stdout, self.lines), daemon=True).start()
+        self.err_reader = threading.Thread(target=self._read, args=(self.proc.stderr, self.errors), daemon=True)
+        self.err_reader.start()
+        token = "SMACLE_READY_" + secrets.token_hex(8)
+        code, _out = self._exchange("echo %s" % token, token, limit, ready=True)
+        took = time.time() - began
+        if code != 0:
+            if code != 124:
+                # ssh ended: its words on stderr may still be on their way (seen in a test: "timed out" instead of
+                # "Permission denied", which hid the key hint); wait for the end of stderr, briefly
+                self.err_reader.join(timeout=2)
+            self.close()
+            said = "".join(self.errors).strip()
+            if said:
+                return 255, said
+            return (124, "timed out") if code == 124 else (255, "the connection was closed")
+        if took > SLOW_LOGIN:
+            print("[%s] SSH: logging in to instance %s took %d s (lasting connection)." % (clock(), self.instance, took))
+        return 0, ""
+
+    def _exchange(self, line, token, limit, ready=False):
+        """Write one line to the shell; read until the token line. Returns (code, output)."""
+        try:
+            self.proc.stdin.write((line + "\n").encode("utf-8"))
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            return 255, "".join(self.errors).strip() or "the connection was closed"
+        out, deadline = [], time.time() + limit
+        while True:
+            try:
+                got = self.lines.get(timeout=max(0.05, deadline - time.time()))
+            except queue.Empty:
+                return 124, "timed out"
+            if got is None:
+                return 255, "".join(self.errors).strip() or "the connection was closed"
+            if got.startswith(token):
+                if ready:
+                    return 0, ""
+                rest = got[len(token):].strip()
+                text = "".join(out)
+                return (int(rest) if rest.lstrip("-").isdigit() else 255), (text[:-1] if text.endswith("\n") else text)
+            if not ready:
+                out.append(got)
+            if time.time() > deadline:
+                return 124, "timed out"
+
+    def run(self, command, limit):
+        """Run one command in a subshell (so `exit` in it ends only the command), its input closed."""
+        start, end = "SMACLE_BEGIN_" + secrets.token_hex(8), "SMACLE_END_" + secrets.token_hex(8)
+        code, _ = self._exchange("echo %s" % start, start, min(limit, 30), ready=True)   # skips stray output first
+        if code != 0:
+            self.close()
+            return code, "timed out" if code == 124 else _
+        encoded = base64.b64encode(command.encode("utf-8")).decode("ascii")
+        code, out = self._exchange("( eval \"$(printf %%s %s | base64 -d)\" ) < /dev/null 2>&1; c=$?; echo; echo %s $c"
+                                   % (encoded, end), end, limit)
+        self.used = time.time()
+        if code == 124 or (code == 255 and not self.alive()):
+            self.close()                    # still busy or gone: the next command logs in afresh
+        return code, out
+
+
+_lasting = {}                 # instance -> [_Lasting, ...]
+_lasting_lock = threading.Lock()
+_logins = threading.Lock()    # one login at a time (also across instances)
+
+
+def close_lasting(instance_id=None):
+    """Close the lasting connections of one instance (stopped, deleted) or of all (SMACLE stops)."""
+    with _lasting_lock:
+        for iid in [instance_id] if instance_id else list(_lasting):
+            for c in _lasting.pop(str(iid), []):
+                c.close()
+
+
+def _take_lasting(iid, deadline):
+    """A free, living connection of this instance, or a new slot for one; None when all stay busy until deadline."""
+    while True:
+        with _lasting_lock:
+            conns = [c for c in _lasting.get(iid, []) if c.alive() or c.busy]
+            for c in conns:
+                if not c.busy and time.time() - c.used > LASTING_IDLE:
+                    c.close()
+            conns = [c for c in conns if c.alive() or c.busy]
+            _lasting[iid] = conns
+            free = next((c for c in conns if not c.busy), None)
+            if free is None and len(conns) < LASTING_MAX:
+                free = _Lasting(iid)
+                conns.append(free)
+            if free is not None:
+                free.busy = True
+                return free
+        if time.time() > deadline:
+            return None
+        time.sleep(0.1)
+
+
 def run_remote(instance_id, command, timeout=REMOTE_TIMEOUT):
-    """Run a command on the instance and return (exit code, output). Gives up after `timeout`
-    seconds and returns (124, "timed out"): an SSH call that never answers must not block SMACLE."""
+    """Run a command on the instance and return (exit code, output). Gives up after `timeout` seconds and returns
+    (124, "timed out"): an SSH call that never answers must not block SMACLE. Short commands go through a lasting
+    connection (see above); one allowed to take long gets its own."""
+    if timeout is None or timeout > LASTING_LIMIT:
+        return _run_once(instance_id, command, timeout)
+    iid, deadline = str(instance_id), time.time() + timeout
+    conn = _take_lasting(iid, deadline)
+    if conn is None:
+        return 124, "timed out"
+    try:
+        if not conn.alive():
+            with _logins:
+                if time.time() > deadline:
+                    return 124, "timed out"
+                code, said = conn.open(min(LOGIN_LIMIT, max(1, deadline - time.time())))
+            if code != 0:
+                return code, said
+        return conn.run(command, max(1, deadline - time.time()))
+    finally:
+        conn.busy = False
+
+
+def _run_once(instance_id, command, timeout=REMOTE_TIMEOUT):
+    """A command over its own SSH connection (the way every command went until 0.67.0)."""
     options, target = ssh_target(instance_id)
     try:
         # LogLevel=ERROR: no welcome text from the server (Vast.ai's sends one on stderr, which ended up after the
@@ -1534,9 +1713,10 @@ def ui_fetch_state():
 
 
 def _close_tunnels_of(instance_id):
-    """The ComfyUI tunnel of an instance that is being stopped or deleted."""
+    """The ComfyUI tunnel (and the lasting SSH connections) of an instance that is being stopped or deleted."""
     if _tunnel["instance"] == instance_id:
         ui_close_tunnel()
+    close_lasting(instance_id)
 
 
 def ui_set_state(instance_id, state):
@@ -3881,6 +4061,7 @@ def ui_shutdown():
     """Asked to stop, by a newer SMACLE that wants to take over."""
     print("A newer SMACLE is taking over; this one stops.")
     ui_close_tunnel()
+    close_lasting()
     if _server["obj"] is not None:
         threading.Thread(target=_server["obj"].shutdown, daemon=True).start()
     return "stopping"
@@ -4106,6 +4287,7 @@ def cmd_ui():
         pass
     finally:
         ui_close_tunnel()
+        close_lasting()
         server.server_close()
         if _read_lock().get("token") == UI_TOKEN:   # only remove our own lock
             try:
@@ -6366,8 +6548,9 @@ def vast_package_preview(instance_id, method, restart_anyway=False):
         print("Live preview: ComfyUI on the instance is busy; the preview starts with its next restart.", flush=True)
         return "busy"
     run_remote(instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true", timeout=60)
-    print("ComfyUI on the instance is restarted once to switch on: %s." % ", ".join(
-        (["live preview (%s)" % method] if running[7:] != method else []) + (["RES4LYF"] if restart_anyway else [])), flush=True)
+    print("ComfyUI on the instance is restarted once for: %s." % ", ".join(
+        ((["live preview off"] if method == "none" else ["live preview (%s)" % method]) if running[7:] != method else [])
+        + (["RES4LYF"] if restart_anyway else [])), flush=True)
     return "restarted"
 
 

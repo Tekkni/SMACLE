@@ -7,6 +7,7 @@ python tests/test_core.py
 python tests/test_template.py
 python tests/test_vast_folders.py
 python tests/test_timeouts.py
+python tests/test_lasting.py
 python tests/test_package.py
 ```
 

@@ -5,6 +5,34 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.68.0 - 22 November 2026
+- **Lasting SSH connections (planned work A).** Until now every command to the instance was a new SSH connection with
+  a full login: about 6 to 12 a minute in the background, several at once at start-up. Now short commands (time limit
+  up to 2 minutes: progress looks, the template check, the model check, download starts, the idle check, bringing
+  images home's listing) share at most two lasting connections per instance: one login, then each command is written
+  to a shell on the instance and its answer read back. New logins happen one at a time. A login slower than 5 s is
+  noted in the log with its time. A command allowed to take longer (installing RES4LYF, for example) gets its own
+  connection, so it never holds up the short ones. Tunnels, the live log, bringing the images themselves home and the
+  token hand-over keep their own connections. A command over its time limit closes its connection (the next one logs
+  in afresh); an unused connection closes after 5 minutes, and stopping or deleting an instance closes them.
+- How a command travels: base64-encoded, run in a subshell with its input closed (so `exit` in it ends only that
+  command), between two random markers, so late output of a background job never ends up in the next answer. Binary
+  pipes, because Windows would otherwise turn every line ending into "\r\n".
+- Tested: a new test file, `tests/test_lasting.py` (9 checks, 198 in total), with a fake ssh that runs a local bash:
+  one login for several commands, exact output and exit codes, `exit` in a command, a background job's late output,
+  a time-out followed by a fresh login, four commands at once on at most two connections, a long command on its own
+  connection, a refused key at login (the key hint still works), closing, a here-document, non-ASCII text, and a lot
+  of output. Seen with Windows' OpenSSH on a real instance (22 November 2026, the author): the tunnel opened quickly
+  (after closing everything and starting again: almost at once), Generate, two LoRA downloads with progress, about
+  ten more minutes open; in the log no slow login, no "did not answer" and no SSH look, on the same host where
+  logins hung for minutes the evening before. One quiet day is not proof yet.
+- A refused key at the lasting connection's login could, now and then, come back as "timed out" instead of ssh's
+  "Permission denied" (its words on stderr arrived after the end of its output), which hid the key hint. SMACLE now
+  waits briefly for them. Found by a check that failed once in three runs; the check now makes ssh's words arrive
+  late on purpose, failed every time before the fix and passes after.
+- Package mode: with `--preview-method none` the console now says "restarted once for: live preview off" (it said
+  "to switch on: live preview (none)"). Wording only; seen on a real instance in its old form on 22 November 2026.
+
 ## 0.67.0 - 21 November 2026
 - **Lines about SSH in the log carry the time of day** ("[20:57:18] Tunnel: …"): the tunnel's check, downloads that
   wait for an answer, and auto-start (the author's wish, to line them up with what he saw).

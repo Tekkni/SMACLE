@@ -24,5 +24,7 @@ jobs:
         run: python tests/test_vast_folders.py
       - name: Time limits on commands to the instance
         run: python tests/test_timeouts.py
+      - name: Lasting SSH connections (short commands share a login)
+        run: python tests/test_lasting.py
       - name: Package mode (how a launcher such as Stability Matrix starts SMACLE)
         run: python tests/test_package.py

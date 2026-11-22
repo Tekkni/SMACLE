@@ -2,7 +2,6 @@
 The instance is a temporary folder here: its commands run in a local bash, with /workspace/ComfyUI moved into that
 temporary folder."""
 import hashlib
-import json
 import subprocess
 
 from _helpers import check, finish, fresh_home, load

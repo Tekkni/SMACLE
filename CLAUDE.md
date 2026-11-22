@@ -20,7 +20,8 @@ unnecessary). Do not build anything for it or assume it.
 - Package mode (0.54.0): `python smacle.py --port <port>` is how a launcher starts SMACLE (contract in
   `docs/DEVELOPER_BRIEF.md`): instance, ComfyUI, tunnel, then ComfyUI's ready line. No `main.py` swap.
 - `smacle_sm.py` + `smacle_sm_main.py`: the stand-in, temporary: a thin layer over package mode that only adds the
-  `main.py` swap, the mirror's stand-in files and the Anima links. `smacle_sm_main.py` replaces `main.py` of a ComfyUI package
+  `main.py` swap, the mirror's stand-in files and the links for UNETLoader (0.13.0: decided from each checkpoint's
+  own header on the instance, every minute; it should depend as little as possible on SMACLE's model list). `smacle_sm_main.py` replaces `main.py` of a ComfyUI package
   inside Stability Matrix and runs `smacle_sm.py` from the first folder above it that has it, which imports
   `smacle.py` from the same folder as a module.
 - Keys, tokens and settings: `%USERPROFILE%\.smacle\` (outside the repository). Log: `terminal.txt` next to the script.
@@ -87,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.67.0, SMACLE for Stability Matrix 0.12.0.
+SMACLE 0.68.0, SMACLE for Stability Matrix 0.14.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -101,6 +102,9 @@ template, and auto-start opening SMACLE Generate by itself (about a minute after
 now finding the template's custom nodes (3; before 0.12.0 it looked in Stability Matrix's folders), the ready line
 and the live log. 21 Nov (0.66.0): delete on instance and the same model downloaded again, no tick on models
 there, the Show filter, a large download with percentage and speed.
+
+Models tried (the author, 22 Nov): mostly Anima models; other image models (text to image and the like) are
+expected to work but were not checked model by model; say so in reports.
 
 Not yet seen on a real instance: bringing home images made outside Generate on the Vast template; stand-ins for text encoders and upscalers (0.9.1); package
 mode started directly by a launcher (only seen through the stand-in so far). Package mode through the stand-in
@@ -145,6 +149,13 @@ Open puzzles:
   port does not answer. The first two are in 0.67.0 (the author, 21 Nov); the third is for the next day: first read
   what the SSH look says.
 - What refreshes Stability Matrix's model index after a generation was not traced.
+- 22 Nov, solved: Inference offered Anima models the instance no longer had, because the stand-in's mirror had
+  forgotten two empty stand-ins from 18 Nov (not in `.smacle_mirror.json`); since 0.13.4 empty model files are
+  cleaned up anyway (seen working). After downloading the Anima checkpoint to the instance, Inference made images
+  with both its versions through the stand-in (0.13.4 / 0.68.0, 22 Nov; maker's notes shown too). Earlier reading of the same day, kept for the record: an Anima checkpoint SMACLE did not know (Animaika) got Inference's plain workflow (CheckpointLoaderSimple,
+  "clip input is invalid: None"), while known ones (Nova) work. Parked by the author: Stability Matrix's developers
+  have updates coming in 2.17 ("hoping to get it out tomorrow"); re-test with that version first. The stand-in's
+  0.13.x diagnostics stay; the explanation for the developers is in docs/DEVELOPER_BRIEF.md (22 November).
 
 Before a public release (the author, 21 Nov 2026), in this order:
 - Done in 0.64.0: downloads ride out a moment without an answer; the desktop button only where there is one;
@@ -152,7 +163,8 @@ Before a public release (the author, 21 Nov 2026), in this order:
 - Done in 0.65.0: the Stability Matrix image route removed (desktop, uv-cache clean-up, SMACLE's own ComfyUI start,
   SM folders, the kind look, `smacle templates` and `smacle pubkey`); one look per instance before the tunnel opens
   checks the template and catches a refused key.
-- A. One lasting SSH connection per instance for all commands, instead of a new login per command (today: about
+- Done in 0.68.0, seen on a real instance on 22 Nov (no slow login and no time-out in the log that day; one quiet day,
+  not proof yet): A. One lasting SSH connection per instance for all commands, instead of a new login per command (until then: about
   6 to 12 logins a minute in the background, several at once at start-up). Opened one at a time; the log says how long
   the login took and how long the command. Works the same on Windows, Linux and macOS (no ControlMaster needed).
   Tunnels, bringing images home (binary) and the token hand-over stay separate short connections. Larger change.
@@ -181,7 +193,17 @@ simple. 1. Find out what the community uses: the simplest set-up with good quali
 extreme). 2. A switch between text to image and text to video (image to video later). 3. A ready-made list based on
 point 1, "download these for a good start".
 
-Parked ideas: an "I understand, don't show this again" for the red "CAREFUL: you can lose your instance for the time
+Decided, not yet built (the author, 22 Nov): after SMACLE starts (and in package mode), identify every checkpoint on
+the instance that SMACLE does not know yet, by its SHA256 at Civitai, in the background after the tunnel is open,
+once per file (the answer is remembered). No tick box: the author finds the privacy cost negligible (Civitai only
+learns which models someone has). Together with: the stand-in's mirror following its every-minute link look, so
+Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
+SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
+
+Parked ideas: from the maker's notes of a model version, offer a recommended negative prompt (when the page has one)
+with a button to put it into the negative prompt (the author, 22 Nov). Only on the user's own click (rule 5: nothing is
+injected by itself); note that "Use these settings" so far takes only Civitai's data of the example images, never the
+maker's free text (17 Nov), so this is a deliberate exception, shown before it is used. An "I understand, don't show this again" for the red "CAREFUL: you can lose your instance for the time
 being!" box in the stop question (the author, 21 Nov), like the other one-time notices (`notice-seen`). A stop that does not depend on SMACLE being open (the author, 21 Nov): tell Vast.ai itself to stop the
 instance after x minutes or hours, whether a tunnel is open or not, so it also stops when SMACLE was closed or the
 PC is off (today's automatic stop only works while SMACLE runs). Whether Vast.ai's API can schedule a stop was not
@@ -205,7 +227,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py` and `test_package.py`, 187 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py` and `test_package.py`, 202 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).
