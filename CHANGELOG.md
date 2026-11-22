@@ -5,6 +5,42 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.68.1 - 22 November 2026
+Security review of everything since the review of 10 November (0.46.0). Each finding was first reproduced by a
+check that failed on 0.68.0, then fixed; the checks are in the new `tests/test_security.py`, together with the
+0.46.0 fixes, which were tested by hand scripts until now. Nothing here was seen on a real instance.
+- **A token or the Vast.ai key could follow a redirect to another host.** Python's urllib copies an `Authorization`
+  header to wherever a redirect points (checked with Python 3.13). SMACLE's own requests to Civitai and Hugging Face
+  (look-ups, maker's notes) and to Vast.ai's API followed redirects that way. Not known whether those sites ever
+  redirect to another host; if they did, the token or key went along. Now the header is dropped when the scheme,
+  host or port changes; a redirect within the same host keeps it. The downloader on the instance and the size look
+  already did this.
+- **The maker's notes could send the Civitai token to another site.** For a checkpoint added as a direct link whose
+  address looked like a Civitai page (`.../models/12?modelVersionId=34`), the notes were asked from that link's host,
+  with the token. Now only a Civitai site is asked; otherwise the notes say the page is not on Civitai.
+- **Bringing images home takes only what ComfyUI makes**: images, video, sound, 3D files, and its workflow and text
+  files. Anything else in the instance's output folder (a program, a shortcut, a web page, a saved checkpoint) stays
+  there, with one line in the log per file; it never lands in your pictures folder. The instance is a stranger's
+  machine. A file name this PC cannot hold no longer stops the others.
+- **Escape sequences are kept out of the console.** ComfyUI's log from the instance and text from Civitai pages
+  could carry sequences a console acts on (window title, clipboard, clearing the screen). Only colour codes, tabs
+  and line ends pass now (window, Stability Matrix's console and `terminal.txt`).
+- **The SSH address from Vast.ai's API is checked** before it goes to ssh's command line: a plain host name or IP
+  address and a port from 1 to 65535.
+- The two pages also escape single quotes (`esc()`); no unsafe use was found, this keeps it that way.
+- **Package mode: Inference's images leave the instance's temp folder after a minute instead of three** (the
+  author's wish, now that it all works). New: nothing is removed while ComfyUI still has a job in its queue, so an
+  image from early in a long job cannot go before Stability Matrix has fetched it; when the queue cannot be read,
+  the age alone decides, as before. Tested with a simulated instance (an image of 90 s goes, one of 30 s stays,
+  nothing goes while a job runs); not yet seen on a real instance.
+- Checked and found in order: the local screen (host check against DNS rebinding, button token, no frames, the image
+  route only inside the outputs folder); every remote command built since 0.46.0 quotes its names (downloads and
+  their restart, delete and move on the instance, package mode, the lasting connection sends commands base64-encoded);
+  tokens reach the instance only through SSH's input and are removed when the download queue is empty; links only
+  https; file names through `_safe_filename`; the Civitai site only from a fixed list.
+- Tested: 25 new checks in `test_security.py` and two in `test_package.py` (229 in all). Not tested: Windows' own
+  console with the cleaned text (the clean-up is plain text work), a real redirect from Civitai or Vast.ai.
+
 ## 0.68.0 - 22 November 2026
 - **Lasting SSH connections (planned work A).** Until now every command to the instance was a new SSH connection with
   a full login: about 6 to 12 a minute in the background, several at once at start-up. Now short commands (time limit

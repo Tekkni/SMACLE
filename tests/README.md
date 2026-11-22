@@ -9,6 +9,7 @@ python tests/test_vast_folders.py
 python tests/test_timeouts.py
 python tests/test_lasting.py
 python tests/test_package.py
+python tests/test_security.py
 ```
 
 Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new
@@ -18,6 +19,11 @@ No network, no Vast.ai account, no GPU. `test_core.py` needs `setsid` and `pkill
 download processes are stopped without the stopping shell killing itself.
 
 GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
+
+`test_security.py` holds the fixes of both security reviews (10 and 22 November 2026): tokens and the Vast.ai key
+only to their own host (also after a redirect, tried against small local web servers), file names that stay in
+their folder, https-only links, the local screen (host check, button token, no frames), escape sequences kept out
+of the console, which files are brought home, and the SSH address.
 
 What they do not cover: anything that needs a real instance, Stability Matrix itself, or SMACLE's screens.
 Those are tested by hand; `CHANGELOG.md` says per version what was verified on a real instance.

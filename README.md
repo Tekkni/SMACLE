@@ -52,7 +52,7 @@ it; SMACLE only follows its folders. Tested on real instances from 11 to 21 Nove
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
 | SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview) |
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders) |
-| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list) |
+| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up) |
 

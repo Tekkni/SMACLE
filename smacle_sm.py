@@ -43,7 +43,8 @@ package, as with a local ComfyUI.
 
 Clean-up (0.6.0, temp only since 0.8.0): Stability Matrix fetches each image over the tunnel as soon as it
 is done and keeps its own copy, but leaves the original on the instance, in ComfyUI's temp folder (Inference
-ends its workflow with a PreviewImage node). Every minute, files there older than 3 minutes are deleted
+ends its workflow with a PreviewImage node). Every minute, files there older than a minute are deleted (3 minutes
+until SMACLE 0.68.1), never while ComfyUI is still working on a job
 (requirement 2: images end up on your PC, not on the instance). ComfyUI's output folders are left alone.
 
 Instance (0.12.0): Vast.ai's ComfyUI template only (port 18188, its own log and folders), as SMACLE since 0.65.0.
@@ -67,7 +68,7 @@ import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.14.0"
+VERSION = "0.14.1"
 HERE = Path(__file__).resolve().parent
 
 
@@ -317,6 +318,11 @@ def _mirror_files(folder, made_before, names):
     return made
 
 
+# The git address of a custom node comes from the instance (a stranger's machine) and is written into a .git/config
+# on this PC, where Stability Matrix may read it or run git: only a plain https address is copied (0.14.1).
+GIT_URL_OK = re.compile(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%+-]+)*/?")
+
+
 NO_MIRROR = "--smacle-no-mirror"     # launch argument (Extra Launch Arguments in Stability Matrix): no stand-ins
 
 
@@ -381,8 +387,11 @@ def mirror(sm, instance_id, port, package, off=False):
         for name, url in nodes:
             folder = _safe(nodes_dir, name)
             if folder and not folder.exists():
-                folder.mkdir(parents=True)
-                if url:                                  # installed from a registry: no git address, no .git
+                try:
+                    folder.mkdir(parents=True)
+                except OSError:
+                    continue                             # a name this PC cannot hold
+                if url and GIT_URL_OK.fullmatch(url):    # installed from a registry: no git address, no .git
                     (folder / ".git").mkdir()
                     (folder / ".git" / "config").write_text('[remote "origin"]\n\turl = %s\n' % url, encoding="utf-8")
                 (folder / MIRROR_MARK).write_text("Stand-in made by SMACLE for Stability Matrix: the real custom node "

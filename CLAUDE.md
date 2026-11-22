@@ -88,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.68.0, SMACLE for Stability Matrix 0.14.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.68.1, SMACLE for Stability Matrix 0.14.1 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -110,7 +110,8 @@ Not yet seen on a real instance: bringing home images made outside Generate on t
 mode started directly by a launcher (only seen through the stand-in so far). Package mode through the stand-in
 verified on the Vast template from Stability Matrix (15 Nov, 0.54.5 / 0.11.1): tunnel, ready line, Inference with the
 Anima workflow (UNETLoader through the Anima link), live log with the new-launch banner, mirror, maker's notes, and
-the temp-folder clean-up ("Removed 1 image(s) older than 3 minutes"; Inference's image goes to temp, not to output),
+the temp-folder clean-up ("Removed 1 image(s) older than 3 minutes"; Inference's image goes to temp, not to output;
+a minute since 0.68.1, never while ComfyUI has a job),
 and (0.55.0) the live preview in Inference, also with HiresFix.
 
 Open puzzles:
@@ -168,8 +169,9 @@ Before a public release (the author, 21 Nov 2026), in this order:
   6 to 12 logins a minute in the background, several at once at start-up). Opened one at a time; the log says how long
   the login took and how long the command. Works the same on Windows, Linux and macOS (no ControlMaster needed).
   Tunnels, bringing images home (binary) and the token hand-over stay separate short connections. Larger change.
-- Then a new security read-through of everything since the review of 10 Nov (0.46.0), and the 0.46.0 fixes as
-  automated checks instead of hand scripts.
+- Done in 0.68.1 / 0.14.1 (22 Nov): a new security read-through of everything since the review of 10 Nov (0.46.0),
+  five findings and two hardenings fixed, and the 0.46.0 fixes as automated checks (`tests/test_security.py`);
+  details in docs/DEVELOPER_BRIEF.md, "Security".
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
 - The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
 
@@ -200,7 +202,10 @@ learns which models someone has). Together with: the stand-in's mirror following
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: from the maker's notes of a model version, offer a recommended negative prompt (when the page has one)
+Parked ideas: a clean-up time people can set (the author, 22 Nov), in whole minutes only (no seconds): for SMACLE
+through Stability Matrix a launch argument (Extra Launch Arguments, like `--smacle-no-mirror`; today
+`PACKAGE_CLEAN_MINUTES` = 1, and nothing is removed while ComfyUI still has a job); in SMACLE's own screen a default of
+1 minute with a field for a custom time, shown when "Via the instance" is on. From the maker's notes of a model version, offer a recommended negative prompt (when the page has one)
 with a button to put it into the negative prompt (the author, 22 Nov). Only on the user's own click (rule 5: nothing is
 injected by itself); note that "Use these settings" so far takes only Civitai's data of the example images, never the
 maker's free text (17 Nov), so this is a deliberate exception, shown before it is used. An "I understand, don't show this again" for the red "CAREFUL: you can lose your instance for the time
@@ -227,7 +232,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py` and `test_package.py`, 202 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 229 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
-before every push. Not covered yet: `smacle_sm`'s mirror, and the security fixes of 0.46.0 (tested by hand scripts so far).
+before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

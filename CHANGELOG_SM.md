@@ -4,6 +4,13 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.14.1 - 22 November 2026
+- Security review: a custom node's git address comes from the instance (a stranger's machine) and was written as is
+  into the stand-in's `.git/config` on this PC, where Stability Matrix may read it or run git. Now only a plain https
+  address is copied (otherwise the stand-in folder is still made, without `.git`). A node name this PC cannot hold
+  no longer stops the mirror. The stand-in's own console lines go through SMACLE's console clean-up (0.68.1).
+- Tested: one new check (failed before the fix, passes after). Not run from Stability Matrix.
+
 ## 0.14.0 - 22 November 2026
 - New launch argument `--smacle-no-mirror` (Stability Matrix: the package's "Extra Launch Arguments"). For that
   launch the mirror makes no stand-ins and removes the ones it made (also forgotten empty model files and its marked

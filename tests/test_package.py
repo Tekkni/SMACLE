@@ -55,6 +55,26 @@ sm.OUTPUT_DIRS = real_output_dirs
 left = sorted(str(p.relative_to(root)) for p in root.rglob("*.png"))
 check(out == "1" and left == ["output/new.png", "output/old.png", "temp/new.png"],
       "the clean-up removes only old files in temp: %s, left %s" % (out, left))
+# 0.68.1: after one minute instead of three, and never while ComfyUI is still working on a job
+for f, age in (("minute_and_a_half.png", 90), ("half_minute.png", 30)):
+    (root / "temp" / f).write_bytes(b"x")
+    os.utime(root / "temp" / f, (time.time() - age, time.time() - age))
+fake = HOME / "fakecurl"
+fake.mkdir()
+(fake / "curl").write_text('#!/bin/bash\necho \'{"queue_running": [[1, "x"]], "queue_pending": []}\'\n')
+(fake / "curl").chmod(0o755)
+sm.OUTPUT_DIRS = [str(root / "output"), str(root / "temp")]
+env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"])
+busy_out = subprocess.run(["bash", "-c", sm.package_clean_script()], capture_output=True, text=True, env=env).stdout.strip()
+busy_left = sorted(p.name for p in (root / "temp").iterdir())
+(fake / "curl").write_text('#!/bin/bash\necho \'{"queue_running": [], "queue_pending": []}\'\n')
+idle_out = subprocess.run(["bash", "-c", sm.package_clean_script()], capture_output=True, text=True, env=env).stdout.strip()
+sm.OUTPUT_DIRS = real_output_dirs
+idle_left = sorted(p.name for p in (root / "temp").iterdir())
+check(sm.PACKAGE_CLEAN_MINUTES == 1 and busy_out == "0" and "minute_and_a_half.png" in busy_left
+      and idle_out == "1" and idle_left == ["half_minute.png", "new.png"],
+      "clean-up: older than a minute goes, younger stays, and nothing goes while ComfyUI has a job (%s %s / %s %s)"
+      % (busy_out, busy_left, idle_out, idle_left))
 
 # 4. The whole launch, with a simulated instance
 def free_port():
@@ -739,4 +759,24 @@ check(not (models / "VAE" / "stand.safetensors").exists() and (models / "VAE" / 
       "folders stay")
 check("NO_MIRROR in argv" in stand_in and "a != NO_MIRROR" in stand_in,
       "--smacle-no-mirror is taken out before package mode sees the launch options")
+# smacle_sm 0.14.1: a custom node's git address comes from the instance; only a plain https address is copied into
+# the stand-in's .git/config on this PC
+pkg2 = HOME / "gitmirror" / "Packages" / "ComfyUI"
+(pkg2 / "custom_nodes").mkdir(parents=True)
+real_nodes = stand_in_mod.remote_custom_nodes
+stand_in_mod.remote_custom_nodes = lambda _sm, _iid: [
+    ("good", "https://github.com/someone/good-node.git"),
+    ("odd", "ext::sh -c touch% /tmp/pwned"),
+    ("odd2", "https://example.org/x [core] fsmonitor = calc"),
+    ("plain", "")]
+stand_in_mod.remote_vaes = lambda port: []
+stand_in_mod.node_options = lambda port, node, field: []
+stand_in_mod.remote_embeddings = lambda _sm, _iid: []
+stand_in_mod.mirror(None, "a", 1, pkg2)
+stand_in_mod.remote_custom_nodes = real_nodes
+cfg = lambda n: (pkg2 / "custom_nodes" / n / ".git" / "config")
+check(cfg("good").is_file() and "github.com/someone/good-node.git" in cfg("good").read_text()
+      and not cfg("odd").exists() and not cfg("odd2").exists() and not cfg("plain").exists()
+      and all((pkg2 / "custom_nodes" / n / stand_in_mod.MIRROR_MARK).is_file() for n in ("good", "odd", "odd2", "plain")),
+      "custom node stand-ins: a plain https git address is copied, anything else is not (the stand-in is still made)")
 finish()

@@ -84,9 +84,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.68.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.68.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
-# Names of your own Vast.ai templates; adjust these to match your account.
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
 SSH_KEY = Path.home() / ".smacle" / "smacle_ed25519"   # private half; never share it
@@ -124,6 +123,21 @@ class NoAnswer(SystemExit):
     and try again (the download queue) tells it apart."""
 
 
+class _SameHostAuth(urllib.request.HTTPRedirectHandler):
+    """Follows redirects like urllib's own handler, but an Authorization header (the Vast.ai key, a Civitai or Hugging
+    Face token) goes only to the host it was meant for. urllib copies it to wherever a redirect points (checked with
+    Python 3.13 on 22 November 2026, tests/test_security.py), and a token must never reach another host or a storage
+    host (rule 2)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            old, nxt = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(new.full_url)
+            if (old.scheme, old.hostname, old.port) != (nxt.scheme, nxt.hostname, nxt.port):
+                new.remove_header("Authorization")
+        return new
+
+
 def call(method, path, payload=None):
     """Make a call to the Vast.ai API and return the response."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -133,7 +147,7 @@ def call(method, path, payload=None):
     req.add_header("User-Agent", "smacle/" + VERSION)
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.build_opener(_SameHostAuth()).open(req, timeout=30) as resp:
                 raw = resp.read().decode("utf-8")
             break
         except urllib.error.HTTPError as err:
@@ -192,20 +206,27 @@ def _fetch_instances():
             return found
 
 
+SSH_HOST_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}|[0-9A-Fa-f:]{2,39}")
+
+
 def ssh_address(inst):
     """(host, port) for SSH, like vast-cli: a direct port 22 mapping first,
     otherwise Vast.ai's SSH proxy. None if the instance offers no SSH."""
     mapping = (inst.get("ports") or {}).get("22/tcp")
+    found = None
     try:
         if mapping and inst.get("public_ipaddr"):
-            return inst["public_ipaddr"], int(mapping[0]["HostPort"])
-        if inst.get("ssh_host") and inst.get("ssh_port"):
+            found = inst["public_ipaddr"], int(mapping[0]["HostPort"])
+        elif inst.get("ssh_host") and inst.get("ssh_port"):
             port = int(inst["ssh_port"])
             if "jupyter" in str(inst.get("image_runtype") or ""):
                 port += 1
-            return inst["ssh_host"], port
+            found = inst["ssh_host"], port
     except (KeyError, IndexError, TypeError, ValueError):
         pass
+    # The address goes to ssh's command line: only a plain host name or IP address and a real port (0.68.1)
+    if found and SSH_HOST_OK.fullmatch(str(found[0]).strip()) and 0 < found[1] < 65536:
+        return str(found[0]).strip(), found[1]
     return None
 
 
@@ -1389,6 +1410,19 @@ def ui_comfy_live_log(instance_id):
 
 
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")   # colour codes in ComfyUI's log, meant for a terminal
+# Escape sequences and control characters (C0 and C1). Text from the instance or from a model page can carry them,
+# and a console may act on them: set the window title, write to the clipboard (OSC 52), clear the screen. Only colour
+# codes (ESC [ ... m), tabs and line ends are kept.
+_CONSOLE_JUNK = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?|[ -~]?)"
+                           r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def console_safe(text, keep="\n"):
+    """Text for a console: colour codes, tabs and the characters in `keep` stay; other escape sequences and control
+    characters go (0.68.1)."""
+    return _CONSOLE_JUNK.sub(lambda m: m.group(0) if (_COLOUR.fullmatch(m.group(0)) or m.group(0) in keep) else "",
+                             text)
 CONSOLE_LINE_MAX = 300
 
 
@@ -1522,6 +1556,14 @@ def ui_delete_outputs(instance_id):
 # ---- Bringing generated images home (requirement 2) ----
 # Only these folders are brought home; ComfyUI's temp folder holds previews only.
 FETCH_SETTLE_SECONDS = 10       # skip files younger than this: they may still be written
+# What is brought home (0.68.1): what ComfyUI makes (images, video, sound, 3D, its workflow and text files). Anything
+# else in the output folder (a program, a shortcut, a web page, a saved checkpoint) stays on the instance: the instance
+# is a stranger's machine, and nothing from it should land in your pictures folder that could run when opened.
+FETCH_KINDS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif", ".apng",
+               ".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v",
+               ".flac", ".wav", ".mp3", ".ogg", ".opus", ".m4a", ".aac",
+               ".glb", ".gltf", ".obj", ".ply", ".stl", ".json", ".txt"}
+_fetch_left_said = set()
 FETCH_INTERVAL = 30             # seconds between automatic checks
 _fetch_lock = threading.Lock()
 _fetch_state = {"last": None}
@@ -1578,11 +1620,22 @@ def fetch_outputs(instance_id, command_for=None):
             raise UiError("The instance did not answer in time. Try again in a moment.")
         if listing.returncode != 0:
             raise UiError("Could not look at the instance. Is it running?")
-        wanted = {}
+        wanted, other = {}, []
         for entry in listing.stdout.split(b"\0"):
             if b"\t" in entry:
                 size, path = entry.split(b"\t", 1)
-                wanted[path.decode("utf-8", "replace")] = int(size)
+                path = path.decode("utf-8", "replace")
+                if os.path.splitext(path)[1].lower() in FETCH_KINDS:
+                    wanted[path] = int(size)
+                else:
+                    other.append(path)
+        new_other = [p for p in other if p not in _fetch_left_said]
+        if new_other:
+            _fetch_left_said.update(new_other)
+            print("Bringing images home: %d file(s) of another kind stay on instance %s (only what ComfyUI makes, such "
+                  "as images, video and sound, comes to this PC): %s" % (len(new_other), instance_id,
+                                                     ", ".join(os.path.basename(p) for p in new_other[:5])
+                                                     + (" ..." if len(new_other) > 5 else "")))
         if not wanted:
             return 0, 0, 0
         # 2. Stream them as one tar archive (paths relative to /), read it on the fly.
@@ -1607,21 +1660,32 @@ def fetch_outputs(instance_id, command_for=None):
                     local = (root / label / rel).resolve()
                     if root.resolve() not in local.parents:   # never write outside the folder
                         continue
-                    if local.exists() and local.stat().st_size == member.size:
-                        verified.append(remote)               # already home (an earlier run)
+                    if os.path.splitext(member.name)[1].lower() not in FETCH_KINDS:
+                        continue                              # never asked for: not written here
+                    part = None
+                    try:
+                        if local.exists() and local.stat().st_size == member.size:
+                            verified.append(remote)           # already home (an earlier run)
+                            continue
+                        local.parent.mkdir(parents=True, exist_ok=True)
+                        local = _free_name(local)
+                        part = local.with_name(local.name + ".part")
+                        source = archive.extractfile(member)
+                        with open(part, "wb") as out:
+                            shutil.copyfileobj(source, out, 1024 * 1024)
+                        if part.stat().st_size == member.size:
+                            part.replace(local)
+                            verified.append(remote)
+                            total += member.size
+                        else:
+                            part.unlink(missing_ok=True)
+                    except OSError:                           # a name this PC cannot hold: it stays there
+                        if part is not None:
+                            try:
+                                part.unlink(missing_ok=True)
+                            except OSError:
+                                pass
                         continue
-                    local.parent.mkdir(parents=True, exist_ok=True)
-                    local = _free_name(local)
-                    part = local.with_name(local.name + ".part")
-                    source = archive.extractfile(member)
-                    with open(part, "wb") as out:
-                        shutil.copyfileobj(source, out, 1024 * 1024)
-                    if part.stat().st_size == member.size:
-                        part.replace(local)
-                        verified.append(remote)
-                        total += member.size
-                    else:
-                        part.unlink(missing_ok=True)
         except tarfile.TarError:
             pass                                              # whatever was verified still counts
         finally:
@@ -1656,7 +1720,7 @@ def ui_fetch_outputs(instance_id, quiet=False):
 
 
 def fetch_settings():
-    """Bringing images home is not a setting (since 0.53.0): while the tunnel is open, whatever appears on the
+    """Bringing images home is not a setting (since 0.53.0): while the tunnel is open, whatever ComfyUI makes on the
     instance (images made outside SMACLE Generate, for example in ComfyUI's own screen) is brought home and
     removed there. Generate's own images never stay there in the first place."""
     return True
@@ -2151,7 +2215,10 @@ def ui_maker_notes(body):
     model_id, version_id = int(found.group(1)), int(found.group(2))
     if version_id in _notes_cache:
         return _notes_cache[version_id]
-    host = urllib.parse.urlparse(page).netloc or civitai_site()
+    host = urllib.parse.urlparse(page).hostname or civitai_site()
+    if not _is_site(host, CIVITAI_SITES):
+        # a direct link from another site whose address only looks like a Civitai page: the token stays home
+        raise UiError("This model's page is not on Civitai, so there are no maker's notes to read.")
     code, _h, raw = _web("https://%s/api/v1/models/%d" % (host, model_id), token=_token("civitai"))
     if code != 200:
         raise UiError("Civitai answered with HTTP %d. Try again in a moment." % code)
@@ -2765,7 +2832,7 @@ def _web(url, method="GET", token="", follow=True):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
-    handlers = [] if follow else [NoRedirect()]
+    handlers = [_SameHostAuth()] if follow else [NoRedirect()]
     req = urllib.request.Request(url, method=method)
     req.add_header("User-Agent", "smacle/" + VERSION)
     if token:
@@ -4643,7 +4710,7 @@ function showPreview(src) {
   img.src = src;
 }
 
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function say(text, kind) {
   const m = document.getElementById("msg");
   m.innerHTML = '<span class="' + (kind || "") + '">' + esc(text) + "</span>"; m.style.display = "block";
@@ -5541,7 +5608,7 @@ function say(text, kind) {
   const kb = document.getElementById("keybox");
   if (kb && kind === "bad" && String(text).indexOf("Attach SMACLE's key") >= 0) kb.open = true;
 }
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
 async function get(path) {
   const r = await fetch(path); const j = await r.json();
@@ -6126,6 +6193,7 @@ class _Tee:
         self.stream, self.log = stream, log
 
     def write(self, text):
+        text = console_safe(text, keep="\n\r")
         self.stream.write(text)
         try:
             self.log.write(_hide_prompts(_tilde(text)))
@@ -6202,7 +6270,7 @@ READY_WORDS = "To see the GUI go to"
 # ComfyUI logs the folder of every model it loads (comfy/storage.py: "Model storage policy: ... paths=[...]",
 # with os.path.realpath). On Vast.ai's template that is ComfyUI/models/<folder>.
 MODEL_LOADED = re.compile(r"paths=\['[^']*/models/(?:checkpoints|diffusion_models)/([^']+)'\]")
-PACKAGE_CLEAN_MINUTES = 3
+PACKAGE_CLEAN_MINUTES = 1      # 3 until 0.68.1; shorter now that everything works (the author, 22 Nov 2026)
 _announced = set()
 
 
@@ -6262,18 +6330,19 @@ class _TickerConsole:
         with _console_lock:
             if text:
                 self._close()
-            return self.inner.write(text)
+            return self.inner.write(console_safe(text, keep="\n\r"))
 
     def console_only(self, text):
         with _console_lock:
             self._close()
             raw = self._raw()
-            raw.write(text)
+            raw.write(console_safe(text))
             raw.flush()
 
     def ticker(self, text):
         with _console_lock:
             raw = self._raw()
+            text = console_safe(text, keep="")
             raw.write("\r" + text + " " * max(0, self.open_len - len(text)))
             raw.flush()
             self.open_len = max(len(text), 1)
@@ -6291,7 +6360,7 @@ def _console_write(text):
         out.console_only(text)
     else:
         raw = _console()
-        raw.write(text)
+        raw.write(console_safe(text))
         raw.flush()
 
 
@@ -6362,7 +6431,7 @@ def package_log_line(line):
     the launcher must only see SMACLE's, which comes when the tunnel works."""
     if READY_WORDS in line:
         line = line.replace(READY_WORDS, "ComfyUI on the instance is ready at")
-    return "[instance] " + shorten_for_console(line)
+    return "[instance] " + shorten_for_console(console_safe(line, keep=""))
 
 
 LOG_NOW = "SMACLE-LOG-NOW"
@@ -6455,10 +6524,16 @@ def follow_log(instance_id):
 def package_clean_script():
     """Only ComfyUI's temp folder: a launcher's workflow that ends with a PreviewImage node (Stability Matrix's
     Inference does) writes there, and the launcher fetches its copy right away. The output folder is left
-    alone, so images made another way are never deleted from here."""
+    alone, so images made another way are never deleted from here. Since 0.68.1 nothing is removed while ComfyUI
+    is still working on a job: with only a minute, an image from early in a long job must not go before the launcher
+    has fetched it. When the queue cannot be read (ComfyUI not running), the age alone decides, as before."""
     dirs = " ".join(shlex.quote(d) for d in OUTPUT_DIRS if d.rstrip("/").endswith("/temp"))
-    return ("for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' "
-            "-mmin +%d -print -delete; done 2>/dev/null | wc -l" % (dirs, PACKAGE_CLEAN_MINUTES))
+    busy = ('P=$(command -v python3 || echo %s); n=$(curl -s -m 5 http://127.0.0.1:%d/queue | "$P" -c '
+            '\'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + '
+            'len(d.get("queue_pending") or []))\' 2>/dev/null); '
+            'if [ -n "$n" ] && [ "$n" != 0 ]; then echo 0; exit 0; fi; ' % (shlex.quote(COMFY_PYTHON), COMFY_REMOTE_PORT))
+    return busy + ("for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' "
+                   "-mmin +%d -print -delete; done 2>/dev/null | wc -l" % (dirs, PACKAGE_CLEAN_MINUTES))
 
 
 def package_clean(instance_id):
@@ -6469,8 +6544,9 @@ def package_clean(instance_id):
             code, out = run_remote(instance_id, package_clean_script(), timeout=60)
             count = _last_line(out, str.isdigit)
             if code == 0 and count.isdigit() and int(count):
-                print("[SMACLE] Removed %s image(s) older than %d minutes from the instance's temp folder "
-                      "(the launcher keeps its own copy)." % (count, PACKAGE_CLEAN_MINUTES), flush=True)
+                print("[SMACLE] Removed %s image(s) older than %s from the instance's temp folder "
+                      "(the launcher keeps its own copy)." % (count, "a minute" if PACKAGE_CLEAN_MINUTES == 1
+                                                              else "%d minutes" % PACKAGE_CLEAN_MINUTES), flush=True)
         except (Exception, SystemExit):
             pass                                  # instance busy or unreachable: try again next minute
 

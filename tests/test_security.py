@@ -1,0 +1,230 @@
+"""Security checks: the fixes of the review of 10 November 2026 (0.46.0; until now tested by hand scripts) and of
+the review of 22 November 2026 (0.68.1). Nothing here talks to the internet: redirects are tried against small
+local web servers, the instance is a local bash in a temporary folder."""
+import http.client
+import http.server
+import subprocess
+import threading
+import urllib.request
+
+from _helpers import check, finish, fresh_home, load
+
+HOME = fresh_home()
+sm = load()
+
+
+def serve(handler_class):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_class)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, server.server_address[1]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 0.46.0: tokens only to their own site (exact host or a subdomain, never "contains")
+check(sm._is_site("civitai.com", sm.CIVITAI_SITES) and sm._is_site("www.civitai.com", sm.CIVITAI_SITES)
+      and sm._is_site("CIVITAI.RED.", sm.CIVITAI_SITES),
+      "a Civitai site and its subdomains count as Civitai")
+check(not any(sm._is_site(h, sm.CIVITAI_SITES) for h in
+              ("civitai.com.example.org", "evilcivitai.com", "civitai.example.org", "civitai", "", None)),
+      "look-alike hosts are not Civitai (the token would be sent there)")
+
+# 0.46.0: file names from websites, links and imported lists stay inside their folder
+names = {"../../etc/passwd": "etc/passwd", "/root/.ssh/authorized_keys": "root/.ssh/authorized_keys",
+         "sub/../x.safetensors": "sub/x.safetensors", "a\\..\\..\\b.ckpt": "a/b.ckpt", "-rf": "_rf",
+         "x\nrm.safetensors": "xrm.safetensors", "": "model.safetensors"}
+got = {k: sm._safe_filename(k) for k in names}
+check(got == names, "file names lose '..', leading '/', control characters and a leading '-': %r" % got)
+target = sm._remote_path({"category": "Lora", "filename": "../../../../root/.bashrc"})
+check(target.startswith(sm.MODELS_ROOT + "/") and ".." not in target,
+      "a model's place on the instance stays inside the models folder: %s" % target)
+
+# 0.46.0: direct links must be https
+refused = []
+for link in ("http://example.com/x.safetensors", "file:///etc/passwd", "ftp://example.com/x"):
+    try:
+        sm.resolve_model(link)
+    except sm.UiError:
+        refused.append(link)
+check(len(refused) == 3, "links that are not https are refused: %r" % refused)
+
+# 0.46.0: the downloader on the instance sends the token only to the site itself, never after a redirect
+check("add_unredirected_header(auth[0], auth[1])" in sm.FETCH_PY
+      and "urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc" in sm.FETCH_PY,
+      "the instance's downloader: token only to the link's own host, not carried along on a redirect")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Redirects from this PC (0.68.1). Python's urllib copies an Authorization header to wherever a redirect points
+# (seen with Python 3.13 on 22 November 2026), so a token or the Vast.ai key would follow a redirect to another host.
+seen = {}
+
+
+class Storage(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen[self.path] = self.headers.get("Authorization")
+        body = b'{"ok": true}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    do_HEAD = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+storage, storage_port = serve(Storage)
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/elsewhere"):          # to another host: "localhost" instead of "127.0.0.1"
+            self.send_response(302)
+            self.send_header("Location", "http://localhost:%d%s" % (storage_port, self.path))
+        elif self.path.startswith("/same"):             # to the same host
+            self.send_response(302)
+            self.send_header("Location", "/final" + self.path)
+        else:
+            seen[self.path] = self.headers.get("Authorization")
+            self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+    do_HEAD = do_GET
+    do_POST = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+site, site_port = serve(Site)
+base = "http://127.0.0.1:%d" % site_port
+real_opener = urllib.request.build_opener
+urllib.request.build_opener = lambda *h: real_opener(urllib.request.ProxyHandler({}), *h)   # no proxy in tests
+real_urlopen = urllib.request.urlopen
+urllib.request.urlopen = lambda req, timeout=None: urllib.request.build_opener().open(req, timeout=timeout)
+
+sm._web(base + "/elsewhere/web", token="CIVITAI-TOKEN")
+sm._web(base + "/same/web", token="CIVITAI-TOKEN")
+check(seen.get("/elsewhere/web", "missing") is None,
+      "a Civitai / Hugging Face token is not sent along when a redirect points to another host (got %r)"
+      % seen.get("/elsewhere/web", "missing"))
+check(seen.get("/final/same/web") == "Bearer CIVITAI-TOKEN", "a redirect within the same host keeps it")
+
+sm._head_size(base + "/elsewhere/head", "HF-TOKEN")
+check(seen.get("/elsewhere/head", "missing") is None, "a size look (HEAD, redirects by hand) drops the token too")
+
+sm._key_cache = "VAST-KEY"
+real_api = sm.API
+sm.API = base
+try:
+    sm.call("GET", "/elsewhere/vast")
+except (Exception, SystemExit):
+    pass
+sm.call("GET", "/same/vast")
+sm.API = real_api
+check(seen.get("/elsewhere/vast", "missing") is None,
+      "the Vast.ai API key is not sent along when a redirect points to another host (got %r)"
+      % seen.get("/elsewhere/vast", "missing"))
+check(seen.get("/final/same/vast") == "Bearer VAST-KEY", "a redirect within Vast.ai's own host keeps it")
+urllib.request.build_opener, urllib.request.urlopen = real_opener, real_urlopen
+
+# The maker's notes of a checkpoint ask Civitai, also when the model list holds a direct link from another site whose
+# address happens to look like a Civitai page (0.68.1): the token went to that site's host.
+asked = []
+real_web = sm._web
+sm._web = lambda url, method="GET", token="", follow=True: (asked.append((url, token)), (404, {}, b""))[1]
+sm.set_settings(models=[{"id": "w1", "source": "web", "category": "StableDiffusion", "base": "SDXL 1.0",
+                         "name": "a direct link", "filename": "direct.safetensors",
+                         "url": "https://files.example.org/models/12?modelVersionId=34"}])
+(HOME / ".smacle" / "civitai_token.txt").write_text("CIVITAI-TOKEN")
+try:
+    sm.ui_maker_notes({"model": "direct.safetensors"})
+except sm.UiError:
+    pass
+sm._web = real_web
+hosts = [urllib.request.urlparse(u).hostname for u, t in asked if t]
+check(all(sm._is_site(h, sm.CIVITAI_SITES) for h in hosts),
+      "maker's notes: the Civitai token goes only to a Civitai site, never to a direct link's host: %r" % hosts)
+(HOME / ".smacle" / "civitai_token.txt").unlink()
+sm.set_settings(models=[])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The local screen (0.46.0): only for this PC (Host header), buttons need the session's token, never in a frame
+ui, ui_port = serve(sm.UiHandler)
+
+
+def ask(method, path, host="127.0.0.1", token=None):
+    conn = http.client.HTTPConnection("127.0.0.1", ui_port, timeout=10)
+    headers = {"Host": "%s:%d" % (host, ui_port), "Content-Type": "application/json"}
+    if token:
+        headers["X-Smacle-Token"] = token
+    conn.request(method, path, body=b"{}" if method == "POST" else None, headers=headers)
+    resp = conn.getresponse()
+    resp.read()
+    return resp.status, resp.headers
+
+
+status, headers = ask("GET", "/")
+check(status == 200 and headers.get("X-Frame-Options") == "DENY"
+      and "frame-ancestors 'none'" in (headers.get("Content-Security-Policy") or "")
+      and headers.get("X-Content-Type-Options") == "nosniff",
+      "the screen may not be shown in another site's frame, and its answers are not sniffed")
+check(ask("GET", "/", host="attacker.example")[0] == 403 and ask("GET", "/api/state", host="attacker.example")[0] == 403,
+      "another host name pointing at this PC (DNS rebinding) gets nothing")
+check(ask("POST", "/api/close-tunnel")[0] == 403 and ask("POST", "/api/close-tunnel", token="wrong")[0] == 403,
+      "a button without the session's token is refused (another website cannot press it)")
+check(ask("POST", "/api/no-such-action", token=sm.UI_TOKEN)[0] == 404, "with the token, only known actions exist")
+check(ask("GET", "/api/gen/image?path=../../.smacle/settings.json")[0] == 404,
+      "the image route gives only images from inside the outputs folder")
+ui.shutdown()
+
+# Both pages escape a single quote too (0.68.1; no unsafe use was found, this keeps it that way)
+for page_name in ("UI_PAGE", "GEN_PAGE"):
+    page = getattr(sm, page_name)
+    check("\"'\":\"&#39;\"" in page.replace(" ", ""), "%s: esc() also escapes a single quote" % page_name)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# What comes from the instance or from Civitai and is shown in a console (0.68.1): escape sequences other than
+# colours are removed (they could set the window title, write to the clipboard (OSC 52) or clear the screen).
+line = sm.package_log_line("ok \x1b]52;c;ZWNobyBoaQ==\x07 \x1b[2J\x1b[32mgreen\x1b[0m \x07\x08done")
+check("\x1b]" not in line and "\x1b[2J" not in line and "\x07" not in line and "\x08" not in line
+      and "\x1b[32mgreen\x1b[0m" in line and line.endswith("done"),
+      "instance log: only colour codes survive: %r" % line)
+check(sm.console_safe("a\tb\x1b]0;title\x07c\rd") == "a\tbcd", "console_safe keeps tabs, drops the rest")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Bringing images home (0.68.1): only images, videos, sound and 3D files come to this PC; other files (a program, a
+# shortcut, a script) are left on the instance, and a name this PC cannot hold does not stop the others.
+VAST = HOME / "instance"
+(VAST / "output").mkdir(parents=True)
+for name, data in (("img.png", b"P" * 50), ("clip.mp4", b"M" * 30), ("run.exe", b"MZ"), ("a.png.lnk", b"L"),
+                   ("page.html", b"<script>"), ("workflow.json", b"{}")):
+    (VAST / "output" / name).write_bytes(data)
+subprocess.run(["touch", "-d", "1 minute ago"] + [str(p) for p in (VAST / "output").iterdir()])
+sm.FETCH_DIRS = {"Text2Img": str(VAST / "output")}
+sm.set_settings(outputs_folder=str(HOME / "pictures"))
+count, size, problems = sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
+home = HOME / "pictures" / "Text2Img"
+brought = sorted(p.name for p in home.iterdir()) if home.is_dir() else []
+left = sorted(p.name for p in (VAST / "output").iterdir())
+check(brought == ["clip.mp4", "img.png", "workflow.json"] and left == ["a.png.lnk", "page.html", "run.exe"],
+      "only media (and ComfyUI's workflow files) come home; programs, shortcuts and pages stay there: %r / %r"
+      % (brought, left))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The SSH address comes from Vast.ai's API; a host name that is not a plain name or address is not used (0.68.1)
+good = {"public_ipaddr": "203.0.113.7", "ports": {"22/tcp": [{"HostPort": "40022"}]}}
+check(sm.ssh_address(good) == ("203.0.113.7", 40022) and sm.ssh_address(dict(good, public_ipaddr=" 203.0.113.7\n"))
+      == ("203.0.113.7", 40022), "a normal address is used (white space around it is dropped)")
+bad = [dict(good, public_ipaddr=h) for h in ("-oProxyCommand=calc", "1.2.3.4 -p 1", "host\nname", "a;b")]
+bad.append({"ssh_host": "ssh5.vast.ai", "ssh_port": "99999"})
+check(all(sm.ssh_address(i) is None for i in bad), "odd host names and ports outside 1-65535 are not used")
+check(sm.ssh_address({"ssh_host": "ssh5.vast.ai", "ssh_port": "12345"}) == ("ssh5.vast.ai", 12345),
+      "Vast.ai's SSH proxy still works")
+
+finish()

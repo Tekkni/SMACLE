@@ -147,7 +147,7 @@ Which instance: the first running one with SSH (with several, the console says w
 
 **Live preview (temporary, SMACLE 0.55.0).** Inference does not ask ComfyUI for a preview with each job; it relies on ComfyUI having been started with `--preview-method`. Vast.ai's image starts ComfyUI without it, so package mode passes the launcher's `--preview-method` on through a marked line in the image's `/workspace/.env` and restarts ComfyUI once when it is idle (`vast_package_preview` in `smacle.py`). **To pick up, by the developers or an AI assistant, without waiting for the author:** once Stability Matrix sends `extra_data.preview_method` with each job (as SMACLE Generate's `_prompt_request` does; read by ComfyUI in `execution.py`), remove `vast_package_preview` and its call in `run_package`, and leave the `.env` clean-up (`vast_preview_env_script(None)`) in for one release so existing instances lose the line. Neither side has to wait for the other: with both in place nothing breaks, the per-job request simply wins.
 
-**Images, and what is asked of Stability Matrix here.** Inference ends its workflow with a `PreviewImage` node (named "SaveImage"; `ComfyNodeBuilderExtensions.cs` 265-269 at 54c66e2), so every image is first written to ComfyUI's temp folder on the rented machine. Package mode removes it there three minutes later: seen on a real instance of Vast.ai's template on 15 November 2026 ("Removed 1 image(s) older than 3 minutes from the instance's temp folder"). That is a stopgap. The route the author wants for Stability Matrix is the one Stability Matrix's developers suggested and SMACLE Generate uses by default since 0.53.0: end the workflow with `SaveImageWebsocket`, so the image comes back over the websocket and nothing is written on the instance at all. SMACLE cannot do this for Inference: Inference builds the workflow, and SMACLE never changes a workflow in transit (rule 5). It needs a change in Stability Matrix for remote backends; see "Open questions".
+**Images, and what is asked of Stability Matrix here.** Inference ends its workflow with a `PreviewImage` node (named "SaveImage"; `ComfyNodeBuilderExtensions.cs` 265-269 at 54c66e2), so every image is first written to ComfyUI's temp folder on the rented machine. Package mode removes it there a minute later (three until SMACLE 0.68.1; never while ComfyUI still has a job): the three-minute version was seen on a real instance of Vast.ai's template on 15 November 2026 ("Removed 1 image(s) older than 3 minutes from the instance's temp folder"). That is a stopgap. The route the author wants for Stability Matrix is the one Stability Matrix's developers suggested and SMACLE Generate uses by default since 0.53.0: end the workflow with `SaveImageWebsocket`, so the image comes back over the websocket and nothing is written on the instance at all. SMACLE cannot do this for Inference: Inference builds the workflow, and SMACLE never changes a workflow in transit (rule 5). It needs a change in Stability Matrix for remote backends; see "Open questions".
 
 What a package still cannot get from this alone, and the stand-in below works around: Inference's model, VAE, text encoder, upscaler, LoRA and embedding lists and the custom-node check come from local folders only (see "More findings" and "Open questions"). The devs' changes 1 and 2 (keep remote models in the lists; `IsInferenceCompatible`) are not in public `main` at 54c66e2 (14 Nov 2026), so their effect on this is not known here.
 
@@ -162,14 +162,14 @@ Purpose: learn what a real package must do, by making SM's Inference work agains
 - **Mirror**, because of the local-only lists and the list resets described above: at every launch it creates an empty stand-in file in SM's `Data\Models` for each VAE, LoRA and embedding on the instance (SM only sends the name; ComfyUI on the instance uses its real file), and per custom node a folder holding only `.git/config`. It records what it made in `.smacle_mirror.json` and only ever removes those. Verified. Switched off per launch with `--smacle-no-mirror` in the package's Extra Launch Arguments (smacle_sm 0.14.0): its stand-ins are then removed and none are made, so you see what SM finds by itself; the Anima links on the instance stay. Stability Matrix passes Extra Launch Arguments on to the stand-in (seen on 22 November 2026: an extra `--log ...` appeared in its "Launch options not used by SMACLE" line). Verified from SM the same day: off and on again.
 - **Anima**: SM's Anima workflow uses `UNETLoader`, which only looks in ComfyUI's `diffusion_models`; known Anima checkpoints in `checkpoints` get a symbolic link there on the instance. Verified.
 - **Live log**: ComfyUI's log on the instance appears in SM's console with an `[instance]` prefix. Verified.
-- **Clean-up** (requirement 2): every minute, files older than 3 minutes in ComfyUI's temp folder on the instance are deleted; SM has fetched its copy by then. Verified when it also covered the output folders; temp-only since 0.8.0 (see the finding above), not yet re-run on a real instance.
+- **Clean-up** (requirement 2): every minute, files older than a minute (3 until SMACLE 0.68.1) in ComfyUI's temp folder on the instance are deleted, but not while ComfyUI still has a job in its queue; SM has fetched its copy by then. Verified when it also covered the output folders; temp-only since 0.8.0 (see the finding above), not yet re-run on a real instance.
 - **Maker's notes**: when a checkpoint loads for the first time in a session, the settings lines from its Civitai page are printed in the console, read only. Verified on 10 November 2026.
 
 What the stand-in cannot do, and a C# package could: show the cost line and the disclaimer inside SM, a first-launch setup, auto-filling model lists without stand-in files, cleaning up on stop.
 
 A cleaner alternative to the PreviewImage route, suggested by Stability Matrix's developers and built into SMACLE Generate (0.43.0, opt-in, verified on a real instance): end the workflow with ComfyUI's built-in `SaveImageWebsocket` node. The finished image arrives over the websocket like a preview and nothing is written on the instance at all. SMACLE recognises final frames by the node that is currently "executing" and writes the workflow into the PNG itself (a "prompt" text chunk, as ComfyUI's SaveImage does).
 
-## Security: design and the review of 10 November 2026
+## Security: design and the reviews of 10 and 22 November 2026
 
 Design: the screen listens on 127.0.0.1 only, checks the Host header, and every POST needs a random per-session token header; ComfyUI on the instance listens on 127.0.0.1 and is reached only through the SSH tunnel; keys and tokens live in `%USERPROFILE%\.smacle\`, are never printed or logged, and are passed to the instance in a short-lived header file, never on a command line; prompts are never logged.
 
@@ -183,6 +183,30 @@ A full read-through found these, each reproduced with a test and fixed in 0.46.0
 - Not security: a 503 from Civitai was remembered as "not found"; hiding prompts in the log replaced a short prompt inside other words.
 
 Checked and found in order: path checks when bringing images home, the token being dropped on a redirect to a storage host, the local-only check on every GET, HTML escaping (sampled).
+
+**Review of 22 November 2026 (SMACLE 0.68.1, smacle_sm 0.14.1)**, of everything since 0.46.0, with these threats in
+mind: the Vast.ai machine is a stranger's (whatever comes from the instance is untrusted), other websites open in
+the same browser, text from Civitai pages, odd file names. Each finding was reproduced by a check that failed before
+the fix; all are in `tests/test_security.py` (with the 0.46.0 fixes, until then hand scripts) or `test_package.py`:
+
+- Python's urllib copies an `Authorization` header to wherever a redirect points (checked with Python 3.13).
+  SMACLE's requests to Civitai, Hugging Face and Vast.ai's API followed redirects that way; now the header is
+  dropped when scheme, host or port change (`_SameHostAuth`). Whether these sites ever redirect elsewhere: not known.
+- Maker's notes for a checkpoint added as a direct link whose address looked like a Civitai page were asked from that
+  link's host, with the Civitai token. Now only a Civitai site (`_is_site`).
+- Bringing images home wrote any file from the instance's output folder into the user's pictures folder (a program,
+  a shortcut, a web page). Now only what ComfyUI makes (`FETCH_KINDS`); the rest stays on the instance.
+- ComfyUI's log and Civitai text reached the console with escape sequences (window title, clipboard via OSC 52,
+  clearing the screen). Now only colour codes, tabs and line ends (`console_safe`, in every console writer).
+- The stand-in wrote a custom node's git address from the instance as is into `.git/config` on the PC (where
+  Stability Matrix may run git). Now only a plain https address.
+- Hardening: the SSH address from Vast.ai's API must be a plain host name or IP and a real port; both pages' `esc()`
+  escapes single quotes too (no unsafe use found).
+
+Checked and found in order: the local screen (host check, button token, frames, image route); quoting in every remote
+command added since 0.46.0; tokens only through SSH's input and removed after the queue; https-only links; file
+names through `_safe_filename`; the Civitai site from a fixed list. Not covered by a check: Windows' own console with
+the cleaned text, and a real redirect from Civitai or Vast.ai.
 
 Known and left open: `known_hosts_<id>` files are never removed; some helper code exists twice (the two pages, the two identify functions). Settled since: every command to the instance has a time limit (0.49.1); RES4LYF is opt-in and pinned to one commit (0.56.0).
 

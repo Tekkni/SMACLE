@@ -28,3 +28,5 @@ jobs:
         run: python tests/test_lasting.py
       - name: Package mode (how a launcher such as Stability Matrix starts SMACLE)
         run: python tests/test_package.py
+      - name: Security (tokens, file names, the local screen, what comes from the instance)
+        run: python tests/test_security.py
