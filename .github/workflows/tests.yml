@@ -30,3 +30,5 @@ jobs:
         run: python tests/test_package.py
       - name: Security (tokens, file names, the local screen, what comes from the instance)
         run: python tests/test_security.py
+      - name: Fingerprints before a download (the same file, another file under the same name)
+        run: python tests/test_fingerprints.py

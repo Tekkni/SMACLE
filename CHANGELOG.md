@@ -5,6 +5,23 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.72.0 - 24 November 2026
+- **Before a download, SMACLE compares fingerprints instead of only the file name** (the author's idea). Until now a
+  file with the same name on the instance counted as "already there", even when it was another version, and the same
+  file under another name was downloaded again. Now Civitai's own SHA256 of the file (from its version data, kept
+  with the model in your list; for older entries asked once, without your token) is compared with the fingerprint of
+  what is on the instance:
+  - the same file under the same name: not downloaded again, and the log says it was checked;
+  - another file under the same name: left alone, nothing downloaded, and the list says to remove the other one
+    first ("Delete on instance");
+  - the same file under another name: a link under the new name instead of a second download.
+  Fingerprints SMACLE has read on an instance (also by the automatic look-up) are remembered per path and size, so a
+  file is read only once, at the lowest priority, and the log says how long it took. Nothing extra goes to Civitai.
+  Models without a SHA256 from Civitai (Hugging Face, other links) keep the name check, and the log now says so
+  ("not compared by fingerprint"); until now "already there" was not logged at all.
+- Tested: 9 new checks in `tests/test_fingerprints.py` (a simulated instance with real files, a fake Civitai), all
+  checks also run with every connection outside this PC blocked; 250 in all. Not yet seen on a real instance.
+
 ## 0.71.0 - 24 November 2026
 After a review (24 November 2026) of the automatic look-up of 0.69.0, the author chose: no token, and on by default
 with a notice and a switch.

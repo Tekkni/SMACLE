@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.71.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.72.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2189,6 +2189,7 @@ def auto_identify(instance_id, delay=AUTO_IDENTIFY_DELAY):
                 digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
                 if len(digest) != 64:
                     continue
+                _remember_fingerprint(instance_id, "%s/%s/%s" % (MODELS_ROOT, folder, name), digest, size)
                 info, http = _civitai_by_hash(digest)
             except (Exception, SystemExit):
                 continue
@@ -3066,7 +3067,8 @@ def resolve_model(link):
                      name="%s - %s" % (model.get("name") or "Civitai model", info.get("name") or version),
                      category=CIVITAI_TYPES.get(model.get("type"), "StableDiffusion"),
                      filename=_safe_filename(main.get("name"), "civitai_%s.safetensors" % version),
-                     size=int(float(main.get("sizeKB") or 0) * 1024))
+                     size=int(float(main.get("sizeKB") or 0) * 1024),
+                     sha256=(((main.get("hashes") or {}).get("SHA256")) or "").lower() or None)
         return entry
     if _is_site(host, ["huggingface.co"]):
         url = link.replace("/blob/", "/resolve/")
@@ -3395,7 +3397,8 @@ def ui_models_adopt(body):
                  "selected": True, "source": "civitai", "url": "https://%s/api/download/models/%s" % (civitai_site(), info["id"]),
                  "name": "%s - %s" % ((info.get("model") or {}).get("name") or "?", info.get("name") or ""),
                  "category": f["category"], "filename": f["filename"], "size": f["size"],
-                 "model_id": info.get("modelId"), "version_id": info["id"], "base": info.get("baseModel")}
+                 "model_id": info.get("modelId"), "version_id": info["id"], "base": info.get("baseModel"),
+                 "sha256": digest}
         entries.append(entry)
     added = _change_models(lambda models: [e["filename"] for e in entries if _append_new(models, e)])
     print("Models: before deleting instance %s, added %d file(s) found on Civitai to the list; %d not found."
@@ -3706,6 +3709,98 @@ def _remote_try(iid, command, timeout):
     return code, out
 
 
+# Fingerprints before a download (0.72.0; the author's idea, 24 Nov 2026). Until now only the file NAME decided whether
+# a model was already on the instance: the same file under another name was downloaded again, and another file under
+# the same name (a newer version) was called "already there". Now Civitai's own SHA256 of the file (in its version
+# data, kept with the model in your list) is compared with the fingerprint of what is on the instance. Fingerprints
+# SMACLE has read on an instance are remembered per path and size (settings "fingerprints"), so a file is read once;
+# nothing extra goes to Civitai. Models without a SHA256 from Civitai (Hugging Face, other links) keep the name check.
+def _fingerprints(instance_id):
+    return load_settings().get("fingerprints", {}).get(str(instance_id), {})
+
+
+def _remember_fingerprint(instance_id, path, digest, size):
+    with changing_settings() as settings:
+        settings.setdefault("fingerprints", {}).setdefault(str(instance_id), {})[path] = [digest, size]
+
+
+def _expected_sha256(m):
+    """Civitai's SHA256 of this model's file: kept with the model since 0.72.0; for an older entry asked once from
+    Civitai's version data (public, without your token) and then kept. None when there is none to compare with."""
+    if m.get("sha256"):
+        return m["sha256"].lower()
+    if m.get("source") != "civitai" or not m.get("version_id"):
+        return None
+    host = urllib.parse.urlparse(m.get("url") or "").hostname or civitai_site()
+    if not _is_site(host, CIVITAI_SITES):
+        host = civitai_site()
+    code, _h, raw = _web("https://%s/api/v1/model-versions/%s" % (host, m["version_id"]))
+    if code != 200:
+        return None
+    want = m["filename"].rsplit("/", 1)[-1]
+    found = next((f for f in json.loads(raw).get("files") or []
+                  if _safe_filename(f.get("name")).rsplit("/", 1)[-1] == want), None)
+    digest = (((found or {}).get("hashes") or {}).get("SHA256") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return None
+
+    def keep(models):
+        for x in models:
+            if x["id"] == m["id"]:
+                x["sha256"] = digest
+    _change_models(keep)
+    return digest
+
+
+def _fingerprint_check(job, m, target, expected):
+    """Before a download: the same file already there (under this name or another) -> ("ALREADY", target); another
+    file under this name -> ("DIFFERENT", target); otherwise None (download as usual)."""
+    iid = job["instance"]
+    q = shlex.quote
+    known = _fingerprints(iid)
+    others = [p for p, (d, _s) in known.items() if d == expected and p != target]
+    probe = "[ -e %s ] && printf 'T\\t%%s\\n' \"$(stat -Lc %%s %s)\"; " % (q(target), q(target)) + "".join(
+        "[ -s %s ] && printf 'C\\t%%s\\t%%s\\n' \"$(stat -Lc %%s %s)\" %s; " % (q(p), q(p), q(p)) for p in others) + "true"
+    code, out = _remote_try(iid, probe, timeout=60)
+    lines = [line.split("\t") for line in out.splitlines()]
+    here = next((int(x[1]) for x in lines if len(x) == 2 and x[0] == "T" and x[1].isdigit()), None)
+    if here is not None:
+        record = known.get(target)
+        digest = record[0] if record and record[1] == here else None
+        if digest is None:
+            print("Models: a file named %s is already on instance %s; reading its fingerprint to compare (once)."
+                  % (m["filename"], iid), flush=True)
+            began = time.time()
+            code, out = _remote_try(iid, 'I=; command -v ionice >/dev/null 2>&1 && I="ionice -c3"; nice -n 19 $I '
+                                         'sha256sum -- %s 2>/dev/null | cut -c1-64' % q(target), timeout=900)
+            digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
+            if len(digest) != 64:
+                return None                                   # could not read it: the name decides, as before
+            _remember_fingerprint(iid, target, digest, here)
+            print("Models: fingerprint of %s (%.1f GB) took %d s." % (m["filename"], here / 1e9, time.time() - began),
+                  flush=True)
+        job["said"] = True
+        if digest == expected:
+            print("Models: %s is already on instance %s (the same file, checked by its fingerprint); not downloaded "
+                  "again." % (m["filename"], iid), flush=True)
+            return "ALREADY", target
+        print("Models: a DIFFERENT file named %s is already on instance %s (perhaps another version); it was left alone "
+              "and nothing was downloaded." % (m["filename"], iid), flush=True)
+        return "DIFFERENT", target
+    for x in lines:
+        if len(x) == 3 and x[0] == "C" and x[1].isdigit() and known.get(x[2], [None, None])[1] == int(x[1]):
+            code, out = _remote_try(iid, "mkdir -p %s && ln -s %s %s && echo LINKED"
+                                    % (q(os.path.dirname(target)), q(x[2]), q(target)), timeout=60)
+            if "LINKED" in out:
+                _remember_fingerprint(iid, target, expected, int(x[1]))
+                job["said"] = True
+                print("Models: %s is already on instance %s as %s (the same file, checked by its fingerprint); a link "
+                      "under the new name was made instead of downloading it again."
+                      % (m["filename"], iid, x[2].rsplit("/", 1)[-1]), flush=True)
+                return "ALREADY", target
+    return None
+
+
 def _start_download(job, m):
     """One try at starting a download on the instance. Returns ("STARTED", target), ("ALREADY", target) or
     ("FAILED", what the instance said); raises NoAnswer when the instance does not answer (the caller waits and
@@ -3729,6 +3824,14 @@ def _start_download(job, m):
         if "ALREADY" in out:
             return "ALREADY", target
         job["maybe_started"] = False
+    try:
+        expected = _expected_sha256(m)
+    except (UiError, ValueError):
+        expected = None                               # Civitai out of reach: the name decides, as before
+    if expected:
+        checked = _fingerprint_check(job, m, target, expected)
+        if checked:
+            return checked
     header = ("$( [ -s %s ] && echo -H @%s )" % (hdr, hdr)) if hdr else ""
     py = ('PY=$(command -v python3 || command -v %s); ' % COMFY_PYTHON)
     fetch = ('if [ -n "$PY" ]; then "$PY" %s/fetch.py %s %s %s %d %s/%s.prog; '
@@ -3800,6 +3903,15 @@ def _download_one(job, m):
     job.update(note=None, retry_at=None)
     if outcome[0] == "ALREADY":
         job.update(status="done", done=m["size"])
+        if not job.pop("said", False):
+            print("Models: %s is already on instance %s (a file with the same name; not compared by fingerprint, as "
+                  "Civitai gave none for it); not downloaded again." % (m["filename"], iid), flush=True)
+        return
+    if outcome[0] == "DIFFERENT":
+        job.pop("said", None)
+        job.update(status="failed", error="A different file with this name is already on the instance (perhaps another "
+                   "version of the model). It was left alone. To get this one, remove the other first with \"Delete on "
+                   "instance\", then download again.")
         return
     if outcome[0] == "FAILED":
         job.update(status="failed", error="Could not start the download: %s" % outcome[1])
