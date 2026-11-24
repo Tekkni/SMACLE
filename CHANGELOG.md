@@ -20,7 +20,13 @@ Version numbers: MAJOR.MINOR.PATCH
   Models without a SHA256 from Civitai (Hugging Face, other links) keep the name check, and the log now says so
   ("not compared by fingerprint"); until now "already there" was not logged at all.
 - Tested: 9 new checks in `tests/test_fingerprints.py` (a simulated instance with real files, a fake Civitai), all
-  checks also run with every connection outside this PC blocked; 250 in all. Not yet seen on a real instance.
+  checks also run with every connection outside this PC blocked; 250 in all.
+- Seen on a real instance on 24 November 2026: a Civitai link to a file that was already there under the same name
+  (5.9 GB): its fingerprint was read once (4 s), it matched, and nothing was downloaded; the second time it was not
+  read again. Also seen that day (0.71.0): with the switch off, nothing was looked up; switched on, a new Anima
+  checkpoint was identified ("fingerprint of 4.2 GB took 2 s"), and the one-time notice and the switch in the main
+  screen work. The other two cases (another file under the same name, the same file under another name) were only
+  tried with a simulated instance.
 
 ## 0.71.0 - 24 November 2026
 After a review (24 November 2026) of the automatic look-up of 0.69.0, the author chose: no token, and on by default
@@ -37,7 +43,8 @@ with a notice and a switch.
   switch it off.
 - The log says how long each fingerprint took and how large the file was ("fingerprint of 4.2 GB took 21 s").
 - Tested: 4 new checks (anonymous first, the token only after "not found", once without a token, the switch);
-  they failed on 0.70.0 (the token went with the first question). 241 in all. Not yet seen on a real instance.
+  they failed on 0.70.0 (the token went with the first question). 241 in all. Seen on a real instance on 24 November
+  2026 (see 0.72.0).
 
 ## 0.70.0 - 22 November 2026
 - `smacle.bat -tekk` :3
