@@ -5,6 +5,23 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.71.0 - 24 November 2026
+After a review (24 November 2026) of the automatic look-up of 0.69.0, the author chose: no token, and on by default
+with a notice and a switch.
+- **Look-ups by fingerprint go without your Civitai token.** Civitai's look-up by file hash is public ("Auth:
+  Public", developer.civitai.com/site/reference/model-versions); with the token, Civitai could tie your whole model
+  collection to your account. Now it is asked without the token first, and only when Civitai does not know the file
+  that way (and a token is set) once more with it. This covers every look-up by fingerprint: the automatic one,
+  "Identify via Civitai", LoRAs, and "Adopt" before deleting an instance. Checked on 24 November 2026 without a
+  token: a model with Civitai's highest mature level (nsfwLevel 31) was found on civitai.red; civitai.com and
+  civitai.green could not be reached from the machine that checked.
+- **The automatic look-up can be switched off**: main screen, under Models, a tick box (on by default), and a
+  one-time notice there that says what it does. In package mode the first console line about it says where to
+  switch it off.
+- The log says how long each fingerprint took and how large the file was ("fingerprint of 4.2 GB took 21 s").
+- Tested: 4 new checks (anonymous first, the token only after "not found", once without a token, the switch);
+  they failed on 0.70.0 (the token went with the first question). 241 in all. Not yet seen on a real instance.
+
 ## 0.70.0 - 22 November 2026
 - `smacle.bat -tekk` :3
 - Tested: 2 new checks, 237 in all.

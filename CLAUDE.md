@@ -88,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.70.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.71.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -198,7 +198,10 @@ simple. 1. Find out what the community uses: the simplest set-up with good quali
 extreme). 2. A switch between text to image and text to video (image to video later). 3. A ready-made list based on
 point 1, "download these for a good start".
 
-Built in 0.69.0 / 0.15.0, not yet seen on a real instance (the author decided it on 22 Nov): after SMACLE starts (and in package mode), identify every checkpoint on
+Built in 0.69.0 / 0.15.0, seen working on a real instance on 22 Nov; changed in 0.71.0 after a review (24 Nov): look-ups
+by fingerprint go without the Civitai token (only after "not found" once more with it), and the automatic look-up is
+on by default with a one-time notice and a switch in the main screen (the author chose this middle way). Originally
+(the author decided it on 22 Nov): after SMACLE starts (and in package mode), identify every checkpoint on
 the instance that SMACLE does not know yet, by its SHA256 at Civitai, in the background after the tunnel is open,
 once per file (the answer is remembered). No tick box: the author finds the privacy cost negligible (Civitai only
 learns which models someone has). Together with: the stand-in's mirror following its every-minute link look, so
@@ -244,7 +247,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 237 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 241 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.70.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.71.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2070,10 +2070,24 @@ def ui_identify_model(body):
     return info
 
 
+def _by_hash(digest):
+    """(HTTP code, body) of Civitai's look-up by fingerprint (0.71.0). Asked without your token first: the look-up is
+    public ("Auth: Public", developer.civitai.com/site/reference/model-versions), and without it Civitai cannot tie
+    your models to your account. Only when Civitai does not know the file that way, and a token is set, it is asked
+    once more with the token (a file it shows only to signed-in users). Checked on 24 Nov 2026: a model with the
+    highest mature level (nsfwLevel 31) was found on civitai.red without a token; civitai.com could not be tried."""
+    url = "https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest)
+    code, _h, raw = _web(url)
+    token = _token("civitai")
+    if code == 404 and token:
+        code, _h, raw = _web(url, token=token)
+    return code, raw
+
+
 def _civitai_by_hash(digest):
     """(info, HTTP code) for a model file's SHA256: info is base model, name and page; "not found on Civitai" for a
     404 (worth remembering); None for any other answer (a passing problem, worth asking again later)."""
-    code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+    code, raw = _by_hash(digest)
     if code == 404:
         return {"base": None, "name": "not found on Civitai", "page": None}, code
     if code != 200:
@@ -2094,6 +2108,18 @@ AUTO_IDENTIFY_DELAY = 30           # seconds after the tunnel opens: the start i
 AUTO_IDENTIFY_LEAST = 100 * 1024 * 1024    # smaller files are not checkpoints
 AUTO_IDENTIFY_FOLDERS = ("checkpoints", "diffusion_models")
 _auto_identify = {"running": set()}
+
+
+def auto_identify_wanted():
+    """On unless switched off in the main screen (0.71.0: the author chose "on, with a notice and a switch")."""
+    return load_settings().get("auto_identify", True)
+
+
+def ui_save_auto_identify(body):
+    enabled = bool(body.get("enabled"))
+    set_settings(auto_identify=enabled)
+    return ("SMACLE looks up checkpoints it does not know at Civitai by their fingerprint, after the tunnel opens." if enabled
+            else "SMACLE no longer looks up checkpoints by itself. \"Identify via Civitai\" in SMACLE Generate still works.")
 _auto_identify_lock = threading.Lock()
 
 
@@ -2137,6 +2163,8 @@ def _auto_identify_unknown(listing):
 
 def auto_identify(instance_id, delay=AUTO_IDENTIFY_DELAY):
     """In the background after the tunnel opened: look up every unknown checkpoint once (see above)."""
+    if not auto_identify_wanted():
+        return
     with _auto_identify_lock:
         if instance_id in _auto_identify["running"]:
             return
@@ -2151,10 +2179,13 @@ def auto_identify(instance_id, delay=AUTO_IDENTIFY_DELAY):
         if not todo:
             return
         print("Models: %d checkpoint(s) on instance %s not known to SMACLE yet; looking them up at Civitai by their "
-              "fingerprint, one at a time, in the background." % (len(todo), instance_id), flush=True)
+              "fingerprint, one at a time, in the background (switch this off in SMACLE's main screen, under Models)."
+              % (len(todo), instance_id), flush=True)
         for folder, name, size in todo:
             try:
+                began = time.time()
                 code, out = run_remote(instance_id, auto_identify_hash_script(folder, name), timeout=900)
+                took = time.time() - began
                 digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
                 if len(digest) != 64:
                     continue
@@ -2167,10 +2198,11 @@ def auto_identify(instance_id, delay=AUTO_IDENTIFY_DELAY):
                 continue
             with changing_settings() as settings:
                 settings.setdefault("model_info", {})[name] = dict(info, size=size)
+            fingerprint = "fingerprint of %.1f GB took %d s" % (size / 1e9, took)
             if info["base"]:
-                print("Models: identified %s as %s (%s)." % (name, info["name"], info["base"]), flush=True)
+                print("Models: identified %s as %s (%s; %s)." % (name, info["name"], info["base"], fingerprint), flush=True)
             else:
-                print("Models: %s is not on Civitai (remembered; not asked again)." % name, flush=True)
+                print("Models: %s is not on Civitai (remembered; not asked again; %s)." % (name, fingerprint), flush=True)
     finally:
         with _auto_identify_lock:
             _auto_identify["running"].discard(instance_id)
@@ -2372,7 +2404,7 @@ def ui_identify_lora(body):
     digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
     if len(digest) != 64:
         raise UiError("Could not find or read that LoRA on the instance.")
-    code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+    code, raw = _by_hash(digest)
     if code == 200:
         data = json.loads(raw)
         info = {"name": "%s - %s" % ((data.get("model") or {}).get("name") or "?", data.get("name") or ""),
@@ -2585,7 +2617,7 @@ def _attention():
     return _gpu["attention"]
 
 
-NOTICES = ("unwanted", "batch")   # one-time notices in SMACLE Generate, remembered per installation
+NOTICES = ("unwanted", "batch", "identify")   # one-time notices (Generate; "identify" in the main screen)
 
 
 def notice_seen(name):
@@ -3353,7 +3385,7 @@ def ui_models_adopt(body):
         digest = digests.get(where(f))
         info = None
         if digest:
-            code, _h, raw = _web("https://%s/api/v1/model-versions/by-hash/%s" % (civitai_site(), digest), token=_token("civitai"))
+            code, raw = _by_hash(digest)
             if code == 200:
                 info = json.loads(raw)
         if not info or not info.get("id"):
@@ -4212,6 +4244,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "maker-notes": lambda b: ui_maker_notes(b),
     "identify-lora": lambda b: ui_identify_lora(b),
     "res4lyf": lambda b: ui_save_res4lyf(b),
+    "auto-identify": lambda b: ui_save_auto_identify(b),
     "res4lyf-latest": lambda b: ui_res4lyf_latest(),
     "res4lyf-use": lambda b: ui_res4lyf_use(b),
     "attention": lambda b: ui_save_attention(b),
@@ -4310,6 +4343,8 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "auto_stop": ui_auto_stop_state(),
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
+                "auto_identify": auto_identify_wanted(),
+                "identify_notice_seen": "identify" in load_settings().get("notices_seen", []),
                 "res4lyf_newest": res4lyf_commit() != RES4LYF_COMMIT,
                 "attention": attention_choice(),
                 "attention_used": _attention() if _tunnel["ready"] else None,
@@ -5811,6 +5846,14 @@ UI_PAGE = r"""<!doctype html>
 
   <section class="card" id="models">
     <h2>Models</h2>
+    <div id="id-notice" class="warnbox" style="display:none; border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:0 0 10px">
+      <b>New:</b> after the tunnel opens, SMACLE looks up checkpoints it does not know at Civitai, by a fingerprint of the
+      file (not the file itself), so Stability Matrix and SMACLE Generate know what they are. Your Civitai token is not
+      sent with it, unless Civitai does not know a file without it. You can switch it off just below.
+      <button onclick="act('notice-seen',{name:'identify'}).then(refresh)">Got it</button></div>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="aid-on"
+      style="margin-top:3px" onchange="act('auto-identify',{enabled:this.checked})"><span>Look up checkpoints SMACLE does
+      not know at Civitai by themselves (by their fingerprint, once per file)</span></label>
     <p class="muted" style="margin:0 0 8px">Paste the link of a model on Civitai or Hugging Face. SMACLE looks up its size first;
       you choose what goes to the instance. Your list stays on this PC, so a new instance gets your set back in one go.</p>
     <div class="row">
@@ -6166,6 +6209,8 @@ async function refresh() {
     renderSetup(state.setup);
     renderAutoStop(state.auto_stop);
     { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
+    { const a = document.getElementById("aid-on"); if (document.activeElement !== a) a.checked = state.auto_identify;
+      document.getElementById("id-notice").style.display = state.identify_notice_seen ? "none" : "block"; }
     renderAttention();
     { const cs = document.getElementById("civ-site"); if (document.activeElement !== cs && state.civitai_site) cs.value = state.civitai_site; }
     if (!state.disclaimer_accepted) showDisclaimer();

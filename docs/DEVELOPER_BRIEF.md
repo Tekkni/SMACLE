@@ -208,6 +208,12 @@ command added since 0.46.0; tokens only through SSH's input and removed after th
 names through `_safe_filename`; the Civitai site from a fixed list. Not covered by a check: Windows' own console with
 the cleaned text, and a real redirect from Civitai or Vast.ai.
 
+**After a review of 24 November 2026 (SMACLE 0.71.0):** the automatic look-up of unknown checkpoints (0.69.0) sent
+the Civitai token with every look-up by fingerprint, so Civitai could tie a user's model collection to their account,
+and it could not be switched off. Now every look-up by fingerprint (`_by_hash`) asks Civitai without the token first
+(the endpoint is public), and only after "not found" once more with it; the automatic look-up is on by default with
+a one-time notice and a switch in the main screen (`auto_identify` setting).
+
 Known and left open: `known_hosts_<id>` files are never removed; some helper code exists twice (the two pages, the two identify functions). Settled since: every command to the instance has a time limit (0.49.1); RES4LYF is opt-in and pinned to one commit (0.56.0).
 
 ## Proposed SM integration

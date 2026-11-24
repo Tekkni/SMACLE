@@ -237,4 +237,46 @@ check(all(sm.ssh_address(i) is None for i in bad), "odd host names and ports out
 check(sm.ssh_address({"ssh_host": "ssh5.vast.ai", "ssh_port": "12345"}) == ("ssh5.vast.ai", 12345),
       "Vast.ai's SSH proxy still works")
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# Look-ups by fingerprint (0.71.0, after a review): without the Civitai token, so Civitai cannot tie someone's models
+# to their account; the token only when Civitai does not know the file without it. And the automatic look-up can be
+# switched off (on by default, with a one-time notice in the main screen).
+calls = []
+answers = {}
+real_web = sm._web
+sm._web = lambda url, method="GET", token="", follow=True: (calls.append(bool(token)), answers[(url[-4:], bool(token))])[1]
+(HOME / ".smacle" / "civitai_token.txt").write_text("CIVITAI-TOKEN")
+answers.update({("aaaa", False): (200, {}, b'{"baseModel": "Anima", "modelId": 1, "id": 2, "name": "v", "model": {"name": "m"}}'),
+                ("bbbb", False): (404, {}, b""), ("bbbb", True): (200, {}, b'{"baseModel": "Pony", "modelId": 3, "id": 4}'),
+                ("cccc", False): (404, {}, b""), ("cccc", True): (404, {}, b""),
+                ("dddd", False): (503, {}, b"")})
+got = {}
+for digest in ("aaaa", "bbbb", "cccc", "dddd"):
+    calls.clear()
+    info, code = sm._civitai_by_hash("0" * 60 + digest)
+    got[digest] = (list(calls), (info or {}).get("base"), code)
+check(got["aaaa"] == ([False], "Anima", 200) and got["bbbb"] == ([False, True], "Pony", 200)
+      and got["cccc"] == ([False, True], None, 404) and got["dddd"] == ([False], None, 503),
+      "a look-up by fingerprint goes without the token; only a file Civitai does not know is asked again with it: %r" % got)
+(HOME / ".smacle" / "civitai_token.txt").unlink()
+calls.clear()
+sm._civitai_by_hash("0" * 60 + "cccc")
+check(calls == [False], "without a token set, a file Civitai does not know is asked once")
+sm._web = real_web
+check(not any("by-hash" in line and "token=_token" in line for line in open(sm.__file__, encoding="utf-8")),
+      "no look-up by fingerprint sends the token directly any more (all go through _by_hash)")
+
+asked_remote = []
+real_remote = sm.run_remote
+sm.run_remote = lambda *a, **k: (asked_remote.append(a), (0, ""))[1]
+sm.set_settings(auto_identify=False)
+sm.auto_identify("x", delay=0)
+off = list(asked_remote)
+sm.set_settings(auto_identify=True)
+sm.auto_identify("x", delay=0)
+sm.run_remote = real_remote
+check(off == [] and len(asked_remote) == 1 and "identify" in sm.NOTICES,
+      "switched off, nothing is looked at; on (the default), it looks; the main screen has a one-time notice for it")
+
 finish()

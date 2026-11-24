@@ -80,6 +80,9 @@ only do so through the stand-in until a real package exists).
 - What a user types as a prompt is never logged or exported. Nothing is injected into a prompt, and a workflow
   is never changed silently on its way to ComfyUI.
 - End users never need a terminal.
+- What SMACLE tells another site about you is kept to what a feature needs. Checkpoints it does not know are looked
+  up at Civitai by a fingerprint of the file, without your Civitai token (only when Civitai does not know a file
+  that way is it asked again with the token); this can be switched off in the main screen, under Models.
 - Assume good will: a model takes text literally and people make mistakes. Images stay on the user's own PC,
   as few copies as possible; an unwanted result is simply deleted.
 
