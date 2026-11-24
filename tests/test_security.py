@@ -178,7 +178,17 @@ check(ask("POST", "/api/close-tunnel")[0] == 403 and ask("POST", "/api/close-tun
 check(ask("POST", "/api/no-such-action", token=sm.UI_TOKEN)[0] == 404, "with the token, only known actions exist")
 check(ask("GET", "/api/gen/image?path=../../.smacle/settings.json")[0] == 404,
       "the image route gives only images from inside the outputs folder")
+status, headers = ask("GET", "/tekk")
+check(status == 200 and headers.get("X-Frame-Options") == "DENY" and ask("GET", "/tekk", host="attacker.example")[0] == 403,
+      "the easter egg (0.70.0) is a page like the others: only for this PC, never in a frame")
 ui.shutdown()
+opened = []
+real_ui = sm.cmd_ui
+sm.cmd_ui = lambda extra_page="": opened.append(extra_page)
+sm.main(["smacle", "-tekk"])
+sm.main(["smacle"])
+sm.cmd_ui = real_ui
+check(opened == ["/tekk", ""], "`smacle.bat -tekk` opens the screen with the game next to it; a plain start does not: %r" % opened)
 
 # Both pages escape a single quote too (0.68.1; no unsafe use was found, this keeps it that way)
 for page_name in ("UI_PAGE", "GEN_PAGE"):

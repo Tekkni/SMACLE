@@ -5,6 +5,10 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.70.0 - 22 November 2026
+- `smacle.bat -tekk` :3
+- Tested: 2 new checks, 237 in all.
+
 ## 0.69.0 - 22 November 2026
 - **Unknown checkpoints are identified by themselves** (decided by the author on 22 November). After the tunnel
   opens (SMACLE's own screen and package mode), every checkpoint and diffusion model on the instance that SMACLE does

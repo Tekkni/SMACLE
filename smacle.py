@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.69.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.70.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -4324,6 +4324,9 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._json(ui_instances)
         if self.path == "/api/costs":
             return self._json(ui_costs)
+        if self.path == "/tekk":
+            return self._send(200, TEKK_PAGE.replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML),
+                              "text/html")
         if self.path == "/generate":
             return self._send(200, GEN_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
                               .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML), "text/html")
@@ -4398,7 +4401,8 @@ class _ExclusiveServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def cmd_ui():
+def cmd_ui(extra_page=""):
+    """SMACLE's screen. extra_page: a page opened next to it (the easter egg, `smacle.bat -tekk`)."""
     url = "http://127.0.0.1:%d" % UI_PORT
     try:
         server = _ExclusiveServer(("127.0.0.1", UI_PORT), UiHandler)
@@ -4424,7 +4428,7 @@ def cmd_ui():
             else:
                 print("Another SMACLE is already running and could not be replaced automatically.")
                 print("Close all SMACLE windows, then start again.")
-            webbrowser.open(url)
+            webbrowser.open(url + extra_page)
             time.sleep(3)
             return
     _server["obj"] = server
@@ -4448,6 +4452,9 @@ def cmd_ui():
         if page != url:                         # auto-start: SMACLE Generate in a tab of its own, next to it
             time.sleep(1)
             webbrowser.open(page)
+        if extra_page:
+            time.sleep(1)
+            webbrowser.open(url + extra_page)
     threading.Timer(0.5, _open_pages).start()
     try:
         server.serve_forever()
@@ -4469,6 +4476,196 @@ DISCLAIMER_HTML = """<b>Disclaimer.</b> SMACLE is provided "as is", without warr
     Vast.ai account and anything you generate. The authors accept no liability of any kind.
     Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent
     tool and is not affiliated with or endorsed by Vast.ai. SMACLE is not an official Stability Matrix product; it is its own program, made to work with Stability Matrix's Inference, or to be used by itself as a simple text-to-image tool (SMACLE Generate)."""
+
+
+# An easter egg (0.70.0; the author's wish, 22 Nov 2026): `smacle.bat -tekk` opens a little snake game next to the
+# screen. It runs in the browser on this PC only: no instance, no cost. Calm on purpose (rule 10): it moves in steps,
+# nothing flashes, and the game-over notice simply appears.
+TEKK_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE Snake</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --cable:#0e9fb8; --gpu:#b45309; --ok:#1f8a4c; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --cable:#38d6ef; --gpu:#fbbf24; --ok:#4ade80; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .muted { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:12px 0; }
+  canvas { display:block; width:100%; height:auto; background:var(--bg); border-radius:8px; border:1px solid var(--line); }
+  .row { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  #notice { text-align:center; margin-top:8px; min-height:1.5em; font-weight:600; }
+  #effect { text-align:center; min-height:1.4em; font-size:13px; }
+  .legend { display:grid; grid-template-columns:1fr 1fr; gap:2px 14px; font-size:12px; }
+  .legend b { font-weight:600; }
+  .silly { font-size:12px; color:var(--muted); font-style:italic; }
+  footer { color:var(--muted); font-size:11px; margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE Snake</h1>
+  <div class="silly"><b>Snake disclaimer.</b> In this game SMACLE stands for <b>S</b>lither <b>M</b>indfully
+    <b>A</b>round <b>C</b>orners, <b>L</b>est <b>E</b>verything ends. Do not SMACK into the edges. Cables are not
+    responsible for knots tied by their operators. No GPUs were harmed in the making of this game; they were merely
+    collected. Power-ups are provided "as is", power-downs even more so. Any resemblance to your actual Vast.ai bill
+    is purely coincidental, and your balance will not go up, however many GPUs you collect.</div>
+  <div class="card">
+    <div class="row"><span>GPUs collected: <b id="score">0</b></span><span>Best on this PC: <b id="best">0</b></span></div>
+    <canvas id="board" width="480" height="480" aria-label="Snake game"></canvas>
+    <div id="effect" class="muted"></div>
+    <div id="notice">Press an arrow key to start.</div>
+  </div>
+  <div class="card">
+    <div class="muted" style="margin-bottom:4px">Arrow keys or WASD to steer, space to pause, Enter to start again.
+      Now and then something turns up for a few seconds:</div>
+    <div class="legend">
+      <span>&#x1F4B2; <b>Auto top-up</b>: +3 GPUs</span>
+      <span>&#x1F4C8; <b>Price surge</b>: faster for a while</span>
+      <span>&#x1F9F9; <b>Clean-up</b>: a shorter cable</span>
+      <span>&#x1F500; <b>No Clip Type Selected</b>: steering reversed</span>
+      <span>&#x1F6E1;&#xFE0F; <b>Lasting connection</b>: through the walls</span>
+      <span>&#x1F512; <b>Early Access</b>: -2 GPUs</span>
+      <span>&#x1F422; <b>Price drop</b>: slower for a while</span>
+      <span>&#x23F3; <b>SSH time-out</b>: the cable hangs a moment</span>
+    </div>
+  </div>
+  <div class="muted">This game: $0.000 an hour. It runs on your own PC, the instance is not involved.
+    <a href="/">Back to SMACLE</a></div>
+  <footer>SMACLE __VERSION__ &middot; by TheTekknician<br>__DISCLAIMER__</footer>
+</main>
+<script>
+const N = 24, C = 20, STEP = 140;              // 24 x 24 cells; one step every 140 ms (calm, no flashing)
+const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const board = document.getElementById("board"), g = board.getContext("2d");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// Power-ups and power-downs: one at a time, now and then, gone again after a while (nothing blinks)
+const KINDS = {
+  topup:  {icon: "\u{1F4B2}", name: "Auto top-up", good: true},
+  broom:  {icon: "\u{1F9F9}", name: "Clean-up", good: true},
+  shield: {icon: "\u{1F6E1}️", name: "Lasting connection", good: true, secs: 10},
+  turtle: {icon: "\u{1F422}", name: "Price drop", good: true, secs: 8},
+  surge:  {icon: "\u{1F4C8}", name: "Price surge", good: false, secs: 8},
+  noclip: {icon: "\u{1F500}", name: "No Clip Type Selected", good: false, secs: 6},
+  lock:   {icon: "\u{1F512}", name: "Early Access", good: false},
+  hang:   {icon: "⏳", name: "SSH time-out", good: false, secs: 1.5}};
+let snake, dir, next, food, item, score, timer = null, paused = false, over = false, started = false;
+let effects = {}, nextItemAt = 0;
+let best = 0;
+try { best = parseInt(localStorage.getItem("smacle-snake-best") || "0", 10) || 0; } catch (e) {}
+document.getElementById("best").textContent = best;
+const now = () => performance.now();
+const free = () => { let p; do { p = {x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N)}; }
+  while (snake.some(q => q.x === p.x && q.y === p.y) || (food && food.x === p.x && food.y === p.y)
+         || (item && item.x === p.x && item.y === p.y)); return p; };
+function reset() {
+  snake = [{x: 11, y: 12}, {x: 10, y: 12}, {x: 9, y: 12}];
+  dir = {x: 1, y: 0}; next = dir; score = 0; over = false; paused = false; started = false;
+  food = null; item = null; effects = {}; nextItemAt = now() + 6000;
+  food = free();
+  setScore(0); showEffects(); draw();
+}
+function setScore(v) { score = Math.max(0, v); document.getElementById("score").textContent = score; }
+function active(kind) { return (effects[kind] || 0) > now(); }
+function showEffects() {
+  const parts = Object.keys(effects).filter(active).map(k =>
+    KINDS[k].icon + " " + KINDS[k].name + ": " + Math.ceil((effects[k] - now()) / 1000) + " s");
+  document.getElementById("effect").textContent = parts.join("  ·  ");
+}
+function cell(x, y, colour, inset) {
+  g.fillStyle = colour;
+  g.beginPath(); g.roundRect(x * C + inset, y * C + inset, C - 2 * inset, C - 2 * inset, 5); g.fill();
+}
+function draw() {
+  g.clearRect(0, 0, board.width, board.height);
+  cell(food.x, food.y, css("--gpu"), 2);                       // the GPU: a little card with three fins
+  g.fillStyle = css("--card");
+  for (let i = 0; i < 3; i++) g.fillRect(food.x * C + 5 + i * 4, food.y * C + 6, 2, 8);
+  if (item) {
+    cell(item.x, item.y, KINDS[item.kind].good ? css("--ok") : css("--bad"), 1);
+    g.font = "14px system-ui, 'Segoe UI Emoji', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(KINDS[item.kind].icon, item.x * C + C / 2, item.y * C + C / 2 + 1);
+  }
+  const shield = active("shield");
+  snake.forEach((p, i) => cell(p.x, p.y, i === 0 ? css("--accent") : css("--cable"), 1));
+  if (shield) { g.strokeStyle = css("--ok"); g.lineWidth = 2;
+    g.beginPath(); g.roundRect(snake[0].x * C, snake[0].y * C, C, C, 6); g.stroke(); }
+}
+function speed() {
+  if (active("turtle")) return STEP * 1.6;
+  if (active("surge")) return STEP * 0.65;
+  return STEP;
+}
+function take(kind) {
+  const k = KINDS[kind];
+  if (kind === "topup") setScore(score + 3);
+  else if (kind === "lock") setScore(score - 2);
+  else if (kind === "broom") snake.length = Math.max(3, snake.length - 3);
+  else if (kind === "surge" && calm) setScore(score - 2);    // reduced motion: no speeding up, a fee instead
+  else if (k.secs) effects[kind] = now() + k.secs * 1000;
+  if (kind === "turtle") delete effects.surge;
+  if (kind === "surge") delete effects.turtle;
+  document.getElementById("notice").textContent = k.icon + " " + k.name + "!";
+}
+function end() {
+  over = true; clearTimeout(timer); timer = null;
+  if (score > best) { best = score; try { localStorage.setItem("smacle-snake-best", best); } catch (e) {} }
+  document.getElementById("best").textContent = best;
+  document.getElementById("notice").textContent = "Tunnel closed. " + score + " GPU" + (score === 1 ? "" : "s") +
+    " collected. Press Enter to rent... er, to play again.";
+}
+function step() {
+  timer = null;
+  if (over) return;
+  if (!paused && !active("hang")) {
+    dir = next;
+    let head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+    if (active("shield")) head = {x: (head.x + N) % N, y: (head.y + N) % N};
+    if (head.x < 0 || head.y < 0 || head.x >= N || head.y >= N || snake.some(p => p.x === head.x && p.y === head.y)) {
+      return end();
+    }
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) { setScore(score + 1); food = free(); }
+    else snake.pop();
+    if (item && head.x === item.x && head.y === item.y) { take(item.kind); item = null; nextItemAt = now() + 5000 + Math.random() * 7000; }
+    if (item && item.until < now()) { item = null; nextItemAt = now() + 5000 + Math.random() * 7000; }
+    if (!item && now() > nextItemAt) {
+      const kinds = Object.keys(KINDS);
+      item = Object.assign(free(), {kind: kinds[Math.floor(Math.random() * kinds.length)], until: now() + 8000});
+    }
+    draw();
+  }
+  showEffects();
+  timer = setTimeout(step, speed());
+}
+const keys = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+              w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0]};
+document.addEventListener("keydown", e => {
+  let k = keys[e.key] || keys[(e.key || "").toLowerCase()];
+  if (k) {
+    e.preventDefault();
+    if (active("noclip")) k = [-k[0], -k[1]];
+    if (k[0] !== -dir.x || k[1] !== -dir.y) next = {x: k[0], y: k[1]};
+    if (!started && !over) { started = true; document.getElementById("notice").textContent = ""; step(); }
+  } else if (e.key === " ") {
+    e.preventDefault();
+    if (started && !over) { paused = !paused; document.getElementById("notice").textContent = paused ? "Paused. Space to go on." : ""; }
+  } else if (e.key === "Enter" && over) {
+    reset(); document.getElementById("notice").textContent = "Press an arrow key to start.";
+  }
+});
+reset();
+</script>
+</body>
+</html>
+"""
 
 
 GEN_PAGE = r"""<!doctype html>
@@ -6848,6 +7045,9 @@ def run_package(argv, before_ready=None):
 def main(argv):
     if len(argv) < 2 or argv[1] == "ui":
         cmd_ui()   # double-clicking smacle.bat opens the screen
+        return
+    if argv[1].lower() in ("-tekk", "--tekk"):
+        cmd_ui("/tekk")   # an easter egg
         return
     if argv[1] in ("-h", "--help", "help"):
         print("SMACLE version %s" % VERSION)

@@ -88,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.69.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.70.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -175,6 +175,9 @@ Before a public release (the author, 21 Nov 2026), in this order:
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
 - The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
 
+An easter egg (0.70.0, the author's wish): `smacle.bat -tekk` opens a snake game next to the screen (`TEKK_PAGE`,
+route `/tekk`). Keep it calm (rule 10) and keep it.
+
 Temporary, to be removed by the developers or an assistant when Stability Matrix asks per job for a preview:
 package mode's `.env` line for the live preview on Vast.ai's image (0.55.0; `docs/DEVELOPER_BRIEF.md`, "Package mode").
 
@@ -202,7 +205,9 @@ learns which models someone has). Together with: the stand-in's mirror following
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: when SMACLE runs as a package, models downloaded with Stability Matrix's own model browser should land
+Parked ideas: after "Stop instance" in SMACLE's main screen, the instance list refreshes by itself until Vast.ai
+reports the instance as stopped, so the user sees the confirmation without pressing Refresh (the author, 22 Nov).
+When SMACLE runs as a package, models downloaded with Stability Matrix's own model browser should land
 on the instance (the author, 22 Nov): a user who works through Stability Matrix must never have to do things outside
 it. How is open: something on top of SMACLE's process that catches the browser's downloads, or simpler; needs
 Stability Matrix's side too (B10 in docs/DEVELOPER_BRIEF.md). Adding a link to the model list in SMACLE's main screen resets the list's filters (the "Show" filter,
@@ -239,7 +244,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 235 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py` and `test_security.py`, 237 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).
