@@ -5,6 +5,15 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.73.0 - 24 November 2026
+- **SMACLE Generate: click the finished image to see it larger** (the author's wish: a tall image was small in its
+  frame). It floats over SMACLE Generate in a panel as tall as the window allows; the page stays visible, dimmed,
+  behind it (not full screen: that was too much, the author said). A click outside it, the x or Esc closes it. The
+  live preview is not opened this way, and nothing animates (rule 10).
+- Tested in a headless browser (screenshot looked at): the panel opens over the page, a click on the image keeps it
+  open, the x and a click outside close it, a click on the live preview does nothing; 1 new check, 251 in all. Seen
+  working on Windows by the author on 24 November 2026.
+
 ## 0.72.0 - 24 November 2026
 - **Before a download, SMACLE compares fingerprints instead of only the file name** (the author's idea). Until now a
   file with the same name on the instance counted as "already there", even when it was another version, and the same

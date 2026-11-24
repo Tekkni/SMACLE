@@ -279,4 +279,8 @@ sm.run_remote = real_remote
 check(off == [] and len(asked_remote) == 1 and "identify" in sm.NOTICES,
       "switched off, nothing is looked at; on (the default), it looks; the main screen has a one-time notice for it")
 
+# SMACLE Generate (0.73.0): the finished image opens full size on a click; the live preview does not
+check("function fullSize" in sm.GEN_PAGE and 'onclick="fullSize(event)"' in sm.GEN_PAGE
+      and 'indexOf("/api/gen/image") < 0) return' in sm.GEN_PAGE and "animation" not in sm.GEN_PAGE.split(".lightbox {")[1].split("}")[0],
+      "a click on the finished image shows it full size (no animation); the live preview is not opened")
 finish()

@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.72.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.73.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -4857,6 +4857,17 @@ GEN_PAGE = r"""<!doctype html>
   .stage { display:flex; justify-content:center; align-items:center; min-height:420px; position:relative; background:var(--bg);
            border-radius:8px; border:1px solid var(--line); overflow:hidden; }
   .stage img { max-width:100%; max-height:72vh; display:block; }
+  .stage img[src*="/api/gen/image"] { cursor:zoom-in; }
+  /* larger view (0.73.0): click the finished image; it floats over SMACLE Generate in a panel as tall as the window
+     allows, the page stays visible (dimmed) behind it. A click outside it, the x or Esc closes it. No animation (rule 10). */
+  .lightbox { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.4); display:flex; align-items:center;
+              justify-content:center; }
+  .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
+              padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 20px); height:calc(92vh - 20px); width:auto;
+              object-fit:contain; display:block; border-radius:6px; }
+  .lightbox .x { position:absolute; top:-12px; right:-12px; width:28px; height:28px; border-radius:50%; padding:0;
+              line-height:26px; text-align:center; font-size:18px; }
   .stage img.fade { animation: smacle-fade .35s ease-out; }
   @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
   @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
@@ -5054,7 +5065,7 @@ GEN_PAGE = r"""<!doctype html>
         <div class="muted" id="status">Ready.</div>
       </section>
       <section class="card stagecard">
-        <div class="stage" id="stage"><span class="muted">Your image appears here, with a live preview while it is made.</span></div>
+        <div class="stage" id="stage" onclick="fullSize(event)"><span class="muted">Your image appears here, with a live preview while it is made.</span></div>
         <div class="row" style="margin-top:8px">
           <span class="muted grow" id="info"></span>
           <label class="previewpick muted" title="The live preview changes while the image is made. Calm shows at most one picture a second, with a soft change; Off shows only the finished image.">Live preview
@@ -5155,6 +5166,21 @@ function showPreview(src) {
   img.src = src;
 }
 
+function fullSize(e) {          // the finished image (not the live preview), as large as the window allows
+  const img = e.target;
+  if (img.tagName !== "IMG" || img.src.indexOf("/api/gen/image") < 0) return;
+  const box = document.createElement("div");
+  box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
+  const panel = document.createElement("div"); panel.className = "panel";
+  const big = document.createElement("img"); big.src = img.src; big.alt = "";
+  const x = document.createElement("button"); x.className = "x"; x.textContent = "\u00d7"; x.title = "Close";
+  panel.appendChild(big); panel.appendChild(x); box.appendChild(panel);
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = k => { if (k.key === "Escape") close(); };
+  box.addEventListener("click", e2 => { if (e2.target === box) close(); });
+  x.addEventListener("click", close); document.addEventListener("keydown", onKey);
+  document.body.appendChild(box);
+}
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function say(text, kind) {
   const m = document.getElementById("msg");
@@ -5608,7 +5634,8 @@ async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {
   selected = r;
-  document.getElementById("stage").innerHTML = '<img src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">';
+  document.getElementById("stage").innerHTML = '<img src="/api/gen/image?path=' + encodeURIComponent(r.path) +
+    '" title="Click to see it full size">';
   document.getElementById("info").textContent = r.path + (r.seed !== null && r.seed !== undefined ? "  ·  seed " + r.seed : "");
   document.getElementById("reuse").disabled = r.seed === null || r.seed === undefined;
   document.querySelectorAll("#thumbs img").forEach(i => i.classList.toggle("sel", i.dataset.path === r.path));

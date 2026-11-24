@@ -88,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.72.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.73.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -213,7 +213,18 @@ learns which models someone has). Together with: the stand-in's mirror following
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: an estimated cost for a batch (the author, 24 Nov): before a batch starts (SMACLE Generate's batch, and
+Parked ideas: run one prompt through several models in SMACLE Generate (the author, 24 Nov): a chosen selection, or
+all models of one kind (for example 12 Anima checkpoints), with one fixed seed for a fair comparison or a random seed
+each; to grow later into something like an X/Y/Z plot (comparing models, samplers, CFG and the like side by side).
+Mind the cost: show the estimate first (see the parked batch estimate), and rule 5 (the prompt is never logged).
+An "Instance Portal" button per running instance in the main screen (the author, 24 Nov: cloud.vast.ai
+asks to sign in again with 2FA every few hours, which is no use to ordinary users). Open Vast.ai's Instance Portal
+through the SSH tunnel to its internal port, where, per Vast.ai's documentation, no sign-in is needed: no token, no
+password shown anywhere, private like ComfyUI (rule 4). Per docs.vast.ai (instance portal) and the vast-ai/base-image
+README: external port 1111, internal 11111 ("localhost:1111:11111:/:Instance Portal"), sign-in otherwise with user
+`vastai` and the instance's `OPEN_BUTTON_TOKEN` (only readable over SSH), "requests to localhost:11111 bypass the auth
+edge". Not checked on an instance; the portal's links to other apps (Jupyter) may still point at the public address.
+An estimated cost for a batch (the author, 24 Nov): before a batch starts (SMACLE Generate's batch, and
 perhaps a console line in package mode), show roughly what it will cost, from the instance's price per hour and how
 long an image took so far on that instance (a guess until there is one image to go by; say that it is a guess).
 After "Stop instance" in SMACLE's main screen, the instance list refreshes by itself until Vast.ai
@@ -255,7 +266,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py` and `test_fingerprints.py`, 250 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py` and `test_fingerprints.py`, 251 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).
