@@ -5,6 +5,10 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.73.1 - 27 November 2026
+- Main screen, model list: the file size has a column of its own, in bold, instead of after the file name (the
+  author: it has to stand out more). Looked at in a headless browser; 251 checks still pass.
+
 ## 0.73.0 - 24 November 2026
 - **SMACLE Generate: click the finished image to see it larger** (the author's wish: a tall image was small in its
   frame). It floats over SMACLE Generate in a panel as tall as the window allows; the page stays visible, dimmed,

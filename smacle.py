@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.73.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.73.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6522,10 +6522,13 @@ async function loadModels() {
         : m.status === "failed" ? '<span class="bad" title="' + esc(m.error || "") + '">failed</span>'
         : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
       // a grid, so every column has a fixed place and nothing wraps onto its own line
-      return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
+      return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 78px 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
         (mHere(m) ? '<input type="checkbox" disabled title="Already on the instance: nothing to download">'
           : '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
-        '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + " &middot; " + gbs(m.size) + "</span></span>" +
+        '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + "</span></span>" +
+        // the size in a column of its own (0.73.1, the author: it has to stand out more)
+        '<span title="File size" style="text-align:right; white-space:nowrap; font-weight:600; font-variant-numeric:tabular-nums">' +
+          (m.size ? gbs(m.size) : '<span class="muted">?</span>') + "</span>" +
         '<select style="width:100%" onchange="act(\'models-update\',{id:\'' + m.id + '\',category:this.value}).then(loadModels)">' +
           s.categories.map(c => '<option' + (c === m.category ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
         '<span style="font-size:13px">' + st + "</span>" +

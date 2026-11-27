@@ -88,7 +88,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.73.0, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.73.1, SMACLE for Stability Matrix 0.15.0 (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
