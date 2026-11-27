@@ -134,4 +134,30 @@ sm._web = version_web
 entry = sm.resolve_model("https://civitai.red/models/9?modelVersionId=777")
 sm._web = real_web
 check(entry.get("sha256") == sha(B), "a model added from a Civitai link keeps Civitai's SHA256 of its file")
+
+# 0.74.0: the template's sample models are removed only when the tick box is on, never one from your own list
+ck = root / "checkpoints"
+store = HOME / "image-store"
+store.mkdir()
+(store / "v1-5-pruned-emaonly-fp16.safetensors").write_bytes(b"sd15")
+(ck / "v1-5-pruned-emaonly-fp16.safetensors").symlink_to(store / "v1-5-pruned-emaonly-fp16.safetensors")
+(ck / "sd_xl_turbo_1.0_fp16.safetensors").write_bytes(b"T" * 5000)
+sm.set_settings(models=[], remove_samples=False)
+check("SAMPLE" not in sm.vast_prepare_script() and (ck / "sd_xl_turbo_1.0_fp16.safetensors").exists(),
+      "the tick box is off by default: nothing is removed")
+sm.set_settings(models=[model("sd_xl_turbo_1.0_fp16.safetensors", b"T")], remove_samples=True)
+code, out = local("7", sm.samples_script())
+kept = (ck / "sd_xl_turbo_1.0_fp16.safetensors").exists()
+check(kept and not (ck / "v1-5-pruned-emaonly-fp16.safetensors").exists()
+      and (store / "v1-5-pruned-emaonly-fp16.safetensors").exists() and "SAMPLELINK" in out,
+      "a sample that is in your own list stays; the SD 1.5 link goes, the file it points at is not touched")
+sm.set_settings(models=[])
+code, out = local("7", sm.samples_script())
+said = []
+orig = builtins.print
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+sm._vast_prepare_report("7", out)
+builtins.print = orig
+check(not (ck / "sd_xl_turbo_1.0_fp16.safetensors").exists() and any("sd_xl_turbo" in x and "freed" in x for x in said),
+      "with the tick box on, SDXL Turbo is removed and the log says how much was freed: %r" % said)
 finish()

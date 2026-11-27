@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.73.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.74.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1167,6 +1167,37 @@ supervisorctl start comfyui >/dev/null 2>&1; echo STARTED
 ATTENTION_MARK = "# SMACLE: attention choice"
 
 
+# The template's sample models (0.74.0; the author: needless space when they are not used). Vast.ai's ComfyUI
+# template puts these two in ComfyUI's checkpoints folder (seen on a real instance on 24 Nov 2026): SDXL Turbo as a
+# real file of about 6.9 GB in /workspace, SD 1.5 as a link into the image (/opt/model_store), which takes no space of
+# its own. With the tick box on, SMACLE removes them before it starts ComfyUI; a model with the same name in your own
+# list is never removed. Whether the template puts them back at a later start was not checked: the removal simply
+# runs again then.
+TEMPLATE_SAMPLES = ("sd_xl_turbo_1.0_fp16.safetensors", "v1-5-pruned-emaonly-fp16.safetensors")
+
+
+def remove_samples_wanted():
+    """Off unless the user switched it on."""
+    return load_settings().get("remove_samples", False)
+
+
+def ui_save_remove_samples(body):
+    enabled = bool(body.get("enabled"))
+    set_settings(remove_samples=enabled)
+    return ("The template's sample models (SDXL Turbo, SD 1.5) are removed from an instance the next time SMACLE starts "
+            "ComfyUI there." if enabled else "The template's sample models stay on the instance.")
+
+
+def samples_script():
+    """Shell: remove the template's sample checkpoints (those not in your own model list); one line per removal."""
+    mine = {m.get("filename") for m in _models()}
+    q = shlex.quote
+    return "".join(
+        'f=%s; if [ -L "$f" ]; then rm -f "$f" && echo "SAMPLELINK %s"; elif [ -f "$f" ]; then s=$(stat -c %%s "$f"); '
+        'rm -f "$f" && echo "SAMPLEFILE %s $s"; fi; ' % (q("%s/checkpoints/%s" % (MODELS_ROOT, n)), n, n)
+        for n in TEMPLATE_SAMPLES if n not in mine) + "true"
+
+
 def vast_prepare_script():
     """Shell for Vast.ai's image, run before ComfyUI (re)starts: install RES4LYF when wanted and missing (pinned), and
     put the attention choice in the image's .env file (read by its start script at every start: comfyui.sh 6,
@@ -1189,6 +1220,8 @@ def vast_prepare_script():
              '  if [ -z "$ATTN_MOD" ] || "$P" -c "import $ATTN_MOD" 2>/dev/null; then ATTN_FLAG="$ATTN"; else echo NOATTN; fi',
              'fi',
              vast_env_script(ATTENTION_MARK, '"$ATTN_FLAG"')]
+    if remove_samples_wanted():
+        lines.append(samples_script())
     return "\n".join(lines) + "\n"
 
 
@@ -1202,6 +1235,13 @@ def _vast_prepare_report(instance_id, out):
     if "R4LFAILED" in out:
         print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI runs without it."
               % (instance_id, RES4LYF_LOG))
+    files = [line.split() for line in out.splitlines() if line.startswith("SAMPLEFILE ")]
+    links = [line.split()[1] for line in out.splitlines() if line.startswith("SAMPLELINK ")]
+    freed = sum(int(f[2]) for f in files if len(f) == 3 and f[2].isdigit())
+    if files or links:
+        print("Removed the template's sample model(s) from instance %s: %s%s." % (
+            instance_id, ", ".join([f[1] for f in files] + links),
+            " (%.1f GB freed)" % (freed / 1e9) if freed else " (only a link into Vast.ai's image; no space freed)"))
 
 
 # Restart once when RES4LYF was just installed and ComfyUI is running and idle: a custom node loads only at start.
@@ -4357,6 +4397,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "identify-lora": lambda b: ui_identify_lora(b),
     "res4lyf": lambda b: ui_save_res4lyf(b),
     "auto-identify": lambda b: ui_save_auto_identify(b),
+    "remove-samples": lambda b: ui_save_remove_samples(b),
     "res4lyf-latest": lambda b: ui_res4lyf_latest(),
     "res4lyf-use": lambda b: ui_res4lyf_use(b),
     "attention": lambda b: ui_save_attention(b),
@@ -4456,6 +4497,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
                 "auto_identify": auto_identify_wanted(),
+                "remove_samples": remove_samples_wanted(),
                 "identify_notice_seen": "identify" in load_settings().get("notices_seen", []),
                 "res4lyf_newest": res4lyf_commit() != RES4LYF_COMMIT,
                 "attention": attention_choice(),
@@ -5954,6 +5996,12 @@ UI_PAGE = r"""<!doctype html>
       Switching it off does not remove it from an instance.</p>
     <div class="row" style="margin:8px 0 0"><button onclick="r4lLatest()">Look for a newer RES4LYF</button>
       <span id="r4l-latest" class="muted" style="flex:1 1 300px"></span></div>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="samples-off"
+      style="margin-top:3px" onchange="act('remove-samples',{enabled:this.checked})"><span>Remove the template's sample
+      models (<b>SDXL Turbo</b> and <b>SD 1.5</b>) from an instance when SMACLE starts ComfyUI there</span></label>
+    <p class="muted" style="margin:6px 0 0">Off unless you switch it on. Vast.ai's ComfyUI template puts these two on every
+      new instance. Removing SDXL Turbo frees about 7 GB there; SD 1.5 is only a link into Vast.ai's image, so removing it
+      just tidies the model list. A model with the same name in your own list is never removed.</p>
     <div class="row" style="margin-top:12px">
       <span style="width:90px"><b>Attention</b></span>
       <select id="attn" class="grow" onchange="saveAttention()"></select>
@@ -6348,6 +6396,7 @@ async function refresh() {
     renderSetup(state.setup);
     renderAutoStop(state.auto_stop);
     { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
+    { const so = document.getElementById("samples-off"); if (document.activeElement !== so) so.checked = state.remove_samples; }
     { const a = document.getElementById("aid-on"); if (document.activeElement !== a) a.checked = state.auto_identify;
       document.getElementById("id-notice").style.display = state.identify_notice_seen ? "none" : "block"; }
     renderAttention();

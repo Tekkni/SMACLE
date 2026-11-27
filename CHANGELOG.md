@@ -5,6 +5,18 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.74.0 - 27 November 2026
+- **Remove the template's sample models, if you want** (the author: needless space when they are not used). Main
+  screen, "ComfyUI extras": a tick box, off unless you switch it on. When on, SMACLE removes SDXL Turbo
+  (`sd_xl_turbo_1.0_fp16.safetensors`, a real file of about 6.9 GB in /workspace) and SD 1.5
+  (`v1-5-pruned-emaonly-fp16.safetensors`, only a link into Vast.ai's image, so no space freed) from ComfyUI's
+  checkpoints folder before it starts ComfyUI, in SMACLE's own screen and in package mode. A model with the same name
+  in your own list is never removed. The log says what was removed and how much was freed. Whether the template puts
+  them back at a later start was not checked; the removal then simply runs again.
+- Tested: 3 new checks with a simulated instance (off by default; a sample in your own list stays; the SD 1.5 link
+  goes without touching the file it points at; SDXL Turbo goes with a line in the log), 254 in all. Not yet seen on a
+  real instance.
+
 ## 0.73.1 - 27 November 2026
 - Main screen, model list: the file size has a column of its own, in bold, instead of after the file name (the
   author: it has to stand out more). Looked at in a headless browser; 251 checks still pass.
