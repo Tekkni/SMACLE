@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.75.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3546,6 +3546,91 @@ def ui_models_select_all(body):
     _change_models(change)
 
 
+# Sets of models (0.76.0, the author's wish, 28 November 2026): the ticked models saved under a name, ticked again
+# with one click. One set can be ticked by itself on a new instance; downloading stays the user's own click.
+# Settings: "model_sets" = [{"name", "ids"}], "standard_set" = the name of that one set, or "".
+MODEL_SET_NAME_MAX = 40
+
+
+def _set_name(body):
+    name = " ".join(str(body.get("name") or "").split())
+    if not name:
+        raise UiError("Give the set a name first.")
+    if len(name) > MODEL_SET_NAME_MAX:
+        raise UiError("A set's name can be at most %d characters." % MODEL_SET_NAME_MAX)
+    return name
+
+
+def _model_sets_state(settings, models):
+    listed = {m["id"] for m in models}
+    standard = settings.get("standard_set") or ""
+    return [{"name": s["name"], "count": len([i for i in s["ids"] if i in listed]), "standard": s["name"] == standard}
+            for s in settings.get("model_sets") or []]
+
+
+def ui_models_set_save(body):
+    """Save the ticked models as a set (a set with the same name is replaced). The first set becomes the one that
+    is ticked by itself on a new instance."""
+    name = _set_name(body)
+    with changing_settings() as settings:
+        ids = [m["id"] for m in settings.get("models") or [] if m.get("selected")]
+        if not ids:
+            raise UiError("Tick the models for the set first.")
+        sets = [s for s in settings.get("model_sets") or [] if s["name"] != name]
+        settings["model_sets"] = sets + [{"name": name, "ids": ids}]
+        made_standard = not settings.get("standard_set")
+        if made_standard:
+            settings["standard_set"] = name
+    return 'Set "%s" saved: %d model%s.%s' % (name, len(ids), "" if len(ids) == 1 else "s",
+                                             " It is ticked by itself on a new instance." if made_standard else "")
+
+
+def _tick_set(settings, name):
+    """Tick exactly the models of a set (inside changing_settings). Returns (ticked, gone from the list)."""
+    found = next((s for s in settings.get("model_sets") or [] if s["name"] == name), None)
+    if found is None:
+        raise UiError('There is no set "%s" (any more).' % name)
+    ids, models = set(found["ids"]), settings.setdefault("models", [])
+    for m in models:
+        m["selected"] = m["id"] in ids
+    ticked = sum(1 for m in models if m["id"] in ids)
+    return ticked, len(ids) - ticked
+
+
+def ui_models_set_apply(body):
+    name = _set_name(body)
+    with changing_settings() as settings:
+        ticked, gone = _tick_set(settings, name)
+    return ('Set "%s" ticked: %d model%s. Press "Download selected to instance" to get the ones not there yet.%s'
+            % (name, ticked, "" if ticked == 1 else "s",
+               " %d model%s of this set %s no longer in your list." % (gone, "" if gone == 1 else "s",
+                                                                       "is" if gone == 1 else "are") if gone else ""))
+
+
+def ui_models_set_delete(body):
+    name = _set_name(body)
+    with changing_settings() as settings:
+        settings["model_sets"] = [s for s in settings.get("model_sets") or [] if s["name"] != name]
+        if settings.get("standard_set") == name:
+            settings["standard_set"] = ""
+    return 'Set "%s" deleted. Your models and ticks stay as they are.' % name
+
+
+def ui_models_set_standard(body):
+    """Choose the set that is ticked by itself on a new instance (one at a time), or none."""
+    name = _set_name(body)
+    on = bool(body.get("on"))
+    with changing_settings() as settings:
+        if not any(s["name"] == name for s in settings.get("model_sets") or []):
+            raise UiError('There is no set "%s" (any more).' % name)
+        if on:
+            settings["standard_set"] = name
+        elif settings.get("standard_set") == name:
+            settings["standard_set"] = ""
+    return ('"%s" is ticked by itself on a new instance.' % name if on
+            else "No set is ticked by itself on a new instance.")
+
+
 def _model_target():
     """The instance downloads go to: the tunnel's instance, else the only running one with SSH."""
     if _tunnel["instance"]:
@@ -3645,13 +3730,25 @@ def _first_look(iid):
 
 
 def ui_models_seen(b):
-    """The main screen has shown the new instance's list with "not on the instance": remember the instance."""
+    """The main screen has shown the new instance's list with "not on the instance": remember the instance, and
+    tick the set chosen for new instances, if there is one (0.76.0). Nothing is downloaded by itself."""
     iid = str(b.get("instance") or "")
-    if iid and iid == _model_target():
-        with changing_settings() as settings:
-            seen = settings.get("instances_seen") or []
-            settings["instances_seen"] = ([i for i in seen if i != iid] + [iid])[-50:]
-    return {"ok": True}
+    if not iid or iid != _model_target():
+        return None
+    standard = None
+    with changing_settings() as settings:
+        seen = settings.get("instances_seen") or []
+        if iid in seen:
+            return None
+        settings["instances_seen"] = (seen + [iid])[-50:]
+        name = settings.get("standard_set")
+        if name and any(s["name"] == name for s in settings.get("model_sets") or []):
+            standard = (name,) + _tick_set(settings, name)
+    text = "New instance: the list now shows only the models that are not on it yet."
+    if standard:
+        text += (' Your set "%s" is ticked (%d model%s). Press "Download selected to instance" when you are ready.'
+                 % (standard[0], standard[1], "" if standard[1] == 1 else "s"))
+    return text
 
 
 def ui_models_state():
@@ -3687,7 +3784,7 @@ def ui_models_state():
                              error=job.get("error") if job else None,
                              starting=int(time.time() - job["starting"]) if job and job.get("starting") and job["status"] == "queued" else None))
         return {"tokens": {k: bool(_token(k)) for k in TOKEN_FILES}, "models": rows, "instance": iid,
-                "first_look": first_look,
+                "first_look": first_look, "sets": _model_sets_state(load_settings(), _models()),
                 "categories": MODEL_CATEGORIES, "free": _dl["free"],
                 "storage_cost": (inst or {}).get("storage_cost"), "down_cost": (inst or {}).get("inet_down_cost"),
                 "busy": any(j["status"] in ("queued", "downloading") for j in _dl["jobs"].values()),
@@ -4463,6 +4560,10 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-stop": lambda b: ui_gen_stop(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
     "models-seen": lambda b: ui_models_seen(b),
+    "models-set-save": lambda b: ui_models_set_save(b),
+    "models-set-apply": lambda b: ui_models_set_apply(b),
+    "models-set-delete": lambda b: ui_models_set_delete(b),
+    "models-set-standard": lambda b: ui_models_set_standard(b),
     "save-token": lambda b: ui_save_token(b),
     "models-add": lambda b: ui_models_add(b),
     "models-import": lambda b: ui_models_import(b),
@@ -6164,6 +6265,15 @@ UI_PAGE = r"""<!doctype html>
             <option value="type">type</option>
             <option value="typesize">type, then size</option>
           </select></label></div>
+      <div class="row" style="margin:6px 0 0">
+        <label class="muted">Sets <select id="m-set" style="width:auto" onchange="mSetChosen=this.value; renderSets(mState)"></select></label>
+        <button id="m-set-tick" title="Ticks exactly the models of this set" onclick="act('models-set-apply',{name:mSetChosen}).then(loadModels)">Tick this set</button>
+        <label class="muted" title="Only one set at a time. It is only ticked: downloading stays your own click.">
+          <input type="checkbox" id="m-set-std" onchange="act('models-set-standard',{name:mSetChosen,on:this.checked}).then(loadModels,loadModels)"> tick it by itself on a new instance</label>
+        <button id="m-set-del" onclick="if(confirm('Delete the set &quot;' + mSetChosen + '&quot;? Your models and ticks stay as they are.')) act('models-set-delete',{name:mSetChosen}).then(loadModels)">Delete set</button>
+        <span class="grow" style="flex-basis:0"></span>
+        <input id="m-set-name" maxlength="40" placeholder="Name for the ticked models" style="width:210px">
+        <button onclick="mSetSave()">Save ticks as set</button></div>
       <div id="m-undo" style="display:none; margin-top:8px; padding:6px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px"></div>
       <div id="m-list" style="margin-top:8px" class="muted">Loading…</div>
     </details>
@@ -6630,6 +6740,27 @@ let mState = null, mChecked = false, mTimer = null, mShowAll = false, mOpenedOnc
 let mSort = "status"; try { mSort = localStorage.getItem("smacle-model-sort") || "status"; } catch (e) {}
 function mSortSet(v) { mSort = v; try { localStorage.setItem("smacle-model-sort", v); } catch (e) {} loadModels(); }
 let mFilter = "all"; try { mFilter = localStorage.getItem("smacle-model-filter") || "all"; } catch (e) {}
+const mSeenAsked = new Set();
+let mSetChosen = "", mSetKey = "";
+function renderSets(s) {
+  const sets = (s && s.sets) || [], sel = document.getElementById("m-set");
+  if (!sets.some(x => x.name === mSetChosen)) mSetChosen = ((sets.find(x => x.standard) || sets[0]) || {}).name || "";
+  const key = JSON.stringify(sets);                      // rebuilt only when something changed (keeps an open list open)
+  if (key !== mSetKey) {
+    mSetKey = key;
+    sel.innerHTML = sets.length ? sets.map(x => '<option value="' + esc(x.name) + '">' + esc(x.name) + " (" + x.count +
+      " model" + (x.count === 1 ? "" : "s") + (x.standard ? ", new instances" : "") + ")</option>").join("")
+      : '<option value="">no sets yet</option>';
+  }
+  sel.value = mSetChosen;
+  const cur = sets.find(x => x.name === mSetChosen);
+  document.getElementById("m-set-std").checked = !!(cur && cur.standard);
+  for (const id of ["m-set", "m-set-tick", "m-set-std", "m-set-del"]) document.getElementById(id).disabled = !cur;
+}
+function mSetSave() {
+  const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
+  act("models-set-save", { name }).then(() => { box.value = ""; mSetChosen = name; loadModels(); }).catch(() => {});
+}
 function mFilterSet(v) { mFilter = v; try { localStorage.setItem("smacle-model-filter", v); } catch (e) {} loadModels(); }
 const mHere = m => m.status === "present" || m.status === "done";     // on the instance
 function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : "size unknown"; }
@@ -6637,10 +6768,13 @@ async function loadModels() {
   try { mState = await get("/api/models"); } catch (e) { return; }
   const s = mState;
   // a new instance: show what still has to go there (once; the choice can be changed back as always)
-  if (s.first_look) {
-    act("models-seen", { instance: s.instance }).catch(() => {});
-    if (mFilter !== "off") { mFilterSet("off"); return; }
+  if (s.first_look && !mSeenAsked.has(s.instance)) {   // once per instance on this page, also if it fails
+    mSeenAsked.add(s.instance);
+    act("models-seen", { instance: s.instance }).catch(() => {})
+      .then(() => { if (mFilter !== "off") mFilterSet("off"); else loadModels(); });
+    return;
   }
+  renderSets(s);
   document.getElementById("tok-civitai").innerHTML = s.tokens.civitai ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
   document.getElementById("tok-hf").innerHTML = s.tokens.hf ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
   const el = document.getElementById("m-list");

@@ -5,6 +5,18 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.0 - 28 November 2026
+- **Sets of models** (the author's wish, 28 November 2026). Main screen, model list, a new row under Select all /
+  Deselect all: tick models, type a name and press "Save ticks as set"; "Tick this set" ticks exactly those models
+  again. Several sets can be kept (saving under an existing name replaces that set). One set at a time can be ticked
+  by itself on a new instance ("tick it by itself on a new instance"; the first set you save is that one until you
+  choose another or none). It is only ticked: downloading stays your own click on "Download selected to instance"
+  (the author chose this over downloading by itself). On a new instance the screen says so: the filter now shows only
+  the models not on it yet, and which set was ticked. A model removed from your list is left out of its sets, and the
+  screen says how many. Kept in the settings (`model_sets`, `standard_set`), on this PC.
+- Tested: 15 new checks (`tests/test_model_sets.py`), 289 in all. The new row looked at in a headless browser, wide
+  and narrow. Not yet seen on a real instance.
+
 ## 0.75.1 - 28 November 2026
 - Main screen, model list: on a new instance the "Show" filter switches to "not on the instance" by itself (the
   author, 28 November 2026), so you see straight away what still has to go there. This happens once per instance, the

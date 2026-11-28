@@ -1,0 +1,92 @@
+"""Sets of models (0.76.0): the ticked models saved under a name and ticked again with one click; one set can be
+ticked by itself on a new instance (the author, 28 November 2026). Nothing is downloaded by itself. No instance and no
+network: the model list lives in the settings, the instance the list is about is a fake."""
+from _helpers import check, finish, fresh_home, load
+
+HOME = fresh_home()
+sm = load()
+sm.get_instances = lambda: []
+target = {"id": None}
+sm._model_target = lambda: target["id"]
+
+
+def entry(i, selected):
+    return {"id": i, "name": "model " + i, "filename": i + ".safetensors", "category": "StableDiffusion",
+            "source": "civitai", "url": "https://civitai.com/api/download/models/" + i, "selected": selected}
+
+
+def ticked():
+    return sorted(m["id"] for m in sm._models() if m.get("selected"))
+
+
+def refused(fn, body):
+    try:
+        fn(body)
+    except sm.UiError as err:
+        return str(err)
+    return None
+
+
+sm.set_settings(models=[entry("a", True), entry("b", True), entry("c", False), entry("d", False)])
+
+# saving
+msg = sm.ui_models_set_save({"name": "  Anima   models "})
+sets = sm.load_settings()["model_sets"]
+check(sets == [{"name": "Anima models", "ids": ["a", "b"]}] and sm.load_settings()["standard_set"] == "Anima models"
+      and "new instance" in msg,
+      "the ticked models are saved under the name; the first set is the one for new instances: %r" % msg)
+sm.ui_models_select_all({"selected": False})
+sm.ui_models_keep({"keep": ["c"], "ids": ["c"]})
+sm.ui_models_set_save({"name": "SDXL"})
+check(sm.load_settings()["standard_set"] == "Anima models" and len(sm.load_settings()["model_sets"]) == 2,
+      "a second set does not take over the one for new instances")
+check(refused(sm.ui_models_set_save, {"name": "   "}) and refused(sm.ui_models_set_save, {"name": "x" * 41}),
+      "a set needs a name of at most 40 characters")
+sm.ui_models_select_all({"selected": False})
+check(refused(sm.ui_models_set_save, {"name": "Empty"}) and len(sm.load_settings()["model_sets"]) == 2,
+      "nothing ticked: no set is saved")
+
+# ticking a set
+msg = sm.ui_models_set_apply({"name": "Anima models"})
+check(ticked() == ["a", "b"] and "Download selected" in msg, "a set ticks exactly its models: %r" % msg)
+sm.ui_models_keep({"keep": ["d"], "ids": ["d"]})
+sm.ui_models_set_save({"name": "SDXL"})
+check([s["ids"] for s in sm.load_settings()["model_sets"] if s["name"] == "SDXL"] == [["a", "b", "d"]],
+      "saving under an existing name replaces that set")
+sm.set_settings(models=[m for m in sm._models() if m["id"] != "b"])
+msg = sm.ui_models_set_apply({"name": "Anima models"})
+check(ticked() == ["a"] and "no longer in your list" in msg, "a model removed from the list is left out: %r" % msg)
+state = sm.ui_models_state()["sets"]
+check(state == [{"name": "Anima models", "count": 1, "standard": True}, {"name": "SDXL", "count": 2, "standard": False}],
+      "the screen gets each set with its number of models and which one is for new instances: %r" % state)
+
+# the set for new instances
+sm.ui_models_set_standard({"name": "SDXL", "on": True})
+check(sm.load_settings()["standard_set"] == "SDXL", "another set can be chosen for new instances (one at a time)")
+sm.ui_models_set_standard({"name": "SDXL", "on": False})
+check(sm.load_settings()["standard_set"] == "", "or none")
+check(refused(sm.ui_models_set_standard, {"name": "Gone", "on": True}), "a set that does not exist cannot be chosen")
+sm.ui_models_set_standard({"name": "SDXL", "on": True})
+
+# a new instance: the chosen set is ticked, and nothing is downloaded
+calls = []
+sm.ui_models_download = lambda body: calls.append(body)
+sm.set_settings(instances_seen=["1"])
+sm.ui_models_select_all({"selected": False})
+target["id"] = "2"
+first = sm.ui_models_state()["first_look"]
+msg = sm.ui_models_seen({"instance": "2"})
+check(first and ticked() == ["a", "d"] and '"SDXL" is ticked' in (msg or "") and not calls,
+      "on a new instance the chosen set is ticked and the screen says so; nothing is downloaded: %r" % msg)
+sm.ui_models_select_all({"selected": False})
+check(sm.ui_models_seen({"instance": "2"}) is None and ticked() == [], "only once per instance")
+sm.ui_models_set_delete({"name": "SDXL"})
+target["id"] = "3"
+msg = sm.ui_models_seen({"instance": "3"})
+check(ticked() == [] and sm.load_settings()["standard_set"] == "" and "ticked" not in (msg or "x"),
+      "deleting the chosen set: a new instance only switches the filter, nothing is ticked: %r" % msg)
+
+# the screen
+check('id="m-set"' in sm.UI_PAGE and "Save ticks as set" in sm.UI_PAGE and "tick it by itself on a new instance" in sm.UI_PAGE
+      and "esc(x.name)" in sm.UI_PAGE, "the main screen has the sets row, and shows set names escaped")
+finish()

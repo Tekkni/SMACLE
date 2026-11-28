@@ -34,3 +34,5 @@ jobs:
         run: python tests/test_fingerprints.py
       - name: Generate forgets (ComfyUI's job history, the prompt tick box)
         run: python tests/test_forget.py
+      - name: Sets of models (save, tick, the one for new instances)
+        run: python tests/test_model_sets.py
