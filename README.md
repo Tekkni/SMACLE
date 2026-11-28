@@ -78,7 +78,8 @@ only do so through the stand-in until a real package exists).
 - ComfyUI on the instance is never opened to the internet; everything goes through the SSH tunnel.
 - Keys and tokens are never printed or logged, and are sent only to the site they belong to.
 - What a user types as a prompt is never logged or exported. Nothing is injected into a prompt, and a workflow
-  is never changed silently on its way to ComfyUI.
+  is never changed silently on its way to ComfyUI. SMACLE Generate removes its own finished jobs from ComfyUI's job
+  history on the instance, and a tick box ("Forget my prompts when this screen closes") keeps the prompt off this PC.
 - End users never need a terminal.
 - What SMACLE tells another site about you is kept to what a feature needs. Checkpoints it does not know are looked
   up at Civitai by a fingerprint of the file, without your Civitai token (only when Civitai does not know a file

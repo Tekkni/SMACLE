@@ -32,3 +32,5 @@ jobs:
         run: python tests/test_security.py
       - name: Fingerprints before a download (the same file, another file under the same name)
         run: python tests/test_fingerprints.py
+      - name: Generate forgets (ComfyUI's job history, the prompt tick box)
+        run: python tests/test_forget.py

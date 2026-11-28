@@ -5,6 +5,24 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.75.0 - 28 November 2026
+- **SMACLE Generate removes its own jobs from ComfyUI's job history** (the author, 28 November 2026). ComfyUI keeps
+  every job, the prompt included, in its memory on the instance until it restarts (up to 10,000 jobs; `execution.py`,
+  `PromptQueue`, ComfyUI 5f0d863). Generate now deletes its own job there (`POST /history` with `{"delete": [id]}`;
+  `server.py` 1305-1316) as soon as ComfyUI has finished it and the images are on this PC; also a job that failed or
+  was stopped. Not earlier, because "Via the instance" reads the history to find its images. Jobs of other programs
+  on the same ComfyUI (Stability Matrix's Inference) are left alone: Inference takes its images from that history.
+  If the connection to ComfyUI drops between the end of a job and this step, that job stays in the history until
+  ComfyUI restarts or the instance stops.
+- **A tick box: "Forget my prompts when this screen closes"** (Generate, under the negative prompt; off unless you
+  tick it). Until now Generate kept the last prompt and negative prompt in the settings file
+  (`%USERPROFILE%\.smacle\settings.json`) for next time. With the tick on, they are not saved there: the default
+  prompts are saved in their place, ticking it removes a prompt saved earlier at once, and the other settings are kept
+  as before. Images still carry their prompt when "Save the settings, prompt and workflow inside each image" is
+  ticked; the text next to the tick box says so.
+- Tested: 13 new checks (`tests/test_forget.py`; the history check failed on 0.74.1) with a fake ComfyUI, 271 in all.
+  The tick box looked at in a headless browser. Not yet seen on a real instance.
+
 ## 0.74.1 - 28 November 2026
 - After "Start instance" the screen fell back to the Start button a few times, as if nothing had happened (the author,
   28 November 2026): Vast.ai keeps reporting the instance as stopped for a while after it was asked to start. The list

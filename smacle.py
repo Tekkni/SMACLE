@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.74.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.75.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2014,12 +2014,15 @@ GEN_DEFAULTS = {
     "loras": [], "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 5.5,
     "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
     "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "", "keep_meta": True,
+    "forget_prompt": False,    # 0.75.0: the prompt is not kept in the settings file
 }
 _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
         "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {}, "plain": set(),
         "ws": None, "ws_thread": None,
         "exec": None,          # (prompt id, node) ComfyUI is running now, from its "executing" messages
-        "ws_saves": {}}        # prompt id -> {"node", "prefix", "graph", "n"} for images sent over the websocket
+        "ws_saves": {},        # prompt id -> {"node", "prefix", "graph", "n"} for images sent over the websocket
+        "finished": set(),     # jobs ComfyUI has finished and put in its history (see _forget_job)
+        "settled": set()}      # jobs SMACLE is done with: images home, or failed / stopped
 _gen_lock = threading.Lock()
 
 
@@ -2545,13 +2548,23 @@ def _prompt_request(graph, client_id):
     return {"prompt": graph, "client_id": client_id, "extra_data": {"preview_method": "auto"}}
 
 
+def _gen_to_keep(gen):
+    """What Generate keeps in the settings file. With "forget_prompt" ticked, the prompts are not kept: the default
+    prompts are saved in their place, so the boxes start with those the next time the screen opens."""
+    if gen.get("forget_prompt"):
+        gen["positive"], gen["negative"] = GEN_DEFAULTS["positive"], GEN_DEFAULTS["negative"]
+    return gen
+
+
 def ui_gen_saveway(b):
-    """Remember where images go (and the metadata tick) the moment it is clicked, not only on Generate."""
+    """Remember where images go, the metadata tick and the forget tick the moment they are clicked, not only on
+    Generate. Ticking "forget" removes a prompt saved earlier at once."""
     with changing_settings() as settings:
         gen = dict(GEN_DEFAULTS, **settings.get("generate", {}))
         gen["ws_save"] = bool(b.get("ws_save"))
         gen["keep_meta"] = bool(b.get("keep_meta", True))
-        settings["generate"] = gen
+        gen["forget_prompt"] = bool(b.get("forget_prompt"))
+        settings["generate"] = _gen_to_keep(gen)
     return {"ok": True}
 
 
@@ -2561,7 +2574,7 @@ def ui_gen_start(o):
         text = (o.get(key) or "").strip()
         if len(text) >= 3:
             _prompt_texts[text] = label
-    set_settings(generate={k: o.get(k, v) for k, v in GEN_DEFAULTS.items()})
+    set_settings(generate=_gen_to_keep({k: o.get(k, v) for k, v in GEN_DEFAULTS.items()}))
     _ensure_ws()
     fixed = int(o.get("seed", -1))
     with _gen_lock:
@@ -2608,8 +2621,36 @@ def ui_gen_stop():
     with _gen_lock:
         _gen["ours"].clear()
         _gen.update(value=0, max=0)
+        stopped = [pid for pid in pending if pid not in _gen["done"]]   # done ones: _collect settles them
+    for pid in stopped:
+        _forget_job(pid, settled=True)    # the one that ran: removed from the history once ComfyUI has put it there
     print("Generate: stopped.")
     return "Stopped."
+
+
+def _forget_job(pid, finished=False, settled=False):
+    """ComfyUI keeps every job, prompt included, in its job history until it restarts (execution.py, PromptQueue:
+    up to 10,000 jobs). Generate removes its own job there (POST /history {"delete": [id]}; server.py,
+    post_history) once both are true: ComfyUI has finished it (its last "executing" message, node None, comes after
+    it wrote the history entry; main.py, prompt_worker) and SMACLE is done with it (images home, or it failed or
+    was stopped). Not before: "Via the instance" reads the history to find its images."""
+    with _gen_lock:
+        if finished:
+            _gen["finished"].add(pid)
+        if settled:
+            _gen["settled"].add(pid)
+        if pid not in _gen["finished"] or pid not in _gen["settled"]:
+            return
+        _gen["finished"].discard(pid)
+        _gen["settled"].discard(pid)
+
+    def delete():
+        try:
+            comfy_request("/history", {"delete": [pid]})
+        except (Exception, SystemExit) as err:
+            print("Generate: could not remove a finished job from ComfyUI's job history (%s); it goes when "
+                  "ComfyUI restarts or the instance stops." % err)
+    threading.Thread(target=delete, daemon=True).start()
 
 
 _gpu = {"at": 0.0, "info": None, "attention": None, "attention_at": 0.0}
@@ -2764,6 +2805,7 @@ def _collect(pid):
                 _gen["ours"].remove(pid)
             if not _gen["ours"]:
                 _gen.update(value=0, max=0)
+        _forget_job(pid, settled=True)
 
 
 def _on_ws_text(msg):
@@ -2771,6 +2813,9 @@ def _on_ws_text(msg):
     pid = data.get("prompt_id")
     with _gen_lock:
         ours = pid in _gen["ours"]
+        sent = pid in _gen["seeds"]                  # sent by Generate (also when no longer running)
+    if sent and kind == "executing" and data.get("node") is None:
+        _forget_job(pid, finished=True)             # ComfyUI has finished it and written its history entry
     if not ours:
         return
     if kind == "executing":
@@ -2802,6 +2847,7 @@ def _on_ws_text(msg):
                 _gen["error"] = "ComfyUI: %s" % (data.get("exception_message") or "the generation failed").strip()
             if pid in _gen["ours"]:
                 _gen["ours"].remove(pid)
+        _forget_job(pid, settled=True)
         if kind == "execution_error":
             print("Generate: ComfyUI reported an error in %s: %s"
                   % (data.get("node_type") or "a node", (data.get("exception_message") or "no details").strip()))
@@ -5110,6 +5156,10 @@ GEN_PAGE = r"""<!doctype html>
         <textarea id="positive" rows="3" onfocus="lastBox=this"></textarea>
         <h2 style="margin-top:10px">Negative prompt</h2>
         <textarea id="negative" rows="2" onfocus="lastBox=this"></textarea>
+        <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:6px 0 0"><input type="checkbox" id="forget_prompt" style="margin-top:3px">
+          <span>Forget my prompts when this screen closes. They are not saved on this PC, and the next time the boxes
+          start with the default prompts. (Images keep their prompt if "Save the settings, prompt and workflow inside
+          each image" is ticked.)</span></label>
         <div class="row" style="margin-top:8px">
           <select id="emb" class="grow"></select>
           <button onclick="insertEmbedding()">Insert embedding</button>
@@ -5400,6 +5450,7 @@ function settings() {
     batch_size: v("batch_size"), batch_count: v("batch_count"), positive: v("positive"), negative: v("negative"),
     ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
     keep_meta: document.getElementById("keep_meta").checked,
+    forget_prompt: document.getElementById("forget_prompt").checked,
     loras: [...document.querySelectorAll("#loras .lora")].map(d => ({ name: d.querySelector("select").value,
       weight: parseFloat(d.querySelector("input.w").value) || 0 })) };
 }
@@ -5413,9 +5464,11 @@ async function load() {
   fillOpt("text_encoder", opts.text_encoders, s.text_encoder);
   fillUpscalers("");                         // upscaling starts at "none" every time (the author's choice)
   document.getElementById("keep_meta").checked = s.keep_meta !== false;
+  document.getElementById("forget_prompt").checked = !!s.forget_prompt;
   fill("te_type", opts.te_types, s.te_type);
-  for (const id of ["ws_save", "ws_save_off", "keep_meta"])
-    document.getElementById(id).onchange = () => { const o = settings(); act("gen-saveway", { ws_save: o.ws_save, keep_meta: o.keep_meta }).catch(() => {}); };
+  for (const id of ["ws_save", "ws_save_off", "keep_meta", "forget_prompt"])
+    document.getElementById(id).onchange = () => { const o = settings();
+      act("gen-saveway", { ws_save: o.ws_save, keep_meta: o.keep_meta, forget_prompt: o.forget_prompt }).catch(() => {}); };
   { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
     w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
     const f = document.getElementById("outfolder"); f.value = opts.folder; f.placeholder = opts.default_folder;
