@@ -5,6 +5,17 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.5 - 28 November 2026
+- Main screen, model list (the author, 28 November 2026: long names made rows tall and hard to scan):
+  - a model's name is at most 60 characters (cut at a word where possible) on at most two lines, ending in "…";
+  - a long file name is shortened in the middle, so its start and its end (such as `fp16.safetensors`) stay;
+  - hovering over either shows it in full;
+  - the name column has more room: the size, type, status and button columns are a little narrower (70, 122, 105
+    and 150 pixels; "Delete on instance" measured at 140), the gaps 6 instead of 8 pixels, the names 14 pixels, and the
+    tick-box column 26 pixels for the larger boxes of 0.76.3.
+- Tested: 1 new check (failed on 0.76.4), 299 in all. Looked at in a headless browser with long names, at 1000 and
+  700 pixels wide. Not yet seen on a real instance.
+
 ## 0.76.4 - 28 November 2026
 - Main screen, model list (the author, 28 November 2026, after trying 0.76.3 on a real instance): with **Show** on
   "all" the list is about your whole selection rather than this instance, so a model on the instance now has a normal

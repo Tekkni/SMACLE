@@ -121,4 +121,9 @@ check("#models input[type=checkbox] { width:20px; height:20px;" in sm.UI_PAGE an
 # so a model on the instance has a normal (blue) tick box there; Select all then ticks those too
 check('mHere(m) && mFilter !== "all"' in sm.UI_PAGE and 'mFilter === "all" || (m.status !== "present"' in sm.UI_PAGE,
       "with Show: all a model on the instance can be ticked, and Select all ticks it too; otherwise greyed out as before")
+# 0.76.5 (the author, 28 November 2026): long model names made rows tall and hard to scan; at most 60 characters on
+# at most two lines, a long file name shortened in the middle, the full text in the tooltip
+check("function shortText(" in sm.UI_PAGE and "function shortFile(" in sm.UI_PAGE and "shortText(m.name, 60)" in sm.UI_PAGE
+      and "-webkit-line-clamp:2" in sm.UI_PAGE and "grid-template-columns:26px" in sm.UI_PAGE,
+      "the model list shortens long names and file names, with the full text in the tooltip")
 finish()

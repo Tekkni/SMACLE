@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.5"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6175,6 +6175,8 @@ UI_PAGE = r"""<!doctype html>
   a { color:var(--accent); }
   /* the model section's tick boxes half as large again (the author, 28 November 2026: clearer) */
   #models input[type=checkbox] { width:20px; height:20px; margin:2px 4px 0 0; flex:0 0 auto; vertical-align:middle; }
+  #models .m-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-size:14px; }
+  #models .m-file { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
 </style>
 </head>
 <body>
@@ -6831,6 +6833,19 @@ function mSetSave() {
   const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
   act("models-set-save", { name }).then(() => { box.value = ""; mSetChosen = name; loadModels(); }).catch(() => {});
 }
+// Long names in the model list (0.76.5): cut at a word where possible; a file name keeps its start and its end.
+function shortText(t, max) {
+  t = String(t || "");
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1), sp = cut.lastIndexOf(" ");
+  return (sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s\-|,(\[]+$/, "") + "\u2026";
+}
+function shortFile(f, max) {
+  f = String(f || "");
+  if (f.length <= max) return f;
+  const tail = Math.floor((max - 1) * 0.45);
+  return f.slice(0, max - 1 - tail) + "\u2026" + f.slice(-tail);
+}
 function mFilterSet(v) { mFilter = v; try { localStorage.setItem("smacle-model-filter", v); } catch (e) {} loadModels(); }
 const mHere = m => m.status === "present" || m.status === "done";     // on the instance
 function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : "size unknown"; }
@@ -6881,12 +6896,15 @@ async function loadModels() {
         : m.status === "failed" ? '<span class="bad" title="' + esc(m.error || "") + '">failed</span>'
         : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
       // a grid, so every column has a fixed place and nothing wraps onto its own line
-      return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 78px 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
+      return '<div style="display:grid; grid-template-columns:26px minmax(0,1fr) 70px 122px 105px 150px 34px; gap:6px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
         (mEdit ? '<input type="checkbox" ' + (mEdit.ids.has(m.id) ? "checked" : "") + ' title="Part of the set you are changing" onchange="mEditToggle(\'' + m.id + '\', this.checked)">'
           : mHere(m) && mFilter !== "all" ? '<input type="checkbox" disabled' + (m.selected ? " checked" : "") + ' title="Already on the instance: nothing to download. ' +
             'A grey tick: it is in your selection for a next instance. To tick it or not: Show all, or Change this set.">'
           : '<input type="checkbox" ' + (m.selected ? "checked" : "") + (mHere(m) ? ' title="Already on the instance. A tick keeps it in your selection for a next instance; it is not downloaded twice."' : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
-        '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + "</span></span>" +
+        // long names: at most 60 characters on at most two lines, the file name shortened in the middle (0.76.5)
+        '<span style="min-width:0">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="' + esc(m.name) + ' (open the model page)"><span class="m-name"><b>' + esc(shortText(m.name, 60)) + '</b> &#8599;</span></a>'
+          : '<span class="m-name" title="' + esc(m.name) + '"><b>' + esc(shortText(m.name, 60)) + '</b></span>') +
+          '<span class="muted m-file" title="' + esc(m.filename) + '">' + esc(shortFile(m.filename, 32)) + "</span></span>" +
         // the size in a column of its own (0.73.1, the author: it has to stand out more)
         '<span title="File size" style="text-align:right; white-space:nowrap; font-weight:600; font-variant-numeric:tabular-nums">' +
           (m.size ? gbs(m.size) : '<span class="muted">?</span>') + "</span>" +
