@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3536,13 +3536,17 @@ def ui_models_undo_remove():
 
 
 def ui_models_select_all(body):
-    """Untick every model, or tick the ones the screen names: those not on the instance yet."""
+    """Untick every model, or tick the ones the screen names: those not on the instance yet. Ticking leaves the other
+    models as they are: a model on the instance keeps its hidden tick (0.66.0; until 0.76.1 Select all removed it)."""
     on = bool(body.get("selected"))
     ids = set(body.get("ids") or [])
 
     def change(models):
         for m in models:
-            m["selected"] = on and m["id"] in ids
+            if not on:
+                m["selected"] = False
+            elif m["id"] in ids:
+                m["selected"] = True
     _change_models(change)
 
 
@@ -3564,25 +3568,54 @@ def _set_name(body):
 def _model_sets_state(settings, models):
     listed = {m["id"] for m in models}
     standard = settings.get("standard_set") or ""
-    return [{"name": s["name"], "count": len([i for i in s["ids"] if i in listed]), "standard": s["name"] == standard}
-            for s in settings.get("model_sets") or []]
+    out = []
+    for s in settings.get("model_sets") or []:
+        ids = [i for i in s["ids"] if i in listed]
+        out.append({"name": s["name"], "count": len(ids), "ids": ids, "standard": s["name"] == standard})
+    return out
+
+
+def _on_instance_ids():
+    """The models of your list that are on the instance the list is about (as the screen shows them)."""
+    try:
+        iid = _model_target()
+    except UiError:
+        iid = None
+    if not iid:
+        return set()
+    with _dl_lock:
+        return set(_dl["present"].get(iid, set())) | {j["id"] for j in _dl["jobs"].values()
+                                                      if j.get("instance") == iid and j.get("status") == "done"}
 
 
 def ui_models_set_save(body):
-    """Save the ticked models as a set (a set with the same name is replaced). The first set becomes the one that
-    is ticked by itself on a new instance."""
+    """Save a set (a set with the same name is replaced). Without "ids": the ticked models and every model of the
+    list that is on the instance now; their tick boxes are greyed out, so they could not be ticked (0.76.1, the
+    author's choice). With "ids": exactly those models, when a set is changed afterwards. The first set becomes the
+    one that is ticked by itself on a new instance."""
     name = _set_name(body)
+    here = set() if "ids" in body else _on_instance_ids()
     with changing_settings() as settings:
-        ids = [m["id"] for m in settings.get("models") or [] if m.get("selected")]
-        if not ids:
-            raise UiError("Tick the models for the set first.")
+        models = settings.get("models") or []
+        if "ids" in body:
+            wanted = set(body.get("ids") or [])
+            ids = [m["id"] for m in models if m["id"] in wanted]
+            if not ids:
+                raise UiError("Tick at least one model for the set.")
+        else:
+            ids = [m["id"] for m in models if m.get("selected") or m["id"] in here]
+            if not ids:
+                raise UiError("Tick the models for the set first.")
         sets = [s for s in settings.get("model_sets") or [] if s["name"] != name]
         settings["model_sets"] = sets + [{"name": name, "ids": ids}]
         made_standard = not settings.get("standard_set")
         if made_standard:
             settings["standard_set"] = name
-    return 'Set "%s" saved: %d model%s.%s' % (name, len(ids), "" if len(ids) == 1 else "s",
-                                             " It is ticked by itself on a new instance." if made_standard else "")
+    on_inst = len([i for i in ids if i in here])
+    return 'Set "%s" saved: %d model%s%s.%s' % (
+        name, len(ids), "" if len(ids) == 1 else "s",
+        " (%d ticked, %d on the instance)" % (len(ids) - on_inst, on_inst) if on_inst else "",
+        " It is ticked by itself on a new instance." if made_standard else "")
 
 
 def _tick_set(settings, name):
@@ -6250,8 +6283,8 @@ UI_PAGE = r"""<!doctype html>
     <details id="m-details" style="margin-top:10px">
       <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
       <div class="row" style="margin:8px 0 0">
-        <button title="Ticks every model that is not on the instance yet" onclick="act('models-select-all',{selected:true,ids:(mState?mState.models:[]).filter(m=>m.status!=='present'&&m.status!=='done').map(m=>m.id)}).then(loadModels)">Select all</button>
-        <button onclick="act('models-select-all',{selected:false}).then(loadModels)">Deselect all</button>
+        <button title="Ticks every model that is not on the instance yet" onclick="mSelectAll(true)">Select all</button>
+        <button onclick="mSelectAll(false)">Deselect all</button>
         <span class="grow" style="flex-basis:0"></span><label class="muted">Show
           <select id="m-filter" style="width:auto" onchange="mFilterSet(this.value)">
             <option value="all">all</option>
@@ -6265,15 +6298,22 @@ UI_PAGE = r"""<!doctype html>
             <option value="type">type</option>
             <option value="typesize">type, then size</option>
           </select></label></div>
-      <div class="row" style="margin:6px 0 0">
+      <div class="row" style="margin:6px 0 0" id="m-sets-row">
         <label class="muted">Sets <select id="m-set" style="width:auto" onchange="mSetChosen=this.value; renderSets(mState)"></select></label>
         <button id="m-set-tick" title="Ticks exactly the models of this set" onclick="act('models-set-apply',{name:mSetChosen}).then(loadModels)">Tick this set</button>
+        <button id="m-set-change" title="Choose the models of this set yourself, also the ones on the instance" onclick="mEditStart()">Change this set</button>
         <label class="muted" title="Only one set at a time. It is only ticked: downloading stays your own click.">
           <input type="checkbox" id="m-set-std" onchange="act('models-set-standard',{name:mSetChosen,on:this.checked}).then(loadModels,loadModels)"> tick it by itself on a new instance</label>
         <button id="m-set-del" onclick="if(confirm('Delete the set &quot;' + mSetChosen + '&quot;? Your models and ticks stay as they are.')) act('models-set-delete',{name:mSetChosen}).then(loadModels)">Delete set</button>
         <span class="grow" style="flex-basis:0"></span>
-        <input id="m-set-name" maxlength="40" placeholder="Name for the ticked models" style="width:210px">
-        <button onclick="mSetSave()">Save ticks as set</button></div>
+        <input id="m-set-name" maxlength="40" placeholder="Name for a new set" style="width:180px">
+        <button onclick="mSetSave()" title="Saves the ticked models and the ones already on this instance under this name">Save as set</button></div>
+      <div class="row" id="m-set-edit" style="display:none; margin:6px 0 0; padding:6px 10px; border:1px solid var(--line); border-radius:6px">
+        <span class="grow" id="m-set-edit-text" style="flex-basis:100%"></span>
+        <button class="primary" onclick="mEditSave(false)">Save</button>
+        <input id="m-set-edit-name" maxlength="40" placeholder="or a new name" style="width:160px">
+        <button onclick="mEditSave(true)">Save as new set</button>
+        <button onclick="mEditStop()">Cancel</button></div>
       <div id="m-undo" style="display:none; margin-top:8px; padding:6px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px"></div>
       <div id="m-list" style="margin-top:8px" class="muted">Loading…</div>
     </details>
@@ -6755,7 +6795,34 @@ function renderSets(s) {
   sel.value = mSetChosen;
   const cur = sets.find(x => x.name === mSetChosen);
   document.getElementById("m-set-std").checked = !!(cur && cur.standard);
-  for (const id of ["m-set", "m-set-tick", "m-set-std", "m-set-del"]) document.getElementById(id).disabled = !cur;
+  for (const id of ["m-set", "m-set-tick", "m-set-change", "m-set-std", "m-set-del"]) document.getElementById(id).disabled = !cur;
+  document.getElementById("m-sets-row").style.display = mEdit ? "none" : "";
+  document.getElementById("m-set-edit").style.display = mEdit ? "" : "none";
+  if (mEdit) mEditText();
+}
+// Changing a set (0.76.1): the tick boxes then show the set, also for models on the instance; the download ticks
+// stay as they are. Kept in this page only until Save or Cancel.
+let mEdit = null;
+function mEditStart() {
+  const cur = ((mState && mState.sets) || []).find(x => x.name === mSetChosen);
+  if (!cur) return;
+  mEdit = { name: cur.name, ids: new Set(cur.ids) };
+  loadModels();
+}
+function mEditToggle(id, on) { if (!mEdit) return; if (on) mEdit.ids.add(id); else mEdit.ids.delete(id); mEditText(); }
+function mEditText() {
+  document.getElementById("m-set-edit-text").innerHTML = "Changing the set <b>" + esc(mEdit.name) + "</b>: tick the models " +
+    "that belong in it, also the ones on the instance (" + mEdit.ids.size + " now). Your download ticks stay as they are.";
+}
+function mEditSave(asNew) {
+  const name = asNew ? document.getElementById("m-set-edit-name").value.trim().replace(/\s+/g, " ") : mEdit.name;
+  act("models-set-save", { name, ids: [...mEdit.ids] }).then(() => { mSetChosen = name; mEditStop(); }).catch(() => {});
+}
+function mEditStop() { mEdit = null; document.getElementById("m-set-edit-name").value = ""; loadModels(); }
+function mSelectAll(on) {
+  if (mEdit) { mEdit.ids = new Set(on ? ((mState && mState.models) || []).map(m => m.id) : []); loadModels(); return; }
+  act("models-select-all", on ? { selected: true, ids: ((mState && mState.models) || [])
+    .filter(m => m.status !== "present" && m.status !== "done").map(m => m.id) } : { selected: false }).then(loadModels);
 }
 function mSetSave() {
   const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
@@ -6812,7 +6879,8 @@ async function loadModels() {
         : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
       // a grid, so every column has a fixed place and nothing wraps onto its own line
       return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 78px 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
-        (mHere(m) ? '<input type="checkbox" disabled title="Already on the instance: nothing to download">'
+        (mEdit ? '<input type="checkbox" ' + (mEdit.ids.has(m.id) ? "checked" : "") + ' title="Part of the set you are changing" onchange="mEditToggle(\'' + m.id + '\', this.checked)">'
+          : mHere(m) ? '<input type="checkbox" disabled title="Already on the instance: nothing to download">'
           : '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
         '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + "</span></span>" +
         // the size in a column of its own (0.73.1, the author: it has to stand out more)

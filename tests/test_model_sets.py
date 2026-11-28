@@ -57,7 +57,8 @@ sm.set_settings(models=[m for m in sm._models() if m["id"] != "b"])
 msg = sm.ui_models_set_apply({"name": "Anima models"})
 check(ticked() == ["a"] and "no longer in your list" in msg, "a model removed from the list is left out: %r" % msg)
 state = sm.ui_models_state()["sets"]
-check(state == [{"name": "Anima models", "count": 1, "standard": True}, {"name": "SDXL", "count": 2, "standard": False}],
+check(state == [{"name": "Anima models", "count": 1, "ids": ["a"], "standard": True},
+               {"name": "SDXL", "count": 2, "ids": ["a", "d"], "standard": False}],
       "the screen gets each set with its number of models and which one is for new instances: %r" % state)
 
 # the set for new instances
@@ -87,6 +88,26 @@ check(ticked() == [] and sm.load_settings()["standard_set"] == "" and "ticked" n
       "deleting the chosen set: a new instance only switches the filter, nothing is ticked: %r" % msg)
 
 # the screen
-check('id="m-set"' in sm.UI_PAGE and "Save ticks as set" in sm.UI_PAGE and "tick it by itself on a new instance" in sm.UI_PAGE
+check('id="m-set"' in sm.UI_PAGE and "Save as set" in sm.UI_PAGE and "tick it by itself on a new instance" in sm.UI_PAGE
       and "esc(x.name)" in sm.UI_PAGE, "the main screen has the sets row, and shows set names escaped")
+# 0.76.1 (seen on a real instance, 28 November 2026): models already on the instance have a greyed-out tick box, so
+# they never got into a set. Now "Save as set" takes them along, and a set can be changed afterwards.
+sm.set_settings(models=[entry("a", False), entry("b", False), entry("c", True), entry("d", False)], model_sets=[],
+                standard_set="", instances_seen=["7"])
+target["id"] = "7"
+with sm._dl_lock:
+    sm._dl["present"] = {"7": {"a", "b"}}
+msg = sm.ui_models_set_save({"name": "Mine"})
+check([s["ids"] for s in sm.load_settings()["model_sets"]] == [["a", "b", "c"]] and "2 on the instance" in msg,
+      "a set takes the ticked models and every model of the list on this instance: %r" % msg)
+sm.ui_models_keep({"keep": ["a"], "ids": ["a"]})            # a hidden tick, as 0.66.0 keeps it
+sm.ui_models_select_all({"selected": True, "ids": ["c", "d"]})
+check(ticked() == ["a", "c", "d"], "Select all ticks the models not on the instance and keeps the others' ticks: %r" % ticked())
+msg = sm.ui_models_set_save({"name": "Mine", "ids": ["b", "d", "gone"]})
+check([s["ids"] for s in sm.load_settings()["model_sets"]] == [["b", "d"]] and ticked() == ["a", "c", "d"],
+      "a set can be changed afterwards (also leaving out a model on the instance); ticks stay as they were: %r" % msg)
+sm.ui_models_set_save({"name": "Mine too", "ids": ["a"]})
+check(len(sm.load_settings()["model_sets"]) == 2, "or saved under a new name")
+check(refused(sm.ui_models_set_save, {"name": "Empty", "ids": []}), "a changed set needs at least one model")
+check("Change this set" in sm.UI_PAGE and "mEdit" in sm.UI_PAGE, "the main screen has a way to change a set")
 finish()

@@ -5,6 +5,21 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.1 - 28 November 2026
+- Found while testing 0.76.0 on a real instance (the author, 28 November 2026): the models already on the instance
+  never got into a set. Their tick boxes are greyed out (0.66.0), so they could not be ticked, and "Select all"
+  even removed their hidden ticks. Now (the author's choice):
+  - **"Save as set"** (was "Save ticks as set") saves the ticked models and every model of your list that is on the
+    instance now; the message says how many of each.
+  - **"Change this set"**: the list's tick boxes then show the set, also for the models on the instance, and can all
+    be ticked. "Save" replaces the set, "Save as new set" keeps it under another name, "Cancel" leaves it. Your
+    download ticks stay as they are meanwhile.
+  - **"Select all"** no longer removes the hidden tick of a model on the instance (as 0.66.0 meant it). "Deselect
+    all" still unticks everything.
+- Tested: 6 new checks (5 failed on 0.76.0), and the check of 0.60.0 that expected "Select all" to untick models on
+  the instance now expects it to leave them; 295 in all. Changing a set looked at in a headless browser. Not yet seen
+  on a real instance.
+
 ## 0.76.0 - 28 November 2026
 - **Sets of models** (the author's wish, 28 November 2026). Main screen, model list, a new row under Select all /
   Deselect all: tick models, type a name and press "Save ticks as set"; "Tick this set" ticks exactly those models
@@ -43,7 +58,9 @@ Version numbers: MAJOR.MINOR.PATCH
   as before. Images still carry their prompt when "Save the settings, prompt and workflow inside each image" is
   ticked; the text next to the tick box says so.
 - Tested: 13 new checks (`tests/test_forget.py`; the history check failed on 0.74.1) with a fake ComfyUI, 271 in all.
-  The tick box looked at in a headless browser. Not yet seen on a real instance.
+  The tick box looked at in a headless browser.
+- Seen on a real instance (28 November 2026, by the author, running 0.76.0): ComfyUI's job history (`/history`) empty
+  after a job made in Generate, and with the tick on, the default prompts back after closing and opening Generate.
 
 ## 0.74.1 - 28 November 2026
 - After "Start instance" the screen fell back to the Start button a few times, as if nothing had happened (the author,

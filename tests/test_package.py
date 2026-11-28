@@ -396,8 +396,9 @@ check('id="notice-unwanted"' in sm.GEN_PAGE and 'id="notice-batch"' in sm.GEN_PA
 sm.save_settings({"models": [{"id": "a", "name": "A", "selected": False}, {"id": "b", "name": "B", "selected": True},
                              {"id": "c", "name": "C", "selected": False}]})
 sm.ui_models_select_all({"selected": True, "ids": ["a", "c"]})
-check([m["selected"] for m in sm.load_settings()["models"]] == [True, False, True],
-      "Select all ticks only the models the screen names (not the ones already on the instance)")
+check([m["selected"] for m in sm.load_settings()["models"]] == [True, True, True],
+      "Select all ticks the models the screen names and leaves the others (on the instance) as they were "
+      "(since 0.76.1; until then it unticked them, against 0.66.0's hidden tick)")
 sm.ui_models_select_all({"selected": False})
 check(not any(m["selected"] for m in sm.load_settings()["models"]), "Deselect all unticks every model")
 sm.ui_models_remove({"id": "b"})
