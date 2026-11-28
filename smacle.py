@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.5"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.6"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6810,7 +6810,7 @@ let mEdit = null;
 function mEditStart() {
   const cur = ((mState && mState.sets) || []).find(x => x.name === mSetChosen);
   if (!cur) return;
-  mEdit = { name: cur.name, ids: new Set(cur.ids) };
+  mEdit = { name: cur.name, ids: new Set(cur.ids), first: new Set(cur.ids) };
   loadModels();
 }
 function mEditToggle(id, on) { if (!mEdit) return; if (on) mEdit.ids.add(id); else mEdit.ids.delete(id); mEditText(); }
@@ -6880,10 +6880,15 @@ async function loadModels() {
     const big = (a, b) => (b.size || 0) - (a.size || 0);
     const how = { status: (a, b) => rank(a) - rank(b), size: big, type: (a, b) => typ(a) - typ(b),
                   typesize: (a, b) => typ(a) - typ(b) || big(a, b) }[mSort] || ((a, b) => rank(a) - rank(b));
-    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) => how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
-      .filter(m => mFilter === "all" || (mFilter === "on") === mHere(m));
+    // while a set is changed (0.76.6): the whole list, the set's models first (as they were when changing began, so
+    // nothing jumps while you click); the Show filter waits until Save or Cancel
+    const view = mEdit ? "all" : mFilter;
+    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) =>
+        (mEdit ? mEdit.first.has(b[0].id) - mEdit.first.has(a[0].id) : 0) || how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
+      .filter(m => view === "all" || (view === "on") === mHere(m));
     document.getElementById("m-sort").value = mSort;
-    document.getElementById("m-filter").value = mFilter;
+    document.getElementById("m-filter").value = view;
+    document.getElementById("m-filter").disabled = !!mEdit;
     const shown = mShowAll ? ordered : ordered.slice(0, 10);
     el.innerHTML = shown.map(m => {
       const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
@@ -6927,7 +6932,7 @@ async function loadModels() {
         "</div>";
     }).join("") +
     (!ordered.length ? '<div class="muted" style="padding:6px 0">' +
-        (mFilter === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
+        (view === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
     (ordered.length > 10
       ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
         (mShowAll ? "Showing all " + ordered.length + " models." : "Showing the first 10 of " + ordered.length + " models.") +

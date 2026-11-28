@@ -133,4 +133,10 @@ sm.ui_models_set_save({"name": "Offline", "ids": ["c"]})
 check([s["ids"] for s in sm.load_settings()["model_sets"] if s["name"] == "Offline"] == [["c"]]
       and any(x["name"] == "Offline" for x in sm.ui_models_state()["sets"]),
       "a set is saved, changed and shown without any instance")
+# 0.76.6 (seen by the author, 28 November 2026): changing a set with Show on "on the instance" and no instance showed
+# an empty list, so the set's models could not be seen. While a set is changed, the whole list is shown, the set's
+# models first; the Show filter comes back afterwards.
+check('const view = mEdit ? "all" : mFilter' in sm.UI_PAGE and "mEdit.first.has" in sm.UI_PAGE
+      and 'getElementById("m-filter").disabled = !!mEdit' in sm.UI_PAGE,
+      "while a set is changed the whole list is shown, the set's models first, and the Show filter waits")
 finish()

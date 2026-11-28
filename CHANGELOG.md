@@ -5,6 +5,17 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.6 - 28 November 2026
+- Seen by the author (28 November 2026, no instance running, Show on "on the instance"): "Change this set" said
+  "8 now", but the list was empty ("None of your models is on the instance"), so those 8 could not be seen or
+  changed. While a set is being changed, the whole list is now shown, with the set's models first (in the order they
+  had when changing began, so nothing jumps while you click). The Show filter is greyed out at "all" meanwhile and
+  comes back as it was after Save or Cancel. A set can be changed with or without an instance (a check guards that
+  now too).
+- Tested: 2 new checks (the view check failed on 0.76.5), 301 in all. His situation rebuilt in a headless browser (no
+  instance, filter on "on the instance", a set of 8 among 12): the 8 at the top, ticked; after Cancel the filter back
+  on "on the instance". Not yet seen on a real instance.
+
 ## 0.76.5 - 28 November 2026
 - Main screen, model list (the author, 28 November 2026: long names made rows tall and hard to scan):
   - a model's name is at most 60 characters (cut at a word where possible) on at most two lines, ending in "…";
