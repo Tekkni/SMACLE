@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6173,6 +6173,8 @@ UI_PAGE = r"""<!doctype html>
   details[open] > summary .hint { display:none; }
   textarea { background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:6px 8px; }
   a { color:var(--accent); }
+  /* the model section's tick boxes half as large again (the author, 28 November 2026: clearer) */
+  #models input[type=checkbox] { width:20px; height:20px; margin:2px 4px 0 0; flex:0 0 auto; vertical-align:middle; }
 </style>
 </head>
 <body>

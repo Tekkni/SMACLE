@@ -114,4 +114,7 @@ check("Change this set" in sm.UI_PAGE and "mEdit" in sm.UI_PAGE, "the main scree
 # instance, because its greyed-out box never showed a tick. Now it shows one (greyed out) when the model is ticked.
 check('disabled\' + (m.selected ? " checked" : "")' in sm.UI_PAGE and "Change this set" in sm.UI_PAGE,
       "a greyed-out box shows its tick when the model is ticked (in a set), and says how to change it")
+# 0.76.3: the model section's tick boxes half as large again (the author: clearer); only there
+check("#models input[type=checkbox] { width:20px; height:20px;" in sm.UI_PAGE and "#models input" not in sm.GEN_PAGE,
+      "the tick boxes in the main screen's model section are 20 pixels (13 elsewhere)")
 finish()

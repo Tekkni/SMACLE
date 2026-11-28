@@ -5,6 +5,11 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.3 - 28 November 2026
+- Main screen, Models: the tick boxes are half as large again (20 instead of 13 pixels), only in that section (the
+  author: clearer, also the grey tick of a model on the instance).
+- Tested: 1 new check, 297 in all. Measured and looked at in a headless browser. Not yet seen on a real instance.
+
 ## 0.76.2 - 28 November 2026
 - Seen on a real instance (the author, 28 November 2026, 0.76.1): a set saved with the models on the instance had
   them (8 of 8), but "Tick this set" seemed to do nothing for them: a greyed-out box never showed a tick. Now it shows
