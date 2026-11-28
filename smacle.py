@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6880,7 +6880,8 @@ async function loadModels() {
       // a grid, so every column has a fixed place and nothing wraps onto its own line
       return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 78px 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
         (mEdit ? '<input type="checkbox" ' + (mEdit.ids.has(m.id) ? "checked" : "") + ' title="Part of the set you are changing" onchange="mEditToggle(\'' + m.id + '\', this.checked)">'
-          : mHere(m) ? '<input type="checkbox" disabled title="Already on the instance: nothing to download">'
+          : mHere(m) ? '<input type="checkbox" disabled' + (m.selected ? " checked" : "") + ' title="Already on the instance: nothing to download. ' +
+            'A grey tick: it is in your selection for a next instance. To put it in a set or take it out: Change this set.">'
           : '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
         '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + "</span></span>" +
         // the size in a column of its own (0.73.1, the author: it has to stand out more)

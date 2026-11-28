@@ -5,6 +5,14 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.2 - 28 November 2026
+- Seen on a real instance (the author, 28 November 2026, 0.76.1): a set saved with the models on the instance had
+  them (8 of 8), but "Tick this set" seemed to do nothing for them: a greyed-out box never showed a tick. Now it shows
+  one, greyed out, when the model is ticked: "in your selection for a next instance, nothing to download here". Its
+  tooltip says that putting it in a set or taking it out goes through "Change this set". Seen on that instance too
+  (0.76.1): "Save as set" took the 8 models on the instance.
+- Tested: 1 new check (failed on 0.76.1), 296 in all. Looked at in a headless browser. Not yet seen on a real instance.
+
 ## 0.76.1 - 28 November 2026
 - Found while testing 0.76.0 on a real instance (the author, 28 November 2026): the models already on the instance
   never got into a set. Their tick boxes are greyed out (0.66.0), so they could not be ticked, and "Select all"

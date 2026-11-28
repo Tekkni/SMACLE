@@ -110,4 +110,8 @@ sm.ui_models_set_save({"name": "Mine too", "ids": ["a"]})
 check(len(sm.load_settings()["model_sets"]) == 2, "or saved under a new name")
 check(refused(sm.ui_models_set_save, {"name": "Empty", "ids": []}), "a changed set needs at least one model")
 check("Change this set" in sm.UI_PAGE and "mEdit" in sm.UI_PAGE, "the main screen has a way to change a set")
+# 0.76.2 (seen on a real instance, 28 November 2026): "Tick this set" changed nothing you could see for a model on the
+# instance, because its greyed-out box never showed a tick. Now it shows one (greyed out) when the model is ticked.
+check('disabled\' + (m.selected ? " checked" : "")' in sm.UI_PAGE and "Change this set" in sm.UI_PAGE,
+      "a greyed-out box shows its tick when the model is ticked (in a set), and says how to change it")
 finish()
