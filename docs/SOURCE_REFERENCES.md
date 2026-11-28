@@ -157,6 +157,15 @@ Fixed in SMACLE although the image lets them vary: `/workspace` (V3, V6) and por
 | --- | --- | --- |
 | 38 | `GET /internal/folder_paths` answers, per kind of model, the list of folders ComfyUI searches (`folder_names_and_paths[key][0]`), including those from `extra_model_paths.yaml`. Used by the stand-in (0.13.3) to find every checkpoint folder. Marked "for ComfyUI frontend use only", so it may change. | `api_server/routes/internal/internal_routes.py`, `get_folder_paths` (master, read 22 November 2026; no commit noted) |
 
+## Stability Matrix 2.17.0 (public release, tag v2.17.0, commit d497418; read 28 November 2026)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 39 | Inference's "Auto" workflow decides the family of a model from the model's local `.cm-info.json` first (`ConnectedModelInfo.BaseModel`, e.g. "Anima"), and only without it from the file name. For a file in DiffusionModels, an Anima name must contain "anima" as a word of its own (`(?<![\p{L}])anima(?![\p{L}])`): "AnimaIka_v51" or "...FusedAnimaV2" do not match, "DaSiWa-ANIMA-..." does. No match: "Default / Checkpoint". | `StabilityMatrix.Avalonia/Models/Inference/InferenceWorkflowProfile.Profiles.cs` 391-480 (`Detect`), 506-509 (`AnimaNameRegex`); `ViewModels/Inference/ModelCardViewModel.cs` 906-910 (`InferWorkflowProfile`: a DiffusionModels file counts as UNet) |
+| 40 | The clip type is set when the resolved workflow profile changes (Anima: "stable_diffusion"); Generate fails with "No Clip Type Selected" when none is set. So an Anima file that "Auto" takes for a plain checkpoint gets no clip type, and choosing "Anima" by hand sets it. Suspicion from reading, matching what the author saw (B4); not run. | `ModelCardViewModel.cs` 1118-1126 (`OnSelectedWorkflowProfileChanged`), 1240-1258 (`ApplyDefaultClipTypeForResolvedProfile`), 1776 / 1960 / 1989 (the error); Anima profile `InferenceWorkflowProfile.Profiles.cs` 191-214 |
+| 41 | The model index reads `<file name without extension>.cm-info.json` next to every model file in Stability Matrix's model folders, also for an empty file; the JSON is `ConnectedModelInfo` (BaseModel, ModelName, VersionName, Hashes, ...). | `StabilityMatrix.Core/Services/ModelIndexService.cs` 307-372; `StabilityMatrix.Core/Models/ConnectedModelInfo.cs` 8-48 |
+| 42 | Still not in 2.17.0: a preview method per job (`preview_method` appears nowhere), `SaveImageWebsocket` in Inference (nowhere), `IsInferenceCompatible` for anything but ComfyUI. | searched the whole tree at d497418; `StabilityMatrix.Core/Models/Packages/BasePackage.cs` 56, `ComfyUI.cs` 56 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

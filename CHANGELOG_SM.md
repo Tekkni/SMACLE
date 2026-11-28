@@ -4,6 +4,20 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.16.0 - 28 November 2026
+- **Model information next to the stand-ins, so Inference's "Auto" picks the right workflow.** Read in Stability
+  Matrix 2.17.0 (SOURCE_REFERENCES 39-41): "Auto" decides a model's family from the `.cm-info.json` next to the file
+  first, and only without it from the name, where an Anima file needs "anima" as a word of its own. "AnimaIka_v51"
+  or "...FusedAnimaV2" were taken for plain checkpoints, got no clip type, and Generate said "No Clip Type Selected"
+  until Anima -> Auto -> Anima (B4). Now, for every stand-in in DiffusionModels whose base model SMACLE knows (your list,
+  or its look-up at Civitai since 0.69.0), the mirror writes that file: base model, model and version name and ids,
+  and the SHA256 when SMACLE has it. A model identified after the launch gets its file within a minute. Only files the
+  mirror made are ever rewritten or removed; one that was already there is left alone; `--smacle-no-mirror` removes
+  them with the stand-ins. Side effect, by Stability Matrix's own design: with the SHA256 in it, Stability Matrix's
+  model browser counts the model as one you already have.
+- Tested: 3 new checks with a simulated package folder; 257 in all. Not yet seen in Stability Matrix; whether "Auto"
+  then picks Anima is read in its source, not run.
+
 ## 0.15.0 - 22 November 2026
 - The minute link look now also links Anima checkpoints SMACLE has just identified (SMACLE 0.69.0 looks up unknown
   checkpoints by itself), and when it made a link, the mirror follows straight away (quietly, one line), so

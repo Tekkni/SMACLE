@@ -165,6 +165,11 @@ Purpose: learn what a real package must do, by making SM's Inference work agains
 - **Clean-up** (requirement 2): every minute, files older than a minute (3 until SMACLE 0.68.1) in ComfyUI's temp folder on the instance are deleted, but not while ComfyUI still has a job in its queue; SM has fetched its copy by then. Verified when it also covered the output folders; temp-only since 0.8.0 (see the finding above), not yet re-run on a real instance.
 - **Maker's notes**: when a checkpoint loads for the first time in a session, the settings lines from its Civitai page are printed in the console, read only. Verified on 10 November 2026.
 
+**Removing the stand-in** (once Stability Matrix starts SMACLE as a package and uses the remote ComfyUI's lists): first
+launch it once with `--smacle-no-mirror` in Extra Launch Arguments. The mirror then removes everything it put in
+Stability Matrix's folders itself (empty stand-in files, `.cm-info.json` files since 0.16.0, custom node stand-ins;
+it keeps a record in the package's `.smacle_mirror.json`). Then put ComfyUI's own `main.py` back (`main_comfyui.py`).
+
 What the stand-in cannot do, and a C# package could: show the cost line and the disclaimer inside SM, a first-launch setup, auto-filling model lists without stand-in files, cleaning up on stop.
 
 A cleaner alternative to the PreviewImage route, suggested by Stability Matrix's developers and built into SMACLE Generate (0.43.0, opt-in, verified on a real instance): end the workflow with ComfyUI's built-in `SaveImageWebsocket` node. The finished image arrives over the websocket like a preview and nothing is written on the instance at all. SMACLE recognises final frames by the node that is currently "executing" and writes the workflow into the PNG itself (a "prompt" text chunk, as ComfyUI's SaveImage does).
@@ -267,6 +272,10 @@ All of A is done or dropped (20 November 2026).
    settings filled in from an image's metadata are incomplete until Anima -> auto -> Anima. Again on 22 November
    2026 with a newly downloaded Anima checkpoint that SMACLE had just identified (0.69.0): Inference answered
    "Validation Error: No Clip Type Selected" before sending anything; Anima -> Auto -> Anima, and the image was made.
+   Read in 2.17.0 (SOURCE_REFERENCES 39-40): "Auto" takes an Anima file whose name lacks "anima" as a word of its own,
+   and that has no `.cm-info.json` with BaseModel "Anima", for a plain checkpoint, so no clip type is set. The
+   stand-in writes that file since 0.16.0; with a real package, Stability Matrix could ask the connected ComfyUI (or
+   the package) for the base model instead.
    Also on 22 November 2026, an Anima "all-in-one" checkpoint (its own VAE and a slightly altered Qwen3-0.6b text
    encoder inside, per its maker): with Workflow "Auto", Inference detected "Default / Checkpoint", sent
    CheckpointLoaderSimple, and ComfyUI loaded model, text encoder (1136 MB, fp16, from the file itself) and VAE from

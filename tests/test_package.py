@@ -873,4 +873,42 @@ with _ctx.redirect_stdout(said):
 stand_in_mod.link_diffusion_only = real[0]
 check(said.getvalue().count("did not get through (no answer)") == 1,
       "a problem in the minute look is shown once, not swallowed and not repeated: %r" % said.getvalue())
+
+# smacle_sm 0.16.0: model information (.cm-info.json) next to DiffusionModels stand-ins whose base model SMACLE knows,
+# so Inference's "Auto" picks the Anima workflow also for names like "AnimaIka_v51" (SOURCE_REFERENCES 39-41)
+import json as _json2
+pkg3 = HOME / "sidecar" / "Packages" / "ComfyUI"
+(pkg3 / "custom_nodes").mkdir(parents=True)
+dm3 = HOME / "sidecar" / "Models" / "DiffusionModels"
+dm3.mkdir(parents=True)
+(dm3 / "theirs.cm-info.json").write_text('{"BaseModel": "Flux.1 D"}')          # someone else's: left alone
+stand_in_mod.remote_custom_nodes = lambda _sm, _iid: []
+unets = ["AnimaIka_v51.safetensors", "unknown.safetensors", "theirs.safetensors"]
+stand_in_mod.node_options = lambda port, node, field: list(unets) if node == "UNETLoader" else []
+sm.set_settings(models=[], model_info={
+    "AnimaIka_v51.safetensors": {"base": "Anima", "name": "AnimaIka - v5.1", "size": 1,
+                                 "page": "https://civitai.red/models/2426265?modelVersionId=3467859"},
+    "theirs.safetensors": {"base": "Flux.1 D", "name": "Theirs - v1", "page": None}})
+sm._remember_fingerprint("x", sm.MODELS_ROOT + "/checkpoints/AnimaIka_v51.safetensors", "ab" * 32, 1)
+(dm3 / "theirs.safetensors").write_bytes(b"real model")                         # a real file, no stand-in
+stand_in_mod.mirror(sm, "x", 1, pkg3)
+side = dm3 / "AnimaIka_v51.cm-info.json"
+info = _json2.loads(side.read_text()) if side.is_file() else {}
+check(info.get("BaseModel") == "Anima" and info.get("ModelId") == 2426265 and info.get("VersionId") == 3467859
+      and info.get("ModelName") == "AnimaIka" and info.get("VersionName") == "v5.1"
+      and info.get("Hashes") == {"SHA256": ("AB" * 32)} and info.get("Tags") == [] and info.get("ModelType") == "Checkpoint"
+      and not (dm3 / "unknown.cm-info.json").exists()
+      and _json2.loads((dm3 / "theirs.cm-info.json").read_text()) == {"BaseModel": "Flux.1 D"},
+      "a stand-in whose base model is known gets its .cm-info.json (base model, ids, SHA256, empty tags); an unknown "
+      "one gets none, someone else's file is left alone: %r" % info)
+unets[:] = ["unknown.safetensors"]
+stand_in_mod.mirror(sm, "x", 1, pkg3)
+check(not side.exists() and (dm3 / "theirs.cm-info.json").exists(),
+      "when the stand-in goes, its .cm-info.json goes too (only ours)")
+unets[:] = ["AnimaIka_v51.safetensors"]
+stand_in_mod.mirror(sm, "x", 1, pkg3)
+made_now = side.is_file()
+stand_in_mod.mirror(sm, "x", 1, pkg3, off=True)
+check(made_now and not side.exists(), "--smacle-no-mirror removes the model information files too")
+sm.set_settings(models=[], model_info={})
 finish()

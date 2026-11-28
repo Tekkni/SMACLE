@@ -68,7 +68,7 @@ import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 HERE = Path(__file__).resolve().parent
 
 
@@ -261,6 +261,8 @@ def keep_linking(sm, instance_id, port, every=60, package=None, mirror_off=False
                 mirror(sm, instance_id, port, package, quiet=True)
                 print("Mirror: updated for the new link(s); Stability Matrix shows them the next time its model "
                       "lists are refreshed.", flush=True)
+            elif package is not None and not mirror_off:
+                refresh_sidecars(sm, instance_id, package)    # a model identified after the start gets its file now
         except (Exception, SystemExit) as err:            # instance busy or unreachable: next minute
             said = "%s" % err
             if said not in told:                          # each kind of problem once, so it is seen but not repeated
@@ -342,6 +344,86 @@ GIT_URL_OK = re.compile(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._
 NO_MIRROR = "--smacle-no-mirror"     # launch argument (Extra Launch Arguments in Stability Matrix): no stand-ins
 
 
+# Model information next to the stand-ins (0.16.0). Stability Matrix's Inference decides a model's family ("Auto") from
+# the `<name>.cm-info.json` next to the model file first, and only without it from the file name, where an Anima file
+# must have "anima" as a word of its own: "AnimaIka_v51" is taken for a plain checkpoint, gets no clip type, and
+# Generate says "No Clip Type Selected" (SOURCE_REFERENCES 39-41, Stability Matrix 2.17.0 at d497418). So for every
+# stand-in in DiffusionModels whose base model SMACLE knows (from your list or from its look-up at Civitai), the
+# mirror writes that file with the base model, the names and the SHA256. Only files the mirror made itself are ever
+# rewritten or removed; a .cm-info.json that was already there is left alone. Hashes and Tags are always present:
+# Inference reads `Hashes.SHA256` and the Checkpoint Manager `Tags` without checking for null.
+SIDECAR = ".cm-info.json"
+
+
+def _sidecar_info(sm, instance_id, name):
+    """The .cm-info.json contents for a diffusion model on the instance, or None when SMACLE does not know it."""
+    known = (sm.known_checkpoints().get(name) or {})
+    base = known.get("base")
+    if not base:
+        return None
+    ids = re.search(r"/models/(\d+)\?modelVersionId=(\d+)", known.get("page") or "")
+    model_name, _, version_name = (known.get("name") or name).rpartition(" - ")
+    sha = None
+    for m in sm._models():
+        if m.get("filename") == name and m.get("sha256"):
+            sha = m["sha256"]
+    if not sha:
+        for path, (digest, _size) in sm._fingerprints(instance_id).items():
+            if path.rsplit("/", 1)[-1] == name.rsplit("/", 1)[-1] and ("/checkpoints/" in path or "/diffusion_models/" in path):
+                sha = digest
+    return {"ModelId": int(ids.group(1)) if ids else None, "ModelName": model_name or version_name,
+            "ModelDescription": "", "Nsfw": False, "Tags": [], "ModelType": "Checkpoint",
+            "VersionId": int(ids.group(2)) if ids else None, "VersionName": version_name if model_name else "",
+            "BaseModel": base, "ImportedAt": "2026-01-01T00:00:00+00:00",
+            "Hashes": {"SHA256": sha.upper() if sha else None}, "TrainedWords": [],
+            "SourceUrl": known.get("page") or None}
+
+
+def _sidecars(sm, instance_id, folder, stand_ins, made_before, off=False):
+    """Write (or refresh) our .cm-info.json next to each stand-in in folder whose base model is known; remove ours whose
+    stand-in is gone. Returns the names (relative, without the suffix) of the files ours now."""
+    made = set()
+    for rel in sorted(made_before | stand_ins):
+        target = _safe(folder, rel.rsplit(".", 1)[0] + SIDECAR) if "." in rel.rsplit("/", 1)[-1] else None
+        if target is None:
+            continue
+        info = None if off or rel not in stand_ins else _sidecar_info(sm, instance_id, rel)
+        ours = rel in made_before
+        if info is None:
+            if ours and target.is_file():
+                target.unlink()
+            continue
+        if target.exists() and not ours:
+            continue                                    # someone else's: never touched
+        text = json.dumps(info, indent=2)
+        try:
+            if not target.is_file() or target.read_text(encoding="utf-8") != text:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+                if not ours:
+                    print("Mirror: model information for %s written (base model %s), so Inference's \"Auto\" picks "
+                          "the right workflow." % (rel, info["BaseModel"]), flush=True)
+            made.add(rel)
+        except OSError:
+            continue
+    return made
+
+
+def refresh_sidecars(sm, instance_id, package):
+    """Only the model information files, from the mirror's own record (no question to the instance)."""
+    record_file = package / ".smacle_mirror.json"
+    try:
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    data = package.parent.parent / "Models"
+    made = sorted(_sidecars(sm, instance_id, data / "DiffusionModels", set(record.get("unet", [])),
+                            set(record.get("sidecars", []))))
+    if made != record.get("sidecars", []):
+        record["sidecars"] = made
+        record_file.write_text(json.dumps(record, indent=1), encoding="utf-8")
+
+
 def mirror(sm, instance_id, port, package, off=False, quiet=False):
     """Put stand-ins for the instance's VAEs and custom nodes in the local Stability Matrix folders. With off=True
     (launch argument --smacle-no-mirror) it makes none and removes its own, so Stability Matrix shows only what it
@@ -414,6 +496,8 @@ def mirror(sm, instance_id, port, package, off=False, quiet=False):
                                                   "is on the Vast.ai instance.\n", encoding="utf-8")
                 made_nodes.add(name)
     record["nodes"] = sorted(made_nodes)
+    record["sidecars"] = sorted(_sidecars(sm, instance_id, data / "DiffusionModels", set(record.get("unet", [])),
+                                          set(record.get("sidecars", [])), off))
     record_file.write_text(json.dumps(record, indent=1), encoding="utf-8")
     if nodes is not None:
         counts["custom node"] = len(nodes)
