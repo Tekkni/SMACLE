@@ -5,6 +5,16 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.75.1 - 28 November 2026
+- Main screen, model list: on a new instance the "Show" filter switches to "not on the instance" by itself (the
+  author, 28 November 2026), so you see straight away what still has to go there. This happens once per instance, the
+  first time the list is shown for an instance SMACLE has not worked with before (the instances SMACLE has seen are
+  kept in the settings, the last 50). You can switch the filter back as always. Only the main screen does this; the
+  Generate screen asking for the same list first changes nothing. The first time 0.75.1 runs, the instance at hand
+  and every instance SMACLE has had an SSH connection to before count as known, so updating does not change your
+  filter.
+- Tested: 3 new checks (the first failed on 0.75.0), 274 in all. Not yet seen on a real instance.
+
 ## 0.75.0 - 28 November 2026
 - **SMACLE Generate removes its own jobs from ComfyUI's job history** (the author, 28 November 2026). ComfyUI keeps
   every job, the prompt included, in its memory on the instance until it restarts (up to 10,000 jobs; `execution.py`,

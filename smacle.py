@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.75.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.75.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3627,6 +3627,33 @@ def _fill_model_ids():
         _ids_filling["busy"] = False
 
 
+def _first_look(iid):
+    """True while the model list is shown for an instance SMACLE has not worked with before (0.75.1), until the main
+    screen has switched its Show filter to "not on the instance" and says so (ui_models_seen). Only the main screen
+    does that, so Generate asking for the list first changes nothing. The first time this runs (no list kept yet),
+    the instance at hand and every instance SMACLE has had an SSH connection to (a known_hosts file) count as known."""
+    if not iid:
+        return False
+    seen = load_settings().get("instances_seen")
+    if seen is not None:
+        return iid not in seen
+    with changing_settings() as settings:
+        if settings.get("instances_seen") is None:
+            known = {p.name[len("known_hosts_"):] for p in SSH_KEY.parent.glob("known_hosts_*")}
+            settings["instances_seen"] = sorted(known | {iid})
+    return False
+
+
+def ui_models_seen(b):
+    """The main screen has shown the new instance's list with "not on the instance": remember the instance."""
+    iid = str(b.get("instance") or "")
+    if iid and iid == _model_target():
+        with changing_settings() as settings:
+            seen = settings.get("instances_seen") or []
+            settings["instances_seen"] = ([i for i in seen if i != iid] + [iid])[-50:]
+    return {"ok": True}
+
+
 def ui_models_state():
     if not _ids_filling["busy"] and any(_needs_ids(m) for m in _models()):
         _ids_filling["busy"] = True
@@ -3639,6 +3666,7 @@ def ui_models_state():
     inst = None
     if iid:
         inst = next((i for i in guarded(get_instances) if str(i.get("id")) == iid), None)
+    first_look = _first_look(iid)
     with _dl_lock:
         present = _dl["present"].get(iid, set()) if iid else set()
         rows = []
@@ -3659,6 +3687,7 @@ def ui_models_state():
                              error=job.get("error") if job else None,
                              starting=int(time.time() - job["starting"]) if job and job.get("starting") and job["status"] == "queued" else None))
         return {"tokens": {k: bool(_token(k)) for k in TOKEN_FILES}, "models": rows, "instance": iid,
+                "first_look": first_look,
                 "categories": MODEL_CATEGORIES, "free": _dl["free"],
                 "storage_cost": (inst or {}).get("storage_cost"), "down_cost": (inst or {}).get("inet_down_cost"),
                 "busy": any(j["status"] in ("queued", "downloading") for j in _dl["jobs"].values()),
@@ -4433,6 +4462,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-start": lambda b: ui_gen_start(b),
     "gen-stop": lambda b: ui_gen_stop(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
+    "models-seen": lambda b: ui_models_seen(b),
     "save-token": lambda b: ui_save_token(b),
     "models-add": lambda b: ui_models_add(b),
     "models-import": lambda b: ui_models_import(b),
@@ -6606,6 +6636,11 @@ function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) 
 async function loadModels() {
   try { mState = await get("/api/models"); } catch (e) { return; }
   const s = mState;
+  // a new instance: show what still has to go there (once; the choice can be changed back as always)
+  if (s.first_look) {
+    act("models-seen", { instance: s.instance }).catch(() => {});
+    if (mFilter !== "off") { mFilterSet("off"); return; }
+  }
   document.getElementById("tok-civitai").innerHTML = s.tokens.civitai ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
   document.getElementById("tok-hf").innerHTML = s.tokens.hf ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
   const el = document.getElementById("m-list");

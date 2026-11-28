@@ -911,4 +911,27 @@ made_now = side.is_file()
 stand_in_mod.mirror(sm, "x", 1, pkg3, off=True)
 check(made_now and not side.exists(), "--smacle-no-mirror removes the model information files too")
 sm.set_settings(models=[], model_info={})
+# 0.75.1: a new instance shows only the models that are not on it yet (the author, 28 November 2026): the first time
+# the model list is shown for an instance SMACLE has not worked with before; instances from before stay as they were
+sm.get_instances = lambda: []
+with sm.changing_settings() as _s:
+    _s.pop("instances_seen", None)
+(HOME / ".smacle" / "known_hosts_301").write_text("")       # SMACLE has had an SSH connection to 301 before
+_target = {"id": None}
+sm._model_target = lambda: _target["id"]
+_looks = []
+for _iid, _main in ((None, 1), ("300", 1), ("300", 1), ("301", 1), ("302", 0), ("302", 1), ("302", 1)):
+    _target["id"] = _iid
+    _st = sm.ui_models_state()
+    _looks.append(_st.get("first_look"))
+    if _main and _st.get("first_look"):
+        sm.ui_models_seen({"instance": _st["instance"]})    # what the main screen does after switching the filter
+check(_looks == [False, False, False, False, True, True, False],
+      "a new instance gets the filter once, also when Generate asked for the list first; the first instance after "
+      "updating and ones SMACLE had an SSH connection to do not: %r" % _looks)
+sm.ui_models_seen({"instance": "999"})
+check("999" not in sm.load_settings()["instances_seen"], "only the instance the list is about can be marked as seen")
+check("s.first_look" in sm.UI_PAGE and 'mFilterSet("off")' in sm.UI_PAGE and '"models-seen"' in sm.UI_PAGE
+      and "s.first_look" not in sm.GEN_PAGE,
+      "the main screen (not Generate) switches the Show filter to \"not on the instance\" and says so")
 finish()
