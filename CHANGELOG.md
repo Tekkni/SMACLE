@@ -5,6 +5,16 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.76.4 - 28 November 2026
+- Main screen, model list (the author, 28 November 2026, after trying 0.76.3 on a real instance): with **Show** on
+  "all" the list is about your whole selection rather than this instance, so a model on the instance now has a normal
+  (blue) tick box there that you can tick and untick; "Select all" then ticks those too. Nothing is downloaded twice:
+  "Download selected to instance" still skips what is there. With **Show** on "on the instance" the boxes stay greyed
+  out as before (0.66.0, with the grey tick of 0.76.2).
+- Tested: 1 new check (failed on 0.76.3), and the check of 0.66.0 for the greyed-out box now follows the new rule;
+  298 in all. Both views looked at in a headless browser. Not yet seen on a
+  real instance.
+
 ## 0.76.3 - 28 November 2026
 - Main screen, Models: the tick boxes are half as large again (20 instead of 13 pixels), only in that section (the
   author: clearer, also the grey tick of a model on the instance).

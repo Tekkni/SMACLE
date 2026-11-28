@@ -117,4 +117,8 @@ check('disabled\' + (m.selected ? " checked" : "")' in sm.UI_PAGE and "Change th
 # 0.76.3: the model section's tick boxes half as large again (the author: clearer); only there
 check("#models input[type=checkbox] { width:20px; height:20px;" in sm.UI_PAGE and "#models input" not in sm.GEN_PAGE,
       "the tick boxes in the main screen's model section are 20 pixels (13 elsewhere)")
+# 0.76.4 (the author, 28 November 2026): with Show on "all" the list is about your whole selection, not this instance,
+# so a model on the instance has a normal (blue) tick box there; Select all then ticks those too
+check('mHere(m) && mFilter !== "all"' in sm.UI_PAGE and 'mFilter === "all" || (m.status !== "present"' in sm.UI_PAGE,
+      "with Show: all a model on the instance can be ticked, and Select all ticks it too; otherwise greyed out as before")
 finish()

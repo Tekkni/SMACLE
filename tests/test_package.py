@@ -688,8 +688,9 @@ check(_g["ws_save"] is False and _g["keep_meta"] is False and _g["steps"] == "31
 # 0.66.0: a model on the instance shows no tick (nothing to download; its place in your set is kept), and the list
 # can show only the models on the instance, or only the others (the author's wish, 21 November 2026)
 check('id="m-filter"' in sm.UI_PAGE and "smacle-model-filter" in sm.UI_PAGE
-      and "mHere(m) ? '<input type=\"checkbox\" disabled" in sm.UI_PAGE,
-      "the model list: no tick on models already there, and a Show filter that is remembered")
+      and "mHere(m) && mFilter !== \"all\" ? '<input type=\"checkbox\" disabled" in sm.UI_PAGE,
+      "the model list: a greyed-out box on models already there (since 0.76.4 not with Show: all), "
+      "and a Show filter that is remembered")
 import inspect as _inspect
 check("progress and speed are updated every" in sm.UI_PAGE and '"poll": DL_POLL_SECONDS' in _inspect.getsource(sm),
       "while downloading, the list says how often the progress is looked at")

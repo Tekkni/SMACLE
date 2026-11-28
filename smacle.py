@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.76.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6285,7 +6285,7 @@ UI_PAGE = r"""<!doctype html>
     <details id="m-details" style="margin-top:10px">
       <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
       <div class="row" style="margin:8px 0 0">
-        <button title="Ticks every model that is not on the instance yet" onclick="mSelectAll(true)">Select all</button>
+        <button title="Ticks every model that is not on the instance yet (with Show: all, also the ones that are; nothing is downloaded twice)" onclick="mSelectAll(true)">Select all</button>
         <button onclick="mSelectAll(false)">Deselect all</button>
         <span class="grow" style="flex-basis:0"></span><label class="muted">Show
           <select id="m-filter" style="width:auto" onchange="mFilterSet(this.value)">
@@ -6823,8 +6823,9 @@ function mEditSave(asNew) {
 function mEditStop() { mEdit = null; document.getElementById("m-set-edit-name").value = ""; loadModels(); }
 function mSelectAll(on) {
   if (mEdit) { mEdit.ids = new Set(on ? ((mState && mState.models) || []).map(m => m.id) : []); loadModels(); return; }
+  // with Show: all, also the models on the instance (their boxes can be ticked there); nothing is downloaded twice
   act("models-select-all", on ? { selected: true, ids: ((mState && mState.models) || [])
-    .filter(m => m.status !== "present" && m.status !== "done").map(m => m.id) } : { selected: false }).then(loadModels);
+    .filter(m => mFilter === "all" || (m.status !== "present" && m.status !== "done")).map(m => m.id) } : { selected: false }).then(loadModels);
 }
 function mSetSave() {
   const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
@@ -6882,9 +6883,9 @@ async function loadModels() {
       // a grid, so every column has a fixed place and nothing wraps onto its own line
       return '<div style="display:grid; grid-template-columns:18px minmax(0,1fr) 78px 140px 125px 160px 34px; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
         (mEdit ? '<input type="checkbox" ' + (mEdit.ids.has(m.id) ? "checked" : "") + ' title="Part of the set you are changing" onchange="mEditToggle(\'' + m.id + '\', this.checked)">'
-          : mHere(m) ? '<input type="checkbox" disabled' + (m.selected ? " checked" : "") + ' title="Already on the instance: nothing to download. ' +
-            'A grey tick: it is in your selection for a next instance. To put it in a set or take it out: Change this set.">'
-          : '<input type="checkbox" ' + (m.selected ? "checked" : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
+          : mHere(m) && mFilter !== "all" ? '<input type="checkbox" disabled' + (m.selected ? " checked" : "") + ' title="Already on the instance: nothing to download. ' +
+            'A grey tick: it is in your selection for a next instance. To tick it or not: Show all, or Change this set.">'
+          : '<input type="checkbox" ' + (m.selected ? "checked" : "") + (mHere(m) ? ' title="Already on the instance. A tick keeps it in your selection for a next instance; it is not downloaded twice."' : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
         '<span style="min-width:0; overflow-wrap:anywhere">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="Open the model page"><b>' + esc(m.name) + '</b> &#8599;</a>' : '<b>' + esc(m.name) + '</b>') + '<br><span class="muted">' + esc(m.filename) + "</span></span>" +
         // the size in a column of its own (0.73.1, the author: it has to stand out more)
         '<span title="File size" style="text-align:right; white-space:nowrap; font-weight:600; font-variant-numeric:tabular-nums">' +

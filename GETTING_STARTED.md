@@ -46,7 +46,8 @@ Models: paste a Civitai or Hugging Face link in the model list on the main scree
 instance**. SMACLE puts each file in the right one of ComfyUI's own `models` folders.
 
 Sets: tick the models you always want, type a name next to **Save as set** and press it. The models already on your
-instance go into the set as well (their tick boxes are greyed out). **Tick this set** ticks those models again in one
+instance go into the set as well. With **Show** on "on the instance" their tick boxes are greyed out (nothing to
+download there); with **Show** on "all" you can tick them like the others. **Tick this set** ticks those models again in one
 click; **Change this set** lets you choose its models yourself, also the ones on the instance, and save it again or
 under a new name. One set can be ticked by itself on a new instance ("tick it by itself on a new
 instance"); you still press **Download selected to instance** yourself. On a new instance the list shows only the
