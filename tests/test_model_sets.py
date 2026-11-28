@@ -126,4 +126,11 @@ check('mHere(m) && mFilter !== "all"' in sm.UI_PAGE and 'mFilter === "all" || (m
 check("function shortText(" in sm.UI_PAGE and "function shortFile(" in sm.UI_PAGE and "shortText(m.name, 60)" in sm.UI_PAGE
       and "-webkit-line-clamp:2" in sm.UI_PAGE and "grid-template-columns:26px" in sm.UI_PAGE,
       "the model list shortens long names and file names, with the full text in the tooltip")
+# a set can always be changed, also without an instance (the author, 28 November 2026): nothing about it needs one
+target["id"] = None
+sm.ui_models_set_save({"name": "Offline", "ids": ["a", "c"]})
+sm.ui_models_set_save({"name": "Offline", "ids": ["c"]})
+check([s["ids"] for s in sm.load_settings()["model_sets"] if s["name"] == "Offline"] == [["c"]]
+      and any(x["name"] == "Offline" for x in sm.ui_models_state()["sets"]),
+      "a set is saved, changed and shown without any instance")
 finish()
