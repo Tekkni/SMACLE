@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.74.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.74.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1058,13 +1058,29 @@ def ssh_diagnose(instance_id, limit=60):
     return steps
 
 
+def instance_on_its_way(inst):
+    """"starting" or "stopping" while Vast.ai is still on its way to what was asked, else None (0.74.1). After Start,
+    `actual_status` stays "stopped" / "exited" for a while; Vast.ai's own CLI looks at `intended_status` too
+    (vast-cli vast.py 8238 and 8727, commit 50c16ea). Without this the screen showed the Start button again, as if
+    nothing had happened (seen by the author on 28 Nov 2026)."""
+    wanted, actual = inst.get("intended_status"), inst.get("actual_status")
+    if wanted == "running" and actual != "running":
+        return "starting"
+    if wanted in ("stopped", "exited") and actual == "running":
+        return "stopping"
+    return None
+
+
 def ui_instances():
     rows = []
     for inst in guarded(get_instances):
         price = inst.get("dph_total")
+        on_way = instance_on_its_way(inst)
         rows.append({
             "id": str(inst.get("id")),
-            "status": inst.get("actual_status") or inst.get("cur_state") or "unknown",
+            "status": ("%s (now: %s)" % (on_way, inst.get("actual_status") or "?") if on_way else
+                       inst.get("actual_status") or inst.get("cur_state") or "unknown"),
+            "on_way": on_way,
             "running": is_running(inst),
             "gpu": "%sx %s" % (inst.get("num_gpus", 1), inst.get("gpu_name", "?")),
             "price": (("$%.3f/hour" % price) if isinstance(price, (int, float)) else "?")
@@ -6317,7 +6333,9 @@ function renderInstances(rows, t) {
       (i.running && state.auto_stop && state.auto_stop.enabled
         ? '<div class="muted" style="margin-top:6px">' + idleText(i.id) + '</div>' : "") +
       '<div class="row" style="margin-top:8px">' +
-        (i.running ? '<button onclick="stopInstance(\'' + i.id + '\')">Stop instance</button>'
+        (i.on_way ? '<span class="muted">Vast.ai is ' + esc(i.on_way) + ' this instance; that can take a few minutes. ' +
+                    'This list refreshes by itself.</span>'
+         : i.running ? '<button onclick="stopInstance(\'' + i.id + '\')">Stop instance</button>'
                    : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start instance</button>') +
         (i.running && i.ssh ? '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
                               '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' : "") +

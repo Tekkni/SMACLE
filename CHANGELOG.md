@@ -5,6 +5,13 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.74.1 - 28 November 2026
+- After "Start instance" the screen fell back to the Start button a few times, as if nothing had happened (the author,
+  28 November 2026): Vast.ai keeps reporting the instance as stopped for a while after it was asked to start. The list
+  now also looks at what was asked (`intended_status`, as Vast.ai's own CLI does: vast-cli `vast.py` 8238 and 8727,
+  commit 50c16ea) and shows "starting (now: exited)" or "stopping", without a Start or Stop button meanwhile.
+- Tested: 1 new check (failed on 0.74.0), 258 in all. Not yet seen on a real instance.
+
 ## 0.74.0 - 27 November 2026
 - **Remove the template's sample models, if you want** (the author: needless space when they are not used). Main
   screen, "ComfyUI extras": a tick box, off unless you switch it on. When on, SMACLE removes SDXL Turbo

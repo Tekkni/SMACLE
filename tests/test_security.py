@@ -283,4 +283,18 @@ check(off == [] and len(asked_remote) == 1 and "identify" in sm.NOTICES,
 check("function fullSize" in sm.GEN_PAGE and 'onclick="fullSize(event)"' in sm.GEN_PAGE
       and 'indexOf("/api/gen/image") < 0) return' in sm.GEN_PAGE and "animation" not in sm.GEN_PAGE.split(".lightbox {")[1].split("}")[0],
       "a click on the finished image shows it full size (no animation); the live preview is not opened")
+
+# 0.74.1: right after Start, Vast.ai still reports the instance as stopped; the screen says "starting" (not a Start
+# button again, as seen on 28 Nov 2026), using intended_status the way Vast.ai's own CLI does
+real_get = sm.get_instances
+sm.get_instances = lambda: [{"id": 1, "intended_status": "running", "actual_status": "exited"},
+                            {"id": 2, "intended_status": "running", "actual_status": "running"},
+                            {"id": 3, "intended_status": "stopped", "actual_status": "running"},
+                            {"id": 4, "intended_status": "stopped", "actual_status": "exited"}]
+rows = {r["id"]: r for r in sm.ui_instances()}
+sm.get_instances = real_get
+check([rows[k].get("on_way") for k in "1234"] == ["starting", None, "stopping", None]
+      and rows["1"]["status"].startswith("starting") and rows["2"]["running"] and 'i.on_way ?' in sm.UI_PAGE,
+      "an instance on its way is shown as starting / stopping, with no Start button meanwhile: %r"
+      % [(k, rows[k]["status"]) for k in "1234"])
 finish()
