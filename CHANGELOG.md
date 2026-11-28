@@ -14,7 +14,10 @@ Version numbers: MAJOR.MINOR.PATCH
     and 150 pixels; "Delete on instance" measured at 140), the gaps 6 instead of 8 pixels, the names 14 pixels, and the
     tick-box column 26 pixels for the larger boxes of 0.76.3.
 - Tested: 1 new check (failed on 0.76.4), 299 in all. Looked at in a headless browser with long names, at 1000 and
-  700 pixels wide. Not yet seen on a real instance.
+  700 pixels wide.
+- Seen on a real instance (28 November 2026, by the author): the shortened names and file names, the list now easy
+  to scan. Some names still take two lines; that is where the line is drawn (the author: not overdoing it). Seen
+  earlier that day (0.76.2 / 0.76.3): a set of 8 models saved with the models on the instance, and their grey ticks.
 
 ## 0.76.4 - 28 November 2026
 - Main screen, model list (the author, 28 November 2026, after trying 0.76.3 on a real instance): with **Show** on
