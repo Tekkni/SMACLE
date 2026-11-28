@@ -213,7 +213,7 @@ learns which models someone has). Together with: the stand-in's mirror following
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: other GPU providers besides Vast.ai (the author, 28 Nov): only when users ask for it, and then the author wants some sponsorship for that work first; until then SMACLE stays Vast.ai only. Run one prompt through several models in SMACLE Generate (the author, 24 Nov): a chosen selection, or
+Parked ideas: a clearer model management (the author, 28 Nov, after testing sets in 0.76.x): today one list is the library, the instance's status and the download selection at once, so a tick means different things per row. Two ways out were named: the set is the only selection (one meaning for a tick, no greyed-out boxes, "Download what's missing"), or a page of its own for models. Only when users ask for it structurally; the hope is that this moves to Stability Matrix one day. SMACLE on its own must keep working, kept basic. Other GPU providers besides Vast.ai (the author, 28 Nov): only when users ask for it, and then the author wants some sponsorship for that work first; until then SMACLE stays Vast.ai only. Run one prompt through several models in SMACLE Generate (the author, 24 Nov): a chosen selection, or
 all models of one kind (for example 12 Anima checkpoints), with one fixed seed for a fair comparison or a random seed
 each; to grow later into something like an X/Y/Z plot (comparing models, samplers, CFG and the like side by side).
 Mind the cost: show the estimate first (see the parked batch estimate), and rule 5 (the prompt is never logged).
