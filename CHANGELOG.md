@@ -5,6 +5,15 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.77.2 - 29 November 2026
+- Seen by the author on a real launch from Stability Matrix (0.77.1): only the stand-in's first line had its mark;
+  SMACLE's own lines during the start ("SMACLE 0.77.1, package mode", "Starting ComfyUI …", the launch options, the
+  tunnel, the mirror and the diffusion models, "ComfyUI uses: …") had none, because package mode switched the marks on
+  only once ComfyUI's log followed. Now from SMACLE's first line on, and a failure's one sentence on standard error
+  (exit code 1) starts with the mark too. The line before ComfyUI's log now says the lines start with "<< [instance]".
+- Tested: 2 new checks (both failed on 0.77.1; the first in the simulated launch from start to ready line), 320 in
+  all. Not yet seen in Stability Matrix.
+
 ## 0.77.1 - 29 November 2026
 - **Who says what in the launcher's console** (package mode; the author, 29 November 2026: SMACLE's lines should stand
   out). Colours are not possible there: Stability Matrix's console removes colour codes (read in its source,

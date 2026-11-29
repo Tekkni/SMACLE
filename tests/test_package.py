@@ -127,6 +127,13 @@ while time.time() < deadline and "PRIVATE-WORKFLOW-TEXT" not in console.getvalue
 text = console.getvalue()
 check(ready in text.splitlines(), "the ready line is printed once ComfyUI answers through the tunnel")
 check(text.count("To see the GUI go to") == 1, "ComfyUI's own ready line does not reach the launcher")
+# 0.77.1 (seen by the author on a real launch, 29 November 2026: only the stand-in's first line had its mark): the
+# console is marked from SMACLE's first line on, not only once ComfyUI's log follows
+_before_ready = [l for l in text[:text.index(ready)].split("\n") if l.strip()]
+check(_before_ready and all(l.startswith(sm.MARK_SMACLE) for l in _before_ready)
+      and any("Private tunnel" in l for l in _before_ready),
+      "every line SMACLE prints before the ready line carries its mark: %r" % [l for l in _before_ready
+                                                                             if not l.startswith(sm.MARK_SMACLE)][:3])
 check(before == [("7", port)] and text.index("Private tunnel") < text.index(ready),
       "the stand-in's hook runs after ComfyUI answers, before the ready line")
 check("<< [instance] got prompt PRIVATE-WORKFLOW-TEXT" in text and "PRIVATE-WORKFLOW-TEXT" not in log.getvalue()
@@ -144,6 +151,7 @@ try:
     check(False, "no instance: package mode should stop")
 except SystemExit as err:
     check("No running Vast.ai instance" in str(err.code), "no running instance: a clear sentence, exit code 1")
+    check(str(err.code).startswith(sm.MARK_SMACLE), "that sentence carries SMACLE's mark too (0.77.1): %r" % err.code)
 
 # 7. smacle_sm: the Anima link (for Stability Matrix's UNETLoader), run in a local bash; 0.12.0: the mirror's
 # embeddings and custom nodes come from ComfyUI's own folders on Vast.ai's template (they were looked for in

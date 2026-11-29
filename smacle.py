@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.77.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.77.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -7828,7 +7828,23 @@ def unused_launch_options(argv, used):
 
 def run_package(argv, before_ready=None):
     """Package mode (see the contract above). before_ready(instance_id, port) runs after ComfyUI answers and
-    before the ready line; the stand-in smacle_sm uses it for its temporary mirror."""
+    before the ready line; the stand-in smacle_sm uses it for its temporary mirror. The console is marked from
+    SMACLE's first line on (0.77.1; until then only once ComfyUI's log followed), and a failure's one sentence on
+    standard error carries the mark too."""
+    plain_stdout = sys.stdout
+    if not isinstance(plain_stdout, _TickerConsole):
+        sys.stdout = _TickerConsole(plain_stdout)
+    try:
+        return _run_package(argv, before_ready)
+    except SystemExit as err:
+        if isinstance(err.code, str):
+            raise SystemExit(mark_smacle(err.code)) from None
+        raise
+    finally:
+        sys.stdout = plain_stdout
+
+
+def _run_package(argv, before_ready):
     port = launch_port(argv)
     print("SMACLE %s, package mode, port %d." % (VERSION, port), flush=True)
     try:
@@ -7896,10 +7912,8 @@ def run_package(argv, before_ready=None):
               % (attention_text(name, fell_back) or "not known yet; its log does not say"), flush=True)
     except (Exception, SystemExit):
         print("[SMACLE] Which attention ComfyUI uses could not be read from its log.", flush=True)
-    print("ComfyUI's log on the instance follows below (lines start with [instance]; shown here, not kept in "
-          "terminal.txt).", flush=True)
-    plain_stdout = sys.stdout
-    sys.stdout = _TickerConsole(plain_stdout)
+    print("ComfyUI's log on the instance follows below (lines start with %s; shown here, not kept in "
+          "terminal.txt)." % MARK_INSTANCE.strip(), flush=True)
     threading.Thread(target=follow_log, args=(iid,), daemon=True).start()
     threading.Thread(target=package_clean, args=(iid,), daemon=True).start()
     threading.Thread(target=cost_ticker, args=(iid,), daemon=True).start()
@@ -7909,7 +7923,6 @@ def run_package(argv, before_ready=None):
     except KeyboardInterrupt:
         proc.terminate()
     print("Tunnel closed (ssh exit code %s). ComfyUI keeps running on the instance." % proc.returncode, flush=True)
-    sys.stdout = plain_stdout
     return proc.returncode
 
 
