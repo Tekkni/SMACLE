@@ -15,8 +15,9 @@ Version numbers: MAJOR.MINOR.PATCH
   of the author's, 22 November 2026).
 - Tested: 4 new checks in `test_model_sets.py` (they failed on 0.78.0), 332 in all. In a headless browser with 30
   made-up models: "cat" showed the two cat models with "2 models matching ...", "anima" also found a model by its
-  base model, "zebra" said that nothing matches, and Select all / Deselect all sent only the two matches. Not yet
-  seen by the author.
+  base model, "zebra" said that nothing matches, and Select all / Deselect all sent only the two matches.
+- Seen working by the author (29 November 2026): "rcan" with Show on "on the instance" found the one upscaler,
+  with "1 model matching ..." under it.
 
 ## 0.78.0 - 29 November 2026
 - **CLIP Vision as a type in the model list** (the author, 29 November 2026). Stability Matrix's image-to-video tab
