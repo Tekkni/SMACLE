@@ -156,7 +156,8 @@ Open puzzles:
 - 29 Nov: Wan 2.2 image-to-video from Inference through the stand-in failed: Stability Matrix names the uploaded
   input image `Inference\<name>` (Windows path), which ComfyUI on Linux cannot find, and it needed a CLIP Vision model
   (a type in SMACLE's list since 0.78.0). Stability Matrix's side: docs/DEVELOPER_BRIEF.md B12; the input images left
-  on the instance: B13, to be decided with the developers.
+  on the instance: B13, to be decided with the developers. The author waits for the developers (B7, B12, B13 and the
+  question under B7) before going on with SMACLE's side of these (29 Nov).
 - 22 Nov, solved: Inference offered Anima models the instance no longer had, because the stand-in's mirror had
   forgotten two empty stand-ins from 18 Nov (not in `.smacle_mirror.json`); since 0.13.4 empty model files are
   cleaned up anyway (seen working). After downloading the Anima checkpoint to the instance, Inference made images

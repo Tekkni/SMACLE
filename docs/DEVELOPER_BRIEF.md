@@ -275,7 +275,8 @@ All of A is done or dropped (20 November 2026).
    Read in 2.17.0 (SOURCE_REFERENCES 39-40): "Auto" takes an Anima file whose name lacks "anima" as a word of its own,
    and that has no `.cm-info.json` with BaseModel "Anima", for a plain checkpoint, so no clip type is set. The
    stand-in writes that file since 0.16.0; with a real package, Stability Matrix could ask the connected ComfyUI (or
-   the package) for the base model instead.
+   the package) for the base model instead. Passed on to the developers on 28 November 2026, with how ComfyUI
+   tells Anima by its weight names and the remote side (SOURCE_REFERENCES 43-47); their answer: useful.
    Also on 22 November 2026, an Anima "all-in-one" checkpoint (its own VAE and a slightly altered Qwen3-0.6b text
    encoder inside, per its maker): with Workflow "Auto", Inference detected "Default / Checkpoint", sent
    CheckpointLoaderSimple, and ComfyUI loaded model, text encoder (1136 MB, fp16, from the file itself) and VAE from
@@ -291,12 +292,22 @@ All of A is done or dropped (20 November 2026).
    (not tested), break Inference with Anima.
 7. Inference keeps models that exist only on the remote ComfyUI, and works with packages that are not ComfyUI
    (`IsInferenceCompatible`). In progress on their side.
+   **A question for the developers (29 November 2026).** Your list of 29 November says that on your current code
+   the checkpoint list is kept while connected, but diffusion models, text encoders, VAEs and upscalers are not. In
+   public `main` (3e85ca6) we read otherwise: `ResetToLocal` keeps server-only entries while connected for the UNet
+   list (`InferenceClientManager.cs` 742-748), the text encoder list (750-756) and the upscaler list (793-800); only
+   the VAE list is local-only (`vaeModelsSource.EditDiff`, 703-706). The same was passed on for 2.17.0 on
+   28 November (SOURCE_REFERENCES 45). Do you mean another place, or does your current code differ? Read, not run;
+   SOURCE_REFERENCES 45 waits for the answer.
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
 9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
    go entirely.
 10. Stability Matrix's model browser downloading to the instance when SMACLE is the backend ("Open questions").
 11. The SMACLE package class in C# (installs the repository, starts `smacle.py --port`, waits for the ready line):
-    the developers welcome a pull request; it needs B7. Then the `main.py` swap and `smacle_sm` go.
+    it needs B7. Then the `main.py` swap and `smacle_sm` go. The developers offered to take a pull request; the
+    author leaves the class to them (29 November 2026). Their order, as they gave it on 29 November: B7 first (both
+    halves), then the package class, B9 and B8 later. A package needs the repository to be public, since Stability
+    Matrix installs packages from GitHub; that is the author's decision.
 12. **Image-to-video (and every other input image) against a ComfyUI on Linux** (seen by the author on 29 November
     2026, Wan 2.2 image-to-video from Inference through the stand-in; SOURCE_REFERENCES 50-51). The upload works:
     the image reaches the instance's `input/Inference/` through ComfyUI's `/upload/image`. But `LoadImage` is then told
