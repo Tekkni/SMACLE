@@ -126,8 +126,10 @@ Version numbers: MAJOR.MINOR.PATCH
   in your own list is never removed. The log says what was removed and how much was freed. Whether the template puts
   them back at a later start was not checked; the removal then simply runs again.
 - Tested: 3 new checks with a simulated instance (off by default; a sample in your own list stays; the SD 1.5 link
-  goes without touching the file it points at; SDXL Turbo goes with a line in the log), 254 in all. Not yet seen on a
-  real instance.
+  goes without touching the file it points at; SDXL Turbo goes with a line in the log), 254 in all.
+- Seen on a real instance (29 November 2026, by the author, package mode through the stand-in, SMACLE 0.76.6): "Removed
+  the template's sample model(s) from instance …: sd_xl_turbo_1.0_fp16.safetensors, v1-5-pruned-emaonly-fp16.safetensors
+  (6.9 GB freed)", together with RES4LYF's install and one restart of ComfyUI for it.
 
 ## 0.73.1 - 27 November 2026
 - Main screen, model list: the file size has a column of its own, in bold, instead of after the file name (the
