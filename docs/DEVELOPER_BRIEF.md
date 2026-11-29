@@ -308,12 +308,18 @@ All of A is done or dropped (20 November 2026).
     author leaves the class to them (29 November 2026). Their order, as they gave it on 29 November: B7 first (both
     halves), then the package class, B9 and B8 later. A package needs the repository to be public, since Stability
     Matrix installs packages from GitHub; that is the author's decision.
-12. **Image-to-video (and every other input image) against a ComfyUI on Linux** (seen by the author on 29 November
-    2026, Wan 2.2 image-to-video from Inference through the stand-in; SOURCE_REFERENCES 50-51). The upload works:
-    the image reaches the instance's `input/Inference/` through ComfyUI's `/upload/image`. But `LoadImage` is then told
-    `Inference\<name>.png` (`Path.Combine` on Windows), and ComfyUI on Linux looks for one file with a backslash in
-    its name: "Invalid image file: Inference\c97....png". Probably one line: build that name with `/` (Windows
-    accepts it too), in `ComfyNodeBuilderExtensions.cs` 129 and, for the mask, 185-186. SMACLE cannot fix this
+12. **Every input image against a ComfyUI on Linux: image-to-video, ControlNet, IP-Adapter, image-to-image**
+    (seen by the author on 29 November 2026, Wan 2.2 image-to-video from Inference through the stand-in;
+    SOURCE_REFERENCES 50-51). The upload works: the image reaches the instance's `input/Inference/` through
+    ComfyUI's `/upload/image`. But `LoadImage` is then told `Inference\<name>.png`, and ComfyUI on Linux looks for one
+    file with a backslash in its name: "Invalid image file: Inference\c97....png". The name is built with
+    `Path.Combine` in two helpers: `ImageSource.GetHashGuidFileNameCached("Inference")` (`Models/ImageSource.cs`
+    309-312), used by image-to-video (`InferenceImageToVideoViewModel.cs` 73, the job that failed), SVD
+    image-to-video (`InferenceSvdImageToVideoViewModel.cs` 142), ControlNet (`ControlNetCardViewModel.cs` 113,
+    `Modules/ControlNetModule.cs` 51) and IP-Adapter (`Modules/IPAdapterModule.cs` 48); and
+    `ComfyNodeBuilderExtensions.cs` 129 and 185-186 (image-to-image and its mask). A `/` in those two places would
+    fix all of them (Windows accepts it too). *Correction of 29 November 2026: this item first named only
+    `ComfyNodeBuilderExtensions.cs`; the image-to-video job goes through `ImageSource.cs`.* SMACLE cannot fix this
     without changing the workflow on its way or patching ComfyUI on the instance, which it does not do (rule 5).
     The same job also needed a CLIP Vision model on the instance (SOURCE_REFERENCES 49); SMACLE can download one
     since 0.78.0. Inference's own download entries in that list would go to the local Models folder instead (B10).

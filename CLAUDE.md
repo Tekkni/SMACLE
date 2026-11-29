@@ -49,7 +49,7 @@ unnecessary). Do not build anything for it or assume it.
 
 - **No assumptions about other people's code.** A statement about Stability Matrix, ComfyUI, Vast.ai or Civitai
   names the file, line and commit (or the documentation page), and is checked by searching the source, not recalled.
-  Add it to `docs/SOURCE_REFERENCES.md`. This project's assistant has been wrong before; seven corrections are listed
+  Add it to `docs/SOURCE_REFERENCES.md`. This project's assistant has been wrong before; eight corrections are listed
   there. The public Stability Matrix repository is not the build the author runs (a development build; 2.17.0-dev.3+812b9d8
   until it updated itself on 13 November 2026): say so.
 - Keep three things apart in every report: verified on a real instance / tested with a simulated instance / read in
