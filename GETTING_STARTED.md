@@ -45,6 +45,9 @@ instances with their cost per hour; **Start** and **Stop** are there too.
 Models: paste a Civitai or Hugging Face link in the model list on the main screen and press **Download selected to
 instance**. SMACLE puts each file in the right one of ComfyUI's own `models` folders.
 
+A long list? Type a word of a model's name, file name, base model or type in **Find in your list** above it; only
+the models that contain it stay in view, and Select all and Deselect all then work on those.
+
 Sets: tick the models you always want, type a name next to **Save as set** and press it. The models already on your
 instance go into the set as well. With **Show** on "on the instance" their tick boxes are greyed out (nothing to
 download there); with **Show** on "all" you can tick them like the others. **Tick this set** ticks those models again in one

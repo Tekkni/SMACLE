@@ -30,7 +30,7 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   stops an idle instance after a time you choose (only while SMACLE runs; a generation or a download counts as work).
 - **Models**: paste a Civitai or Hugging Face link and the model joins your list; tick models and download them into
   ComfyUI's own folders, with progress and speed. The list shows what is on the instance and what is not
-  (**Show**, **Sort**), and how much room is left. Before a download SMACLE compares Civitai's fingerprint of the file
+  (**Show**, **Sort**, and a search box), and how much room is left. Before a download SMACLE compares Civitai's fingerprint of the file
   with what is already there, so the same file is never downloaded twice. Checkpoints SMACLE does not know are
   identified at Civitai by their fingerprint (can be switched off). **Sets**: save a selection under a name and tick
   it again with one click; one **default set** is ticked by itself on a new instance (downloading stays your click).

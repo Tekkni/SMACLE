@@ -155,4 +155,17 @@ check('const view = mEdit ? "all" : mFilter' in sm.UI_PAGE and "mEdit.first.has"
 check("const ticked = m => mEdit ? mEdit.ids.has(m.id) : !!m.selected" in sm.UI_PAGE
       and "ordered.filter((m, i) => i < 10 || ticked(m))" in sm.UI_PAGE and "ticked further down" in sm.UI_PAGE,
       "folded in, the list keeps every ticked model, also past the first 10, and says how many")
+# 0.79.0 (the author, 29 November 2026: "a text filter; with 2000 models you want to find a 'Cat Tower' easily"):
+# a search box over the model list. Select all and Deselect all work on what it shows.
+sm.set_settings(models=[entry("a", True), entry("b", True), entry("c", True)], model_sets=[], standard_set="")
+target["id"] = None
+sm.ui_models_select_all({"selected": False, "ids": ["b"]})
+check(ticked() == ["a", "c"], "Deselect all with a search on unticks only the models it shows: %r" % ticked())
+sm.ui_models_select_all({"selected": False})
+check(ticked() == [], "without a search Deselect all unticks everything, as before")
+check('id="m-search"' in sm.UI_PAGE and "function mFound(" in sm.UI_PAGE and ".filter(m => mFound(m, words))" in sm.UI_PAGE
+      and "selected: false, ids:" in sm.UI_PAGE,
+      "the main screen has a search box over the model list, and Select all / Deselect all follow it")
+check("mSearch = \"\"; document.getElementById(\"m-search\").value = \"\"" in sm.UI_PAGE and 'mFilterSet("all")' in sm.UI_PAGE,
+      "adding a link clears the search and sets Show to all, so the new model is always in sight")
 finish()

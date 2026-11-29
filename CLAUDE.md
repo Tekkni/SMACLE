@@ -91,7 +91,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.78.0 (CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.79.0 (a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -240,9 +240,7 @@ reports the instance as stopped, so the user sees the confirmation without press
 When SMACLE runs as a package, models downloaded with Stability Matrix's own model browser should land
 on the instance (the author, 22 Nov): a user who works through Stability Matrix must never have to do things outside
 it. How is open: something on top of SMACLE's process that catches the browser's downloads, or simpler; needs
-Stability Matrix's side too (B10 in docs/DEVELOPER_BRIEF.md). Adding a link to the model list in SMACLE's main screen resets the list's filters (the "Show" filter,
-`#m-filter`, remembered in the browser as `smacle-model-filter`), so the new model is always shown (the author, 22 Nov:
-with a filter on, a new entry can be hidden). The clean-up's console line says "(the launcher keeps its own copy)"; clearer wording wanted (the
+Stability Matrix's side too (B10 in docs/DEVELOPER_BRIEF.md). The clean-up's console line says "(the launcher keeps its own copy)"; clearer wording wanted (the
 author, 22 Nov; suggested: "(already copied to your PC by the launcher)"; package mode is meant for any launcher, so
 not Stability Matrix's own words). A clean-up time people can set (the author, 22 Nov), in whole minutes only (no seconds): for SMACLE
 through Stability Matrix a launch argument (Extra Launch Arguments, like `--smacle-no-mirror`; today
@@ -274,7 +272,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py` and `test_logs.py`, 328 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py` and `test_logs.py`, 332 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

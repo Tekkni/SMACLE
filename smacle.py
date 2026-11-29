@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.78.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.79.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3645,15 +3645,17 @@ def ui_models_undo_remove():
 
 def ui_models_select_all(body):
     """Untick every model, or tick the ones the screen names: those not on the instance yet. Ticking leaves the other
-    models as they are: a model on the instance keeps its hidden tick (0.66.0; until 0.76.1 Select all removed it)."""
+    models as they are: a model on the instance keeps its hidden tick (0.66.0; until 0.76.1 Select all removed it).
+    Unticking with "ids" (0.79.0: a search in the list is on) unticks only those."""
     on = bool(body.get("selected"))
     ids = set(body.get("ids") or [])
+    only = "ids" in body
 
     def change(models):
         for m in models:
-            if not on:
+            if not on and (not only or m["id"] in ids):
                 m["selected"] = False
-            elif m["id"] in ids:
+            elif on and m["id"] in ids:
                 m["selected"] = True
     _change_models(change)
 
@@ -6415,7 +6417,7 @@ UI_PAGE = r"""<!doctype html>
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button.danger { color:var(--bad); }
   button:disabled { opacity:.5; cursor:default; }
-  input[type=password], input[type=text] { font:inherit; padding:6px 10px; border-radius:7px;
+  input[type=password], input[type=text], input[type=search] { font:inherit; padding:6px 10px; border-radius:7px;
            border:1px solid var(--line); background:var(--bg); color:var(--ink); width:100%; }
   .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
   .muted { color:var(--muted); font-size:13px; }
@@ -6550,6 +6552,9 @@ UI_PAGE = r"""<!doctype html>
     </div>
     <details id="m-details" style="margin-top:10px">
       <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
+      <div class="row" style="margin:8px 0 0">
+        <input id="m-search" class="grow" type="search" placeholder="Find in your list: name, file name, base model or type"
+          title="Shows only the models that contain all these words; Select all and Deselect all then work on those" oninput="mSearchSet(this.value)"></div>
       <div class="row" style="margin:8px 0 0">
         <button title="Ticks every model that is not on the instance yet (with Show: all, also the ones that are; nothing is downloaded twice)" onclick="mSelectAll(true)">Select all</button>
         <button onclick="mSelectAll(false)">Deselect all</button>
@@ -7102,10 +7107,27 @@ function mEditSave(asNew) {
 }
 function mEditStop() { mEdit = null; document.getElementById("m-set-edit-name").value = ""; loadModels(); }
 function mSelectAll(on) {
-  if (mEdit) { mEdit.ids = new Set(on ? ((mState && mState.models) || []).map(m => m.id) : []); loadModels(); return; }
+  // with a search on (0.79.0), Select all and Deselect all work on the models it shows
+  const words = mWords(), all = ((mState && mState.models) || []).filter(m => mFound(m, words));
+  if (mEdit) {
+    if (!words.length) mEdit.ids = new Set(on ? all.map(m => m.id) : []);
+    else all.forEach(m => on ? mEdit.ids.add(m.id) : mEdit.ids.delete(m.id));
+    loadModels(); return;
+  }
   // with Show: all, also the models on the instance (their boxes can be ticked there); nothing is downloaded twice
-  act("models-select-all", on ? { selected: true, ids: ((mState && mState.models) || [])
-    .filter(m => mFilter === "all" || (m.status !== "present" && m.status !== "done")).map(m => m.id) } : { selected: false }).then(loadModels);
+  act("models-select-all", on ? { selected: true, ids: all
+    .filter(m => mFilter === "all" || (m.status !== "present" && m.status !== "done")).map(m => m.id) }
+    : words.length ? { selected: false, ids: all.map(m => m.id) } : { selected: false }).then(loadModels);
+}
+// A search over the list (0.79.0, the author: with 2000 models you want to find one quickly). Every word must occur in
+// the name, the file name, the base model or the type; not remembered, so the list is whole again after a reload.
+let mSearch = "", mSearchT = null;
+function mSearchSet(v) { mSearch = v; clearTimeout(mSearchT); mSearchT = setTimeout(loadModels, 200); }
+function mWords() { return mSearch.toLowerCase().split(/\s+/).filter(Boolean); }
+function mFound(m, words) {
+  if (!words.length) return true;
+  const text = [m.name, m.filename, m.base, m.category].filter(Boolean).join(" ").toLowerCase();
+  return words.every(w => text.includes(w));
 }
 function mSetSave() {
   const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
@@ -7161,9 +7183,11 @@ async function loadModels() {
     // while a set is changed (0.76.6): the whole list, the set's models first (as they were when changing began, so
     // nothing jumps while you click); the Show filter waits until Save or Cancel
     const view = mEdit ? "all" : mFilter;
+    const words = mWords(), found = words.length ? " matching \u201c" + esc(mSearch.trim()) + "\u201d" : "";
     const ordered = s.models.map((m, i) => [m, i]).sort((a, b) =>
         (mEdit ? mEdit.first.has(b[0].id) - mEdit.first.has(a[0].id) : 0) || how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
-      .filter(m => view === "all" || (view === "on") === mHere(m));
+      .filter(m => view === "all" || (view === "on") === mHere(m))
+      .filter(m => mFound(m, words));
     document.getElementById("m-sort").value = mSort;
     document.getElementById("m-filter").value = view;
     document.getElementById("m-filter").disabled = !!mEdit;
@@ -7213,14 +7237,17 @@ async function loadModels() {
         "</div>";
     }).join("") +
     (!ordered.length ? '<div class="muted" style="padding:6px 0">' +
-        (view === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
+        (words.length ? "No model" + (view === "on" ? " on the instance" : view === "off" ? " that is not on the instance" : " in your list") +
+          " matches \u201c" + esc(mSearch.trim()) + "\u201d."
+        : view === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
     (ordered.length > 10
       ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
-        (mShowAll ? "Showing all " + ordered.length + " models." : "Showing the first 10 of " + ordered.length + " models" +
+        (mShowAll ? "Showing all " + ordered.length + " models" + found + "." : "Showing the first 10 of " + ordered.length + " models" + found +
           (extra ? ", and the " + extra + " ticked further down." : ".")) +
         "</span>" +
         '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + ordered.length) + "</button></div>"
-      : "");
+      : ordered.length && words.length ? '<div class="muted" style="border-top:1px solid var(--line); padding-top:8px">' +
+        ordered.length + (ordered.length === 1 ? " model" : " models") + found + ".</div>" : "");
   }
   const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
   const total = sel.reduce((a, m) => a + (m.size || 0), 0);
@@ -7245,7 +7272,12 @@ async function loadModels() {
 async function addModel() {
   const box = document.getElementById("m-link");
   say("Looking it up…", "ok");
-  try { await act("models-add", { link: box.value }); box.value = ""; } catch (e) {}
+  try {
+    await act("models-add", { link: box.value }); box.value = "";
+    // the new model is always in sight (the author, 22 November 2026): no search, Show back to all
+    mSearch = ""; document.getElementById("m-search").value = "";
+    if (mFilter !== "all") { mFilterSet("all"); return; }
+  } catch (e) {}
   loadModels();
 }
 async function downloadModels() {

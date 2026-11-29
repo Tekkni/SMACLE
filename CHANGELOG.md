@@ -5,6 +5,19 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.79.0 - 29 November 2026
+- **A search box over the model list** (the author, 29 November 2026: "with 2000 models you want to find a 'Cat
+  Tower' easily"). Main screen, Models, on its own line above Select all: "Find in your list". Every word typed must
+  occur in a model's name, file name, base model or type ("wan low" finds "Wan 2.2 low"). It works together with
+  Show and Sort, folded in or not, and while a set is changed. Select all and Deselect all then work on the models
+  it shows. The line under the list says how many match. Not remembered: after a reload the list is whole again.
+- Adding a link clears the search and sets Show back to "all", so the new model is always in sight (a parked wish
+  of the author's, 22 November 2026).
+- Tested: 4 new checks in `test_model_sets.py` (they failed on 0.78.0), 332 in all. In a headless browser with 30
+  made-up models: "cat" showed the two cat models with "2 models matching ...", "anima" also found a model by its
+  base model, "zebra" said that nothing matches, and Select all / Deselect all sent only the two matches. Not yet
+  seen by the author.
+
 ## 0.78.0 - 29 November 2026
 - **CLIP Vision as a type in the model list** (the author, 29 November 2026). Stability Matrix's image-to-video tab
   asks for a CLIP Vision model with Wan and takes its list from ComfyUI's `models/clip_vision` on the instance
