@@ -18,6 +18,42 @@ documents only: no settings, no keys, no personal data, no working notes. The cu
 SMACLE lets you use a ComfyUI that runs on a rented Vast.ai GPU from your own Windows PC, through a private SSH
 tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's Inference.
 
+## What SMACLE does
+
+You rent an instance by hand on the Vast.ai website; SMACLE does the rest from two screens in your browser, both only
+on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a first image.
+
+**The main screen**
+- **Your instances**: start, stop and delete them, open and close the tunnel, restart ComfyUI and read its log. SMACLE
+  puts its own SSH key on your Vast.ai account once; for an instance made before that, one button attaches it.
+- **Costs**: what was spent since SMACLE started, the price per hour, your balance and about how long it lasts. **Automatic stop**
+  stops an idle instance after a time you choose (only while SMACLE runs; a generation or a download counts as work).
+- **Models**: paste a Civitai or Hugging Face link and the model joins your list; tick models and download them into
+  ComfyUI's own folders, with progress and speed. The list shows what is on the instance and what is not
+  (**Show**, **Sort**), and how much room is left. Before a download SMACLE compares Civitai's fingerprint of the file
+  with what is already there, so the same file is never downloaded twice. Checkpoints SMACLE does not know are
+  identified at Civitai by their fingerprint (can be switched off). **Sets**: save a selection under a name and tick
+  it again with one click; one **default set** is ticked by itself on a new instance (downloading stays your click).
+- **ComfyUI extras**: RES4LYF's samplers and schedulers (opt-in, one fixed version), the attention to use, and
+  removing the template's sample models (opt-in; frees about 7 GB).
+- **Advanced**: a logs page with every log on one page (SMACLE's own and the instance's), kept apart and refreshed
+  by itself.
+
+**SMACLE Generate** (text to image)
+- Model, LoRAs (with sliders for slider LoRAs), sampler, size, seed and batch, and **Upscale with** an upscale model.
+- **Maker's notes**: what the maker wrote on the model's Civitai page, read-only, and **Use these settings** for the
+  values of the maker's example images.
+- A **calm live preview** (at most one picture a second, soft fade; can be switched off).
+- **Where your images go**: **Straight to this PC** (nothing is written on the instance) or **Via the instance**
+  (removed there once they are home), with or without the settings saved inside the image. SMACLE Generate removes
+  its own finished jobs from ComfyUI's job history, and a tick box keeps your prompts out of SMACLE's settings (an
+  image still carries its prompt when the settings are saved inside it).
+
+**Stability Matrix's Inference** (package mode, for now through the stand-in `smacle_sm`): you start the instance in
+SMACLE's main screen, then launch from Stability Matrix; SMACLE finds the running instance, opens the tunnel and
+waits for ComfyUI, and Inference works with the ComfyUI on the instance. In the
+launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]`), with a cost line at the bottom.
+
 ## What is in this folder
 
 | File | What it is |
@@ -25,13 +61,15 @@ tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's 
 | `smacle.bat` | Double-click to start SMACLE (Windows). |
 | `smacle.sh` | The same for Linux: double-click it (mark it as executable first); its first start also puts SMACLE in the applications menu. |
 | `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
-| `smacle_sm.py`, `smacle_sm_main.py` | Experiment: Stability Matrix's Inference on the instance, without changing Stability Matrix. |
+| `smacle_sm.py`, `smacle_sm_main.py` | The stand-in ("SMACLE for Stability Matrix"), temporary: Stability Matrix's Inference on the instance without changing Stability Matrix, until there is a real package. Its versions are in `CHANGELOG_SM.md`. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. |
 | `docs/SOURCE_REFERENCES.md` | Every statement about Stability Matrix's and Vast.ai's source code, with file, line, commit, how it was checked, and what was corrected. |
 | `CLAUDE.md` | Project context for an AI assistant (Claude reads this file by itself when it works in the repository). |
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
+| `tests/` | Automated checks with a simulated instance; GitHub runs them on every push (`tests/README.md`). |
+| `LICENSE` | GNU AGPL v3. |
 
 SMACLE creates these while running; none of them is in this folder: `%USERPROFILE%\.smacle\` (your API key, SSH
 key, tokens and settings), and next to the program `disclaimer_accepted.txt` and `terminal.txt` (a troubleshooting
@@ -45,16 +83,22 @@ client come from the distribution. macOS was never tried.
 ## What works, and how sure that is
 
 SMACLE works with one kind of instance: **Vast.ai's own "ComfyUI" template** (image `vastai/comfy`). Vast.ai maintains
-it; SMACLE only follows its folders. Tested on real instances from 11 to 21 November 2026:
+it; SMACLE only follows its folders. Tested by the author on real instances from 11 to 29 November 2026:
 
 | | Vast.ai's "ComfyUI" template |
 | --- | --- |
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
-| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview) |
-| Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders) |
+| One lasting SSH connection per instance (0.68.0) | yes, seen (22 November: quick tunnel, no time-out; one quiet day, so not proof that the earlier time-outs are gone) |
+| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November) |
+| Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
+| Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder) |
+| Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
+| Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
+| Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
-| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up) |
+| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
+| Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 
@@ -70,7 +114,8 @@ would also have had to be rebuilt for every Stability Matrix release.
 
 `CHANGELOG.md` says per version what was verified on a real instance, what was only tested with a simulated one,
 and what was not seen yet. Not yet seen at all: Stability Matrix starting `smacle.py --port <port>` itself (it can
-only do so through the stand-in until a real package exists).
+only do so through the stand-in until a real package exists); bringing home images made outside SMACLE Generate on
+the template; the logs page with a real instance's logs.
 
 ## Rules this project keeps
 
@@ -79,7 +124,8 @@ only do so through the stand-in until a real package exists).
 - Keys and tokens are never printed or logged, and are sent only to the site they belong to.
 - What a user types as a prompt is never logged or exported. Nothing is injected into a prompt, and a workflow
   is never changed silently on its way to ComfyUI. SMACLE Generate removes its own finished jobs from ComfyUI's job
-  history on the instance, and a tick box ("Forget my prompts when this screen closes") keeps the prompt off this PC.
+  history on the instance, and a tick box ("Forget my prompts when this screen closes") keeps the prompt out of
+  SMACLE's settings.
 - End users never need a terminal.
 - What SMACLE tells another site about you is kept to what a feature needs. Checkpoints it does not know are looked
   up at Civitai by a fingerprint of the file, without your Civitai token (only when Civitai does not know a file
