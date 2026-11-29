@@ -264,7 +264,13 @@ All of A is done or dropped (20 November 2026).
    `--preview-method none` in the launch options (ComfyUI on the instance restarted without a preview), Inference
    showed no image while sampling, only the finished one; so the build does not ask per job.
 3. The interrupt registration left behind after a failed run (SOURCE_REFERENCES 27-30): a suspicion from reading the
-   source that affects every Stability Matrix user; worth a look.
+   source that affects every Stability Matrix user; worth a look. Seen again on 29 November 2026 (Anima from
+   Inference through the stand-in), after several runs that failed with "clip input is invalid: None" (B4, a node
+   error, one of the ways out in SOURCE_REFERENCES 28): every press of Generate brought a "Global interrupt (no prompt_id specified)" in ComfyUI's log, and once it came right after
+   "got prompt", the run was stopped ("Processing interrupted") and Stability Matrix said "did not receive output
+   images". Stop and Launch of the package did not help; closing Stability Matrix entirely and starting it again did,
+   at once. That fits a registration that lives in Inference itself, not in the package (still not confirmed in the
+   code). SMACLE sends `/interrupt` only when someone presses Stop in SMACLE Generate (`ui_gen_stop`).
 4. The Anima workflow choice and the model loader getting out of step (SOURCE_REFERENCES 23-26). Seen
    again on 18 November 2026: after loading an image into Inference, the checkpoint was detected wrongly and the job
    failed at once ("clip input is invalid: None"); switching the choice from Anima to Auto and back to Anima set
@@ -277,6 +283,14 @@ All of A is done or dropped (20 November 2026).
    stand-in writes that file since 0.16.0; with a real package, Stability Matrix could ask the connected ComfyUI (or
    the package) for the base model instead. Passed on to the developers on 28 November 2026, with how ComfyUI
    tells Anima by its weight names and the remote side (SOURCE_REFERENCES 43-47); their answer: useful.
+   Seen again on 29 November 2026, the same evening as B3's: an Anima checkpoint went out through
+   CheckpointLoaderSimple ("no CLIP/text encoder weights in checkpoint", "clip input is invalid: None") while Workflow
+   said Anima, and Anima -> Auto -> Anima did not help this time, several tries. Stop and Launch of the package did:
+   after it, the text encoder was loaded on its own again (the Anima route). This stood on its own: the image-to-video
+   runs of that day (B12) were much earlier, and Stability Matrix had been started again since. The runs that failed
+   here are the kind that leave B3's interrupt behind, which fits B3 following. After the full restart of Stability
+   Matrix, a long run of text-to-image images while switching between three Anima checkpoints went without trouble
+   (the author, 29 November 2026; observations, not traced in the code).
    Also on 22 November 2026, an Anima "all-in-one" checkpoint (its own VAE and a slightly altered Qwen3-0.6b text
    encoder inside, per its maker): with Workflow "Auto", Inference detected "Default / Checkpoint", sent
    CheckpointLoaderSimple, and ComfyUI loaded model, text encoder (1136 MB, fp16, from the file itself) and VAE from
