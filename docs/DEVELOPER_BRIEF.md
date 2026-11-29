@@ -36,6 +36,9 @@ Files on the user's PC: `%USERPROFILE%\.smacle\` holds the Vast.ai API key, SMAC
 - **SMACLE Generate**: model, prompt, negative prompt, several LoRAs (trigger words from Civitai, slider LoRAs), embeddings, optional separate text encoder and VAE (Anima-type checkpoints have none inside), sampler settings, batches, live preview over ComfyUI's websocket, stop. The workflow is built in code per generation, as SM does. Suggested settings per base model say where they come from (model cards are linked).
 - **Models**: a model list (Civitai, Hugging Face or direct links; import of a `models.conf` list or of links in text) that is downloaded straight onto the instance into ComfyUI's own `models/<folder>` folders. A small downloader runs on the instance (4 range connections, resume, a silent connection is dropped after 30 s and resumed with a fresh signed link). A test download from Civitai reached 17.6 MB/s. Cancel, "Stop all downloads", checks for free disk space, and a check before deleting an instance that can identify unknown model files by SHA256 on Civitai.
 - **Civitai panel** in Generate: search and browse (with the API key: your favourites), filter by base model and type, "Get" adds and downloads.
+- **Since then** (up to 0.79.0, 29 November 2026): README.md ("What SMACLE does", and "What works, and how sure
+  that is" with what was verified on real instances) and CHANGELOG.md keep the up-to-date list; this list is not
+  repeated here.
 
 ## The instance: Vast.ai's ComfyUI template (the only kind since 0.65.0)
 
@@ -309,8 +312,8 @@ All of A is done or dropped (20 November 2026).
    **A question for the developers (29 November 2026).** Your list of 29 November says that on your current code
    the checkpoint list is kept while connected, but diffusion models, text encoders, VAEs and upscalers are not. In
    public `main` (3e85ca6) we read otherwise: `ResetToLocal` keeps server-only entries while connected for the UNet
-   list (`InferenceClientManager.cs` 742-748), the text encoder list (750-756) and the upscaler list (793-800); only
-   the VAE list is local-only (`vaeModelsSource.EditDiff`, 703-706). The same was passed on for 2.17.0 on
+   list (`InferenceClientManager.cs` 742-748), the text encoder list (750-756) and the upscaler list (793-801); only
+   the VAE list is local-only (`vaeModelsSource.EditDiff`, 704-707). The same was passed on for 2.17.0 on
    28 November (SOURCE_REFERENCES 45). Do you mean another place, or does your current code differ? Read, not run;
    SOURCE_REFERENCES 45 waits for the answer.
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).

@@ -82,7 +82,8 @@ model list (from Comfy-Org's "Wan_2.1_ComfyUI_repackaged" on Hugging Face, folde
 download it to the instance; it gets the type ClipVision by itself. Inference's own download entries in that list
 would put it on your PC instead. Even then, image-to-video does not work this way yet: Stability Matrix names the
 uploaded image with a Windows path that ComfyUI on the instance cannot find ("Invalid image file"); this is with
-Stability Matrix's developers.
+Stability Matrix's developers. By Stability Matrix's source the same goes for ControlNet, IP-Adapter and
+image-to-image in Inference (not tried).
 
 What it does besides the tunnel is explained at the top of `smacle_sm.py` and in `docs/DEVELOPER_BRIEF.md`.
 It puts empty stand-in files in Stability Matrix's own model folders (and removes only those again), so use a
@@ -105,3 +106,6 @@ Stability Matrix installation you keep for this.
 - A download says "no answer, again in 30 s", or "No answer from the instance for … s": the rented machine did not
   answer over SSH for a moment. SMACLE keeps trying by itself; a download that already runs goes on there
   meanwhile. Only after ten minutes without any answer does it give up, and then says so.
+- Inference gives no image any more after a few runs that failed ("did not receive output images", or a
+  "Global interrupt" line in the console before each job): close Stability Matrix entirely and start it again.
+  Stopping and launching the package is not enough (seen on 29 November 2026).
