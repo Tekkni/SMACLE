@@ -17,7 +17,7 @@ Version numbers: MAJOR.MINOR.PATCH
 - Tested: 3 new checks and 1 changed (3 of these 4 failed on 0.77.3), 324 in all. In a headless browser: both lines
   of the sets row stay one line each at the screen's usual width, also with the note and with a 40-character set
   name (the note shortens it).
-- Not seen yet by the author.
+- Seen working by the author (29 November 2026).
 
 ## 0.77.3 - 29 November 2026
 - Main screen, model list (the author, 29 November 2026: "show fewer, but include selected"): folded in, the list
