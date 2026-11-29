@@ -91,7 +91,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 17 November 2026
 
-SMACLE 0.76.6 (sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.0 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.77.0 (a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.0 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -216,7 +216,7 @@ learns which models someone has). Together with: the stand-in's mirror following
 Stability Matrix sees a new link without a new launch (seen on 22 Nov: Animaika, an Anima checkpoint unknown to
 SMACLE, got the plain workflow in Inference and failed with "clip input is invalid: None").
 
-Parked ideas: a clearer model management (the author, 28 Nov, after testing sets in 0.76.x): today one list is the library, the instance's status and the download selection at once, so a tick means different things per row. Two ways out were named: the set is the only selection (one meaning for a tick, no greyed-out boxes, "Download what's missing"), or a page of its own for models. Only when users ask for it structurally; the hope is that this moves to Stability Matrix one day. SMACLE on its own must keep working, kept basic. An advanced UI/UX configurator for SMACLE's main screen (the author, 28 Nov): change elements yourself, such as sizes (like the model section's tick boxes, 0.76.3) and leaving parts out. Off the beaten path, under an "advanced" heading. Other GPU providers besides Vast.ai (the author, 28 Nov): only when users ask for it, and then the author wants some sponsorship for that work first; until then SMACLE stays Vast.ai only. Run one prompt through several models in SMACLE Generate (the author, 24 Nov): a chosen selection, or
+Parked ideas: a clearer model management (the author, 28 Nov, after testing sets in 0.76.x): today one list is the library, the instance's status and the download selection at once, so a tick means different things per row. Two ways out were named: the set is the only selection (one meaning for a tick, no greyed-out boxes, "Download what's missing"), or a page of its own for models. Only when users ask for it structurally; the hope is that this moves to Stability Matrix one day. SMACLE on its own must keep working, kept basic. An advanced UI/UX configurator for SMACLE's main screen (the author, 28 Nov): change elements yourself, such as sizes (like the model section's tick boxes, 0.76.3) and leaving parts out. Off the beaten path, under an "advanced" heading; that heading exists since 0.77.0 (the main screen's Advanced card, with the logs page). Other GPU providers besides Vast.ai (the author, 28 Nov): only when users ask for it, and then the author wants some sponsorship for that work first; until then SMACLE stays Vast.ai only. Run one prompt through several models in SMACLE Generate (the author, 24 Nov): a chosen selection, or
 all models of one kind (for example 12 Anima checkpoints), with one fixed seed for a fair comparison or a random seed
 each; to grow later into something like an X/Y/Z plot (comparing models, samplers, CFG and the like side by side).
 Mind the cost: show the estimate first (see the parked batch estimate), and rule 5 (the prompt is never logged).
@@ -269,7 +269,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py` and `test_model_sets.py`, 301 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py` and `test_logs.py`, 313 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

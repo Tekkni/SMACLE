@@ -36,3 +36,5 @@ jobs:
         run: python tests/test_forget.py
       - name: Sets of models (save, tick, the one for new instances)
         run: python tests/test_model_sets.py
+      - name: The logs page (every log on one page, tokens and prompts hidden)
+        run: python tests/test_logs.py

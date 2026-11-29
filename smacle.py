@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.76.6"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.77.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1498,6 +1498,112 @@ def ui_comfy_log(instance_id):
         "echo '== Custom nodes =='; grep -E 'IMPORT FAILED|seconds: .*custom_nodes' $f | tail -n 15; "
         "echo; echo '== Last lines =='; tail -n 40 $f" % COMFY_LOG)
     return {"log": ANSI_CODES.sub("", out).strip() or "(the log is empty)"}
+
+
+# The logs page (0.77.0, the author's wish, 29 November 2026): every log on one page, each in its own box, opened from
+# the main screen's Advanced card. SMACLE's own log is read from terminal.txt on this PC; the instance's logs come in
+# one SSH command (on the lasting connection), only while the page is open and visible. What is shown is cleaned:
+# your tokens and the Vast.ai key, and anything that looks like a token, become [hidden]; your prompts <prompt>.
+LOG_DIR = "/var/log/portal"          # Vast.ai's template writes its services' logs here (vast-ai/base-image)
+LOGS_LOCAL_LINES = 400
+LOGS_REMOTE_LINES = 200
+LOGS_OTHER_LINES = 60
+LOGS_LINE_MAX = 1000
+LOG_SECTION = "==SMACLE_SECTION "
+_SECRET_PATTERNS = [
+    # token=…, api_key: …, password=… (also OPEN_BUTTON_TOKEN=…, ?token=… in a link)
+    (re.compile(r"(?i)(token|api[_-]?key|access[_-]?key|password|secret)(\s*[=:]\s*)([^\s&'\",;]{6,})"), r"\1\2[hidden]"),
+    (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [hidden]"),
+    (re.compile(r"\bhf_[A-Za-z0-9]{20,}"), "[hidden]"),
+]
+
+
+def _mask_secrets(text):
+    """For showing a log on the screen: your own tokens and key (exact) and token-like text become [hidden]."""
+    known = [_token(kind) for kind in TOKEN_FILES]
+    try:
+        known.append(os.environ.get("VAST_API_KEY", "").strip() or
+                     (KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.is_file() else ""))
+    except OSError:
+        pass
+    for value in sorted({k for k in known if len(k) >= 8}, key=len, reverse=True):
+        text = text.replace(value, "[hidden]")
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _log_for_screen(text):
+    lines = []
+    for line in ANSI_CODES.sub("", text).replace("\r\n", "\n").split("\n"):
+        line = console_safe(line.split("\r")[-1])              # a progress bar keeps only its last state
+        lines.append(line if len(line) <= LOGS_LINE_MAX else line[:LOGS_LINE_MAX] + " …")
+    return _mask_secrets(_hide_prompts("\n".join(lines))).strip("\n")
+
+
+def ui_logs_local(_body=None):
+    """SMACLE's own log on this PC: the last lines of terminal.txt (prompts and your home folder were already left
+    out when it was written)."""
+    try:
+        with open(LOG_FILE, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 512 * 1024))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return {"text": "", "note": "No log yet: SMACLE writes terminal.txt next to smacle.py while it runs."}
+    lines = text.replace("\r\n", "\n").rstrip("\n").split("\n")   # not splitlines(): "\r" is a progress bar's step
+    return {"text": _log_for_screen("\n".join(lines[-LOGS_LOCAL_LINES:])), "file": str(LOG_FILE.name)}
+
+
+def logs_script(log_dir=LOG_DIR):
+    """One command on the instance that prints every log, each after a marker line."""
+    d = shlex.quote(log_dir)
+    log = ("sec \"$1\"; if [ -f \"$d/$1.log\" ]; then tail -n %d \"$d/$1.log\"; "
+           "else echo \"(there is no $1.log)\"; fi" % LOGS_REMOTE_LINES)
+    # ComfyUI first (a wide box), then the small ones two by two: the services, the start, every other log
+    return ("d=%s; sec() { echo '%s'\"$1\"; }; one() { %s; }; one comfyui; "
+            "sec services; (supervisorctl status 2>&1 || echo '(the service list could not be read)') | head -n 40; "
+            "one provisioning; "
+            "for f in \"$d\"/*.log; do [ -f \"$f\" ] || continue; b=$(basename \"$f\" .log); "
+            "case \"$b\" in comfyui|provisioning) continue;; esac; sec \"other:$b\"; tail -n %d \"$f\"; done; true"
+            % (d, LOG_SECTION, log, LOGS_OTHER_LINES))
+
+
+LOG_TITLES = {
+    "services": ("Services on the instance",
+                 "What runs on the instance and whether it is running (supervisorctl status)."),
+    "comfyui": ("ComfyUI on the instance",
+                "ComfyUI's own log: its start, custom nodes that loaded or failed, every job, and errors."),
+    "provisioning": ("Start of the instance",
+                     "What Vast.ai's template did when the instance started: installs and downloads."),
+}
+
+
+def ui_logs_instance(_body=None):
+    """The instance's logs (one SSH command): its services, ComfyUI, its start, and every other log there."""
+    try:
+        iid = _model_target()
+    except UiError:
+        iid = None
+    if not iid:
+        return {"instance": None, "note": "No instance to look at: start one, or open the tunnel to one when "
+                                          "several are running.", "sections": []}
+    code, out = guarded(lambda: run_remote(iid, logs_script(LOG_DIR), timeout=30))
+    sections, current = [], None
+    for line in out.replace("\r\n", "\n").split("\n"):   # not splitlines(): "\r" is a progress bar's step
+        if line.startswith(LOG_SECTION):
+            key = re.sub(r"[^A-Za-z0-9:._-]", "", line[len(LOG_SECTION):])[:60] or "log"
+            name = key.split(":", 1)[-1]
+            title, about = LOG_TITLES.get(key, ("%s (on the instance)" % name,
+                                                "Another service of Vast.ai's template (%s/%s.log)." % (LOG_DIR, name)))
+            current = {"key": key, "title": title, "about": about, "lines": []}
+            sections.append(current)
+        elif current is not None:
+            current["lines"].append(line)
+    if not sections:
+        raise UiError("The instance did not answer with its logs (%s)." % (out.strip()[-160:] or "code %s" % code))
+    return {"instance": iid, "sections": [{"key": s["key"], "title": s["title"], "about": s["about"],
+                                           "text": _log_for_screen("\n".join(s["lines"]))} for s in sections]}
 
 
 def ui_tunnel_state():
@@ -4587,6 +4693,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "outputs-folder": lambda b: ui_save_outputs_folder(b),
     "open-outputs-folder": lambda b: ui_open_outputs_folder(),
     "comfy-log": lambda b: ui_comfy_log(b["id"]),
+    "logs-local": ui_logs_local,
+    "logs-instance": ui_logs_instance,
     "comfy-restart": lambda b: ui_comfy_restart(b["id"]),
     "comfy-live-log": lambda b: ui_comfy_live_log(b["id"]),
     "gen-start": lambda b: ui_gen_start(b),
@@ -4739,6 +4847,9 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._json(ui_instances)
         if self.path == "/api/costs":
             return self._json(ui_costs)
+        if self.path == "/logs":
+            return self._send(200, LOGS_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
         if self.path == "/tekk":
             return self._send(200, TEKK_PAGE.replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML),
                               "text/html")
@@ -4896,6 +5007,150 @@ DISCLAIMER_HTML = """<b>Disclaimer.</b> SMACLE is provided "as is", without warr
 # An easter egg (0.70.0; the author's wish, 22 Nov 2026): `smacle.bat -tekk` opens a little snake game next to the
 # screen. It runs in the browser on this PC only: no instance, no cost. Calm on purpose (rule 10): it moves in steps,
 # nothing flashes, and the game-over notice simply appears.
+LOGS_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE logs</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:22px; margin:4px 0 2px; }
+  .sub { color:var(--muted); margin:0 0 14px; font-size:13px; }
+  a { color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 220px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .bad { color:var(--bad); }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:4px 10px; cursor:pointer; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr)); gap:14px; margin-top:14px; }
+  .wide { grid-column:1 / -1; }
+  .pane h2 { font-size:15px; margin:0; }
+  .pane .about { margin:2px 0 8px; }
+  pre.log { margin:0; height:300px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:7px;
+            padding:8px 10px; font:12px/1.45 ui-monospace, Consolas, "Cascadia Mono", monospace;
+            white-space:pre-wrap; overflow-wrap:anywhere; }
+  .wide pre.log { height:380px; }
+  footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
+  @media (max-width:520px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE logs</h1>
+  <p class="sub">version __VERSION__ &middot; <a href="/">Main SMACLE screen</a></p>
+  <div class="card">
+    <div class="row">
+      <label class="row" style="gap:6px"><input type="checkbox" id="pause"> Pause updates</label>
+      <button onclick="refreshAll(true)">Refresh now</button>
+      <span class="muted grow" id="status">Loading…</span>
+    </div>
+    <p class="muted" style="margin:8px 0 0">SMACLE's own log is updated every 3 seconds, the instance's logs every 15
+      seconds, and only while this page is in view. Each box keeps your place when you scroll up; at the bottom it
+      follows the newest lines. Logs can contain instance numbers, addresses and model names: read them before you
+      share them. Tokens and keys are shown as [hidden], your prompts as &lt;prompt&gt;.</p>
+  </div>
+  <div class="grid" id="panes"></div>
+  <footer>__DISCLAIMER__</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const SESSION = "__SESSION__";
+async function act(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+const panes = {};
+function pane(key, title, about, wide) {
+  if (panes[key]) return panes[key];
+  const card = document.createElement("section");
+  card.className = "card pane" + (wide ? " wide" : "");
+  const head = document.createElement("div"); head.className = "row";
+  const h = document.createElement("h2"); h.className = "grow"; h.textContent = title;
+  const copy = document.createElement("button"); copy.textContent = "Copy";
+  const end = document.createElement("button"); end.textContent = "To the newest";
+  head.append(h, copy, end);
+  const p = document.createElement("div"); p.className = "muted about"; p.textContent = about;
+  const pre = document.createElement("pre"); pre.className = "log"; pre.textContent = "…";
+  copy.onclick = () => navigator.clipboard.writeText(pre.textContent).then(() => { copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); }, () => {});
+  end.onclick = () => { pre.scrollTop = pre.scrollHeight; };
+  card.append(head, p, pre);
+  document.getElementById("panes").appendChild(card);
+  return (panes[key] = { card, pre });
+}
+function setText(key, text) {
+  const pre = panes[key].pre;
+  const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30 || pre.textContent === "…";
+  if (pre.textContent !== text) { pre.textContent = text; if (atEnd) pre.scrollTop = pre.scrollHeight; }
+}
+function dropInstancePanes(keep) {
+  for (const key of Object.keys(panes))
+    if (key.startsWith("i:") && !keep.has(key)) { panes[key].card.remove(); delete panes[key]; }
+}
+let localAt = "", instAt = "", instProblem = "";
+function showStatus() {
+  document.getElementById("status").innerHTML = (localAt ? "This PC: " + localAt : "") +
+    (instAt ? " &middot; instance: " + instAt : "") + (instProblem ? ' &middot; <span class="bad"></span>' : "");
+  if (instProblem) document.querySelector("#status .bad").textContent = instProblem;
+}
+async function loadLocal() {
+  pane("local", "SMACLE on this PC", "SMACLE's own log (terminal.txt next to smacle.py): what it did, and why something did not work.", true);
+  try {
+    const r = await act("logs-local");
+    setText("local", r.text || r.note || "(empty)");
+    localAt = new Date().toLocaleTimeString();
+  } catch (e) { localAt = "no answer (" + e.message + ")"; }
+  showStatus();
+}
+async function loadInstance() {
+  try {
+    const r = await act("logs-instance");
+    if (!r.instance) {
+      dropInstancePanes(new Set(["i:none"]));
+      pane("i:none", "The instance", "The logs on the rented machine.", true);
+      setText("i:none", r.note);
+    } else {
+      const keep = new Set(r.sections.map(s => "i:" + s.key));
+      dropInstancePanes(keep);
+      for (const s of r.sections) {
+        pane("i:" + s.key, s.title, s.about, s.key === "comfyui");
+        setText("i:" + s.key, s.text || "(empty)");
+      }
+    }
+    instAt = new Date().toLocaleTimeString() + (r.instance ? " (instance " + r.instance + ")" : "");
+    instProblem = "";
+  } catch (e) { instProblem = e.message + " The boxes show the last answer."; }
+  showStatus();
+}
+let tick = 0;
+async function refreshAll(force) {
+  if (!force && (document.hidden || document.getElementById("pause").checked)) return;
+  tick += 1;
+  await loadLocal();
+  if (force || tick === 1 || tick % 5 === 0) await loadInstance();
+}
+refreshAll(true);
+setInterval(() => refreshAll(false), 3000);
+</script>
+</body>
+</html>
+"""
+
+
 TEKK_PAGE = r"""<!doctype html>
 <html lang="en">
 <head>
@@ -6363,6 +6618,16 @@ UI_PAGE = r"""<!doctype html>
       <button onclick="importModels()">Import</button>
       <div id="m-import-result" style="margin-top:6px"></div>
     </details>
+  </section>
+
+  <section class="card" id="advanced">
+    <h2>Advanced</h2>
+    <p class="muted" style="margin:0 0 10px">For when you want to see more of what goes on. Nothing here is needed for normal use.</p>
+    <div class="row">
+      <a href="/logs" target="_blank" rel="noopener"><button>Open the logs</button></a>
+      <span class="muted grow">Every log on one page, each in its own box: SMACLE on this PC, and ComfyUI, the services and
+        the start of the instance. Opens in a new tab.</span>
+    </div>
   </section>
 
   <footer>__DISCLAIMER__ __KOFI__</footer>

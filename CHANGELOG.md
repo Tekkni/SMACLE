@@ -5,6 +5,27 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.77.0 - 29 November 2026
+- **A logs page** (the author's wish, 29 November 2026). Main screen, a new card at the bottom, **Advanced** (the first
+  piece of the parked "advanced" idea): **Open the logs** opens a page in a new tab with every log on one page, each in
+  its own box with a title and a line saying what it is:
+  - **SMACLE on this PC**: the last 400 lines of `terminal.txt`;
+  - **ComfyUI on the instance**: the last 200 lines of `/var/log/portal/comfyui.log`;
+  - **Services on the instance** (`supervisorctl status`) and **Start of the instance**
+    (`/var/log/portal/provisioning.log`);
+  - every other log of Vast.ai's template in `/var/log/portal/` (its last 60 lines each).
+  SMACLE's own log is read every 3 seconds; the instance's logs come in **one** SSH command on the lasting connection,
+  every 15 seconds, and only while the page is in view ("Pause updates" stops both; "Refresh now" asks at once). Each
+  box has "Copy" and "To the newest", keeps your place when you scroll up and follows the newest lines at the bottom.
+  What is shown is cleaned: your own tokens and the Vast.ai key (exact), and anything that looks like a token
+  (`token=`, `api_key:`, `password=`, `Bearer …`, `hf_…`, also the template's `OPEN_BUTTON_TOKEN=`), become
+  `[hidden]`; your prompts of this session `<prompt>`; colour codes go, a progress bar shows its last state, a line of
+  over 1,000 characters is cut. The page asks with the screen's button token and carries the disclaimer.
+- Tested: 12 new checks (`tests/test_logs.py`: SMACLE's log from a temporary terminal.txt, the instance's logs from a
+  local bash against a temporary log folder), 313 in all. The page looked at in a headless browser, light and dark,
+  served by SMACLE's own screen server with sample logs. Not yet seen on a real instance; which logs Vast.ai's
+  template really has besides comfyui.log was read in vast-ai/base-image (41c7542), not looked at on an instance.
+
 ## 0.76.6 - 28 November 2026
 - Seen by the author (28 November 2026, no instance running, Show on "on the instance"): "Change this set" said
   "8 now", but the list was empty ("None of your models is on the instance"), so those 8 could not be seen or

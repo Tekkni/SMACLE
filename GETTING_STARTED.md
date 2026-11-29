@@ -79,6 +79,9 @@ Stability Matrix installation you keep for this.
 ## If something goes wrong
 
 - The black window and `terminal.txt` (next to the program) say what SMACLE did. Prompts are never written there.
+- Want to see more? At the bottom of the main screen, under **Advanced**, **Open the logs** shows every log on one
+  page, each in its own box: SMACLE on this PC, and ComfyUI, the services and the start of the instance. Tokens
+  are hidden there, and so are your prompts.
 - "This instance does not run Vast.ai's ComfyUI template": the instance was rented with another template. SMACLE
   works with the template named "ComfyUI" only; rent a new instance with it.
 - "The instance is still setting itself up": a fresh instance installs and downloads first (several minutes);
