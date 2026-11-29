@@ -12,7 +12,9 @@ Version numbers: MAJOR.MINOR.PATCH
   only once ComfyUI's log followed. Now from SMACLE's first line on, and a failure's one sentence on standard error
   (exit code 1) starts with the mark too. The line before ComfyUI's log now says the lines start with "<< [instance]".
 - Tested: 2 new checks (both failed on 0.77.1; the first in the simulated launch from start to ready line), 320 in
-  all. Not yet seen in Stability Matrix.
+  all.
+- Seen in Stability Matrix on a real instance (29 November 2026, by the author, through the stand-in 0.16.1): the
+  marks in the console from SMACLE's first line on.
 
 ## 0.77.1 - 29 November 2026
 - **Who says what in the launcher's console** (package mode; the author, 29 November 2026: SMACLE's lines should stand
