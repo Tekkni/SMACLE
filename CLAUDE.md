@@ -62,6 +62,9 @@ unnecessary). Do not build anything for it or assume it.
   (md5 of the file on the PC against its own): on 17 November 2026 the bridge reported "written" twice while the old
   file stayed, and the author tested an old version without knowing it. A fresh source file name per copy avoided it.
 - Reproduce a bug with a test before fixing it, and run the test again after.
+- A test that needs a temporary setting (a launch argument such as `--smacle-no-mirror` or `--preview-method none`,
+  a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
+  it (the author, 29 November 2026: a `--preview-method none` from an earlier test stayed on and hid the live preview).
 - Every change: new version (SemVer) in the `VERSION` constant, an entry in the changelog saying what was and was
   not tested, and for SMACLE a git tag `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates
   from tags). File names stay fixed; no version in a file name (that was the rule until 0.47.1).
