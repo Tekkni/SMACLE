@@ -297,6 +297,20 @@ All of A is done or dropped (20 November 2026).
 10. Stability Matrix's model browser downloading to the instance when SMACLE is the backend ("Open questions").
 11. The SMACLE package class in C# (installs the repository, starts `smacle.py --port`, waits for the ready line):
     the developers welcome a pull request; it needs B7. Then the `main.py` swap and `smacle_sm` go.
+12. **Image-to-video (and every other input image) against a ComfyUI on Linux** (seen by the author on 29 November
+    2026, Wan 2.2 image-to-video from Inference through the stand-in; SOURCE_REFERENCES 50-51). The upload works:
+    the image reaches the instance's `input/Inference/` through ComfyUI's `/upload/image`. But `LoadImage` is then told
+    `Inference\<name>.png` (`Path.Combine` on Windows), and ComfyUI on Linux looks for one file with a backslash in
+    its name: "Invalid image file: Inference\c97....png". Probably one line: build that name with `/` (Windows
+    accepts it too), in `ComfyNodeBuilderExtensions.cs` 129 and, for the mask, 185-186. SMACLE cannot fix this
+    without changing the workflow on its way or patching ComfyUI on the instance, which it does not do (rule 5).
+    The same job also needed a CLIP Vision model on the instance (SOURCE_REFERENCES 49); SMACLE can download one
+    since 0.78.0. Inference's own download entries in that list would go to the local Models folder instead (B10).
+13. **Input images left on the instance.** What Inference uploads stays in the instance's `input/Inference/` after
+    the job; SMACLE's clean-up only covers `temp`. That goes against "nothing left on the rented machine" (README,
+    rules). ComfyUI has no call to delete an input file (SOURCE_REFERENCES 52), so Stability Matrix cannot remove its
+    uploads through ComfyUI; SMACLE's package-mode clean-up could take `input/Inference/` too. To be decided
+    with the developers (the author, 29 November 2026).
 
 **Answered on 18 November 2026:** does Stability Matrix's console show the cost line as one updating line? Yes. In
 package mode through the stand-in, after the last other line at 18:36 the console showed a single cost line reading

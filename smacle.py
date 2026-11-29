@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.77.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.78.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1159,7 +1159,7 @@ def ui_res4lyf_use(body):
 # browser), and translates them to ComfyUI's own folder names (folder_paths.py: checkpoints, loras, vae, ...).
 COMFY_FOLDERS = {"StableDiffusion": "checkpoints", "Lora": "loras", "LyCORIS": "loras", "Embeddings": "embeddings",
                  "VAE": "vae", "ESRGAN": "upscale_models", "ControlNet": "controlnet",
-                 "TextEncoders": "text_encoders", "DiffusionModels": "diffusion_models"}
+                 "TextEncoders": "text_encoders", "DiffusionModels": "diffusion_models", "ClipVision": "clip_vision"}
 COMFY_CATEGORIES = {folder: category for category, folder in COMFY_FOLDERS.items() if category != "LyCORIS"}
 
 
@@ -3135,7 +3135,7 @@ def gen_image_file(rel):
 # Your list lives on this PC (settings.json), so a fresh instance gets your set back in one go.
 # Files land in ComfyUI's own models folder on the instance (MODELS_ROOT, COMFY_FOLDERS).
 MODEL_CATEGORIES = ["StableDiffusion", "Lora", "Embeddings", "VAE", "ESRGAN", "ControlNet",
-                    "TextEncoders", "DiffusionModels", "LyCORIS"]
+                    "TextEncoders", "DiffusionModels", "ClipVision", "LyCORIS"]
 CIVITAI_TYPES = {"Checkpoint": "StableDiffusion", "LORA": "Lora", "LoCon": "Lora", "DoRA": "Lora",
                  "TextualInversion": "Embeddings", "VAE": "VAE", "Upscaler": "ESRGAN",
                  "Controlnet": "ControlNet"}
@@ -3288,7 +3288,9 @@ def resolve_model(link):
     size, name = _head_size(url, _token("hf") if source == "hf" else "")
     filename = _safe_filename((name or urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])).replace("\\", "/").rsplit("/", 1)[-1])
     low = filename.lower()
-    category = ("Lora" if "lora" in low else "VAE" if "vae" in low else
+    # 0.78.0: a CLIP Vision model (Stability Matrix's image-to-video asks for one with Wan), by its name or its folder
+    vision = any(w in s for w in ("clip_vision", "clipvision", "clip-vision") for s in (low, url.lower()))
+    category = ("ClipVision" if vision else "Lora" if "lora" in low else "VAE" if "vae" in low else
                 "ESRGAN" if ("esrgan" in low or low.startswith(("2x", "4x"))) else "StableDiffusion")
     entry.update(source=source, url=url, name=filename, category=category, filename=filename, size=size)
     return entry
@@ -4034,6 +4036,8 @@ def place_model(m, iid):
     download; anything unclear stays where it is."""
     if not str(m.get("filename", "")).lower().endswith(".safetensors"):
         return None
+    if m.get("category") == "ClipVision":
+        return None     # 0.78.0: a full CLIP model holds a text encoder's names too; CLIP Vision is chosen on purpose
     try:
         here = _remote_path(m)
         code, out = run_remote(iid, sniff_command(here), timeout=60)

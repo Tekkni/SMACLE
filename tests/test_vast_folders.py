@@ -24,9 +24,9 @@ lora = {"id": "a", "category": "Lora", "filename": "x.safetensors"}
 check(sm._remote_path(lora) == "%s/models/loras/x.safetensors" % VAST, "a LoRA goes to ComfyUI's models/loras")
 expected = {"StableDiffusion": "checkpoints", "Lora": "loras", "LyCORIS": "loras", "Embeddings": "embeddings",
             "VAE": "vae", "ESRGAN": "upscale_models", "ControlNet": "controlnet", "TextEncoders": "text_encoders",
-            "DiffusionModels": "diffusion_models"}
+            "DiffusionModels": "diffusion_models", "ClipVision": "clip_vision"}
 check(all(sm.model_folder(c) == f for c, f in expected.items()) and set(expected) == set(sm.MODEL_CATEGORIES),
-      "vast: every category has ComfyUI's folder name")
+      "vast: every category has ComfyUI's folder name (CLIP Vision since 0.78.0)")
 check(sm._remote_path({"category": "../x", "filename": "../../y.pt"}).startswith(str(VAST) + "/models/")
       and ".." not in sm._remote_path({"category": "../x", "filename": "../../y.pt"}),
       "vast: odd categories and file names stay inside the models folder")
@@ -106,4 +106,31 @@ except sm.UiError:
 sm.ui_save_outputs_folder({"folder": ""})
 check(refused and sm.outputs_folder() == HOME / "Pictures" / "SMACLE",
       "a relative path is refused, and an empty one means the default folder again")
+
+# 0.78.0 (the author, 29 November 2026): Stability Matrix's image-to-video tab asks for a CLIP Vision model with Wan
+# (InferenceImageToVideoViewModel.cs 47 at 3e85ca6) and takes the list from ComfyUI's clip_vision folder on the
+# instance, which SMACLE could not fill: no such type in the list, so a CLIP Vision file landed among the checkpoints.
+import json
+import struct
+
+sm._head_size = lambda url, token="": (1260000000, None)
+hf = sm.resolve_model("https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/blob/main/split_files/clip_vision/"
+                      "clip_vision_h.safetensors")
+check(hf["category"] == "ClipVision" and sm._remote_path(hf) == "%s/models/clip_vision/clip_vision_h.safetensors" % VAST,
+      "a CLIP Vision link gets the type CLIP Vision and goes to ComfyUI's models/clip_vision: %s" % hf["category"])
+check(sm.resolve_model("https://huggingface.co/x/y/blob/main/split_files/clip_vision/open_clip_h.safetensors")["category"]
+      == "ClipVision", "also when only the folder in the link says clip_vision")
+(VAST / "models" / "clip_vision").mkdir(parents=True)
+head = json.dumps({"text_model.encoder.layers.0.mlp.fc1.weight": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]},
+                   "vision_model.encoder.layers.0.mlp.fc1.weight": {"dtype": "F16", "shape": [1],
+                                                                    "data_offsets": [0, 2]}}).encode()
+(VAST / "models" / "clip_vision" / "full_clip.safetensors").write_bytes(struct.pack("<Q", len(head)) + head + b"\0\0")
+cv = {"id": "cv", "category": "ClipVision", "filename": "full_clip.safetensors"}
+sm.set_settings(models=[dict(cv, source="web", url="https://e.example/full_clip.safetensors", name="full_clip")])
+check(sm.place_model(cv, "v") is None and (VAST / "models" / "clip_vision" / "full_clip.safetensors").is_file()
+      and sm._models()[0]["category"] == "ClipVision",
+      "a model listed as CLIP Vision is never moved, also when its header has a text encoder's names in it")
+check(("ClipVision", "full_clip.safetensors") in [(f["category"], f["filename"]) for f in
+                                                  sm.ui_models_inventory({"id": "v"})["known"]],
+      "a file in models/clip_vision on the instance counts as CLIP Vision")
 finish()

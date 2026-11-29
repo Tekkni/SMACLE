@@ -5,6 +5,23 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.78.0 - 29 November 2026
+- **CLIP Vision as a type in the model list** (the author, 29 November 2026). Stability Matrix's image-to-video tab
+  asks for a CLIP Vision model with Wan and takes its list from ComfyUI's `models/clip_vision` on the instance
+  (SOURCE_REFERENCES 49); SMACLE had no such type, so a CLIP Vision file landed among the checkpoints. Now "ClipVision"
+  (Stability Matrix's own name for it) goes to `models/clip_vision`, and a link whose file name or folder says
+  clip_vision gets that type by itself, for example Wan's `clip_vision_h.safetensors` from Comfy-Org's
+  "Wan_2.1_ComfyUI_repackaged" on Hugging Face (folder `split_files/clip_vision`). The check after a download never
+  moves a model listed as CLIP Vision: a full CLIP model also holds a text encoder's names.
+- Found on the way, for Stability Matrix's developers (docs/DEVELOPER_BRIEF.md B12 and B13, SOURCE_REFERENCES
+  50-52): Inference names an uploaded input image `Inference\<name>` (a Windows path), which ComfyUI on the
+  instance (Linux) cannot find ("Invalid image file"), so image-to-video does not work through SMACLE yet; and the
+  uploaded images stay in the instance's `input/Inference/`.
+- docs/SOURCE_REFERENCES.md: a doubled row (#47 glued to #44) removed.
+- Tested: 4 new checks and 1 changed in `test_vast_folders.py`, 328 in all. 4 of the 5 failed on 0.77.4; the
+  fifth (never moved) passed there only because the folder was wrong, and failed once the folder was right and
+  before the guard was added. Not yet seen on a real instance.
+
 ## 0.77.4 - 29 November 2026
 - Main screen, model sets (the author's video, 29 November 2026: "tick it by itself on a new instance" seemed not to
   be kept). It was: only one set at a time has it, so ticking it for one set took it away from the other without a

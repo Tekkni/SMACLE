@@ -74,6 +74,13 @@ ComfyUI, while in fact a tunnel to the instance opens.
 4. In Stability Matrix press Launch on the ComfyUI package. The console shows what happens; when it prints
    "To see the GUI go to: ...", Inference connects and works as usual.
 
+Image-to-video with Wan: Inference asks for a CLIP Vision model. Add `clip_vision_h.safetensors` to SMACLE's
+model list (from Comfy-Org's "Wan_2.1_ComfyUI_repackaged" on Hugging Face, folder `split_files/clip_vision`) and
+download it to the instance; it gets the type ClipVision by itself. Inference's own download entries in that list
+would put it on your PC instead. Even then, image-to-video does not work this way yet: Stability Matrix names the
+uploaded image with a Windows path that ComfyUI on the instance cannot find ("Invalid image file"); this is with
+Stability Matrix's developers.
+
 What it does besides the tunnel is explained at the top of `smacle_sm.py` and in `docs/DEVELOPER_BRIEF.md`.
 It puts empty stand-in files in Stability Matrix's own model folders (and removes only those again), so use a
 Stability Matrix installation you keep for this.
