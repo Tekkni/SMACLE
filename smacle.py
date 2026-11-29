@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.77.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.77.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -7154,7 +7154,10 @@ async function loadModels() {
     document.getElementById("m-sort").value = mSort;
     document.getElementById("m-filter").value = view;
     document.getElementById("m-filter").disabled = !!mEdit;
-    const shown = mShowAll ? ordered : ordered.slice(0, 10);
+    // folded in: the first 10, and every ticked model after them too (0.77.3, "show fewer, but include selected")
+    const ticked = m => mEdit ? mEdit.ids.has(m.id) : !!m.selected;
+    const shown = mShowAll ? ordered : ordered.filter((m, i) => i < 10 || ticked(m));
+    const extra = shown.length - Math.min(10, ordered.length);
     el.innerHTML = shown.map(m => {
       const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
       const st = m.status === "present" ? '<span class="ok">on instance</span>'
@@ -7200,7 +7203,8 @@ async function loadModels() {
         (view === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
     (ordered.length > 10
       ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
-        (mShowAll ? "Showing all " + ordered.length + " models." : "Showing the first 10 of " + ordered.length + " models.") +
+        (mShowAll ? "Showing all " + ordered.length + " models." : "Showing the first 10 of " + ordered.length + " models" +
+          (extra ? ", and the " + extra + " ticked further down." : ".")) +
         "</span>" +
         '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + ordered.length) + "</button></div>"
       : "");

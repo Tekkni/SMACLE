@@ -5,6 +5,14 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.77.3 - 29 November 2026
+- Main screen, model list (the author, 29 November 2026: "show fewer, but include selected"): folded in, the list
+  shows the first 10 and every ticked model after them too, beyond the usual limit; while a set is changed, every
+  model of that set. The line under the list says how many: "Showing the first 10 of 35 models, and the 2 ticked
+  further down." "Show all" works as before.
+- Tested: 1 new check (failed on 0.77.2), 321 in all. In a headless browser with 14 models, the 12th and 14th
+  ticked: the first 10 and those two shown, with that line. Not yet seen on a real instance.
+
 ## 0.77.2 - 29 November 2026
 - Seen by the author on a real launch from Stability Matrix (0.77.1): only the stand-in's first line had its mark;
   SMACLE's own lines during the start ("SMACLE 0.77.1, package mode", "Starting ComfyUI …", the launch options, the

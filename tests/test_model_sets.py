@@ -139,4 +139,9 @@ check([s["ids"] for s in sm.load_settings()["model_sets"] if s["name"] == "Offli
 check('const view = mEdit ? "all" : mFilter' in sm.UI_PAGE and "mEdit.first.has" in sm.UI_PAGE
       and 'getElementById("m-filter").disabled = !!mEdit' in sm.UI_PAGE,
       "while a set is changed the whole list is shown, the set's models first, and the Show filter waits")
+# 0.77.3 (the author, 29 November 2026): "show fewer, but include selected": folded in, the list shows the first 10
+# and every ticked model after them too (while a set is changed: every model of the set), beyond the usual limit
+check("const ticked = m => mEdit ? mEdit.ids.has(m.id) : !!m.selected" in sm.UI_PAGE
+      and "ordered.filter((m, i) => i < 10 || ticked(m))" in sm.UI_PAGE and "ticked further down" in sm.UI_PAGE,
+      "folded in, the list keeps every ticked model, also past the first 10, and says how many")
 finish()
