@@ -20,7 +20,10 @@ Version numbers: MAJOR.MINOR.PATCH
 - docs/SOURCE_REFERENCES.md: a doubled row (#47 glued to #44) removed.
 - Tested: 4 new checks and 1 changed in `test_vast_folders.py`, 328 in all. 4 of the 5 failed on 0.77.4; the
   fifth (never moved) passed there only because the folder was wrong, and failed once the folder was right and
-  before the guard was added. Not yet seen on a real instance.
+  before the guard was added.
+- Seen by the author on a real instance (29 November 2026, Wan 2.2 image-to-video from Inference through the
+  stand-in): with `clip_vision_h.safetensors` downloaded to the instance, the `CLIPVisionLoader` error was gone;
+  only `LoadImage`'s "Invalid image file: Inference\..." was left (B12, Stability Matrix's side).
 
 ## 0.77.4 - 29 November 2026
 - Main screen, model sets (the author's video, 29 November 2026: "tick it by itself on a new instance" seemed not to
