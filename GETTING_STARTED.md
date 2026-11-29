@@ -49,9 +49,11 @@ Sets: tick the models you always want, type a name next to **Save as set** and p
 instance go into the set as well. With **Show** on "on the instance" their tick boxes are greyed out (nothing to
 download there); with **Show** on "all" you can tick them like the others. **Tick this set** ticks those models again in one
 click; **Change this set** lets you choose its models yourself, also the ones on the instance, and save it again or
-under a new name. One set can be ticked by itself on a new instance ("tick it by itself on a new
-instance"); you still press **Download selected to instance** yourself. On a new instance the list shows only the
-models that are not on it yet.
+under a new name. One set can be your default set for new instances: choose it in the list and tick
+"Default set for new instances"; on a new instance its models are then ticked by themselves. There is only one
+default set: ticking it for another set takes it away from the first, and the text next to the tick box says which
+set is the default now. You still press **Download selected to instance** yourself. On a new
+instance the list shows only the models that are not on it yet.
 
 ## 5. When you are done
 

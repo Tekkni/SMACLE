@@ -5,6 +5,20 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.77.4 - 29 November 2026
+- Main screen, model sets (the author's video, 29 November 2026: "tick it by itself on a new instance" seemed not to
+  be kept). It was: only one set at a time has it, so ticking it for one set took it away from the other without a
+  word. Still one set at a time (the author's choice: clearer, even if less intuitive), but now said plainly, with the
+  word people know for it: the tick box reads "Default set for new instances", the list of sets marks that set
+  "default", the text next to the tick box says which set is the default now when another set is chosen in the list
+  ("(now "test456")"), and the message names the set that lost it ("... instead of "test456""). The sets row is two
+  lines now: the set and its buttons, then the tick box and "Save as set", so the row no longer changes shape when
+  another set is chosen.
+- Tested: 3 new checks and 1 changed (3 of these 4 failed on 0.77.3), 324 in all. In a headless browser: both lines
+  of the sets row stay one line each at the screen's usual width, also with the note and with a 40-character set
+  name (the note shortens it).
+- Not seen yet by the author.
+
 ## 0.77.3 - 29 November 2026
 - Main screen, model list (the author, 29 November 2026: "show fewer, but include selected"): folded in, the list
   shows the first 10 and every ticked model after them too, beyond the usual limit; while a set is changed, every

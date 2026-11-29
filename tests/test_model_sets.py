@@ -67,7 +67,18 @@ check(sm.load_settings()["standard_set"] == "SDXL", "another set can be chosen f
 sm.ui_models_set_standard({"name": "SDXL", "on": False})
 check(sm.load_settings()["standard_set"] == "", "or none")
 check(refused(sm.ui_models_set_standard, {"name": "Gone", "on": True}), "a set that does not exist cannot be chosen")
-sm.ui_models_set_standard({"name": "SDXL", "on": True})
+# 0.77.4 (the author's video, 29 November 2026): ticking it for one set took it away from the other without a word, so
+# it looked as if the tick was not kept. Still one set at a time (the author's choice: clearer, if less intuitive), but
+# the message says which set lost it, and the screen says which set has it now.
+sm.ui_models_set_standard({"name": "Anima models", "on": True})
+msg = sm.ui_models_set_standard({"name": "SDXL", "on": True})
+check(sm.load_settings()["standard_set"] == "SDXL" and "is now the default set for new instances" in msg and 'instead of "Anima models"' in msg,
+      "choosing another set for new instances says which set no longer is: %r" % msg)
+msg = sm.ui_models_set_standard({"name": "SDXL", "on": True})
+check("instead of" not in msg, "choosing the same set again names no other: %r" % msg)
+check("Default set for new instances" in sm.UI_PAGE and 'id="m-set-std-now"' in sm.UI_PAGE
+      and "takes it away from the other set" in sm.UI_PAGE,
+      "the screen calls it the default set, and shows which set has it now when another set is chosen in the list")
 
 # a new instance: the chosen set is ticked, and nothing is downloaded
 calls = []
@@ -88,7 +99,7 @@ check(ticked() == [] and sm.load_settings()["standard_set"] == "" and "ticked" n
       "deleting the chosen set: a new instance only switches the filter, nothing is ticked: %r" % msg)
 
 # the screen
-check('id="m-set"' in sm.UI_PAGE and "Save as set" in sm.UI_PAGE and "tick it by itself on a new instance" in sm.UI_PAGE
+check('id="m-set"' in sm.UI_PAGE and "Save as set" in sm.UI_PAGE and "Default set for new instances" in sm.UI_PAGE
       and "esc(x.name)" in sm.UI_PAGE, "the main screen has the sets row, and shows set names escaped")
 # 0.76.1 (seen on a real instance, 28 November 2026): models already on the instance have a greyed-out tick box, so
 # they never got into a set. Now "Save as set" takes them along, and a set can be changed afterwards.

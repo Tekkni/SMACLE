@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.77.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.77.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3721,7 +3721,7 @@ def ui_models_set_save(body):
     return 'Set "%s" saved: %d model%s%s.%s' % (
         name, len(ids), "" if len(ids) == 1 else "s",
         " (%d ticked, %d on the instance)" % (len(ids) - on_inst, on_inst) if on_inst else "",
-        " It is ticked by itself on a new instance." if made_standard else "")
+        " It is your default set for new instances." if made_standard else "")
 
 
 def _tick_set(settings, name):
@@ -3756,18 +3756,23 @@ def ui_models_set_delete(body):
 
 
 def ui_models_set_standard(body):
-    """Choose the set that is ticked by itself on a new instance (one at a time), or none."""
+    """Choose the set that is ticked by itself on a new instance (one at a time), or none. Choosing another set takes
+    it away from the set that had it; the message says which (0.77.4: without that, the author's video showed it
+    looking as if the tick was not kept)."""
     name = _set_name(body)
     on = bool(body.get("on"))
     with changing_settings() as settings:
         if not any(s["name"] == name for s in settings.get("model_sets") or []):
             raise UiError('There is no set "%s" (any more).' % name)
+        before = settings.get("standard_set") or ""
         if on:
             settings["standard_set"] = name
-        elif settings.get("standard_set") == name:
+        elif before == name:
             settings["standard_set"] = ""
-    return ('"%s" is ticked by itself on a new instance.' % name if on
-            else "No set is ticked by itself on a new instance.")
+    if not on:
+        return "There is no default set for new instances now."
+    return '"%s" is now the default set for new instances%s.' % (
+        name, ', instead of "%s"' % before if before and before != name else "")
 
 
 def _model_target():
@@ -3885,7 +3890,7 @@ def ui_models_seen(b):
             standard = (name,) + _tick_set(settings, name)
     text = "New instance: the list now shows only the models that are not on it yet."
     if standard:
-        text += (' Your set "%s" is ticked (%d model%s). Press "Download selected to instance" when you are ready.'
+        text += (' Your default set "%s" is ticked (%d model%s). Press "Download selected to instance" when you are ready.'
                  % (standard[0], standard[1], "" if standard[1] == 1 else "s"))
     return text
 
@@ -6557,16 +6562,18 @@ UI_PAGE = r"""<!doctype html>
             <option value="type">type</option>
             <option value="typesize">type, then size</option>
           </select></label></div>
-      <div class="row" style="margin:6px 0 0" id="m-sets-row">
+      <div style="margin:6px 0 0" id="m-sets-row">
+       <div class="row">
         <label class="muted">Sets <select id="m-set" style="width:auto" onchange="mSetChosen=this.value; renderSets(mState)"></select></label>
         <button id="m-set-tick" title="Ticks exactly the models of this set" onclick="act('models-set-apply',{name:mSetChosen}).then(loadModels)">Tick this set</button>
         <button id="m-set-change" title="Choose the models of this set yourself, also the ones on the instance" onclick="mEditStart()">Change this set</button>
-        <label class="muted" title="Only one set at a time. It is only ticked: downloading stays your own click.">
-          <input type="checkbox" id="m-set-std" onchange="act('models-set-standard',{name:mSetChosen,on:this.checked}).then(loadModels,loadModels)"> tick it by itself on a new instance</label>
-        <button id="m-set-del" onclick="if(confirm('Delete the set &quot;' + mSetChosen + '&quot;? Your models and ticks stay as they are.')) act('models-set-delete',{name:mSetChosen}).then(loadModels)">Delete set</button>
+        <button id="m-set-del" onclick="if(confirm('Delete the set &quot;' + mSetChosen + '&quot;? Your models and ticks stay as they are.')) act('models-set-delete',{name:mSetChosen}).then(loadModels)">Delete set</button></div>
+       <div class="row" style="margin:6px 0 0">
+        <label class="muted" title="On a new instance the models of this set are ticked by themselves; downloading stays your own click. Only one set can be the default: choosing it here takes it away from the other set.">
+          <input type="checkbox" id="m-set-std" onchange="act('models-set-standard',{name:mSetChosen,on:this.checked}).then(loadModels,loadModels)"> Default set for new instances<span id="m-set-std-now"></span></label>
         <span class="grow" style="flex-basis:0"></span>
         <input id="m-set-name" maxlength="40" placeholder="Name for a new set" style="width:180px">
-        <button onclick="mSetSave()" title="Saves the ticked models and the ones already on this instance under this name">Save as set</button></div>
+        <button onclick="mSetSave()" title="Saves the ticked models and the ones already on this instance under this name">Save as set</button></div></div>
       <div class="row" id="m-set-edit" style="display:none; margin:6px 0 0; padding:6px 10px; border:1px solid var(--line); border-radius:6px">
         <span class="grow" id="m-set-edit-text" style="flex-basis:100%"></span>
         <button class="primary" onclick="mEditSave(false)">Save</button>
@@ -7058,12 +7065,14 @@ function renderSets(s) {
   if (key !== mSetKey) {
     mSetKey = key;
     sel.innerHTML = sets.length ? sets.map(x => '<option value="' + esc(x.name) + '">' + esc(x.name) + " (" + x.count +
-      " model" + (x.count === 1 ? "" : "s") + (x.standard ? ", new instances" : "") + ")</option>").join("")
+      " model" + (x.count === 1 ? "" : "s") + (x.standard ? ", default" : "") + ")</option>").join("")
       : '<option value="">no sets yet</option>';
   }
   sel.value = mSetChosen;
   const cur = sets.find(x => x.name === mSetChosen);
   document.getElementById("m-set-std").checked = !!(cur && cur.standard);
+  const std = sets.find(x => x.standard);                // only one set at a time: say which one has it now
+  document.getElementById("m-set-std-now").textContent = std && cur && !cur.standard ? ' (now "' + shortText(std.name, 16) + '")' : "";
   for (const id of ["m-set", "m-set-tick", "m-set-change", "m-set-std", "m-set-del"]) document.getElementById(id).disabled = !cur;
   document.getElementById("m-sets-row").style.display = mEdit ? "none" : "";
   document.getElementById("m-set-edit").style.display = mEdit ? "" : "none";
