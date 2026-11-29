@@ -68,7 +68,7 @@ import urllib.request
 import sys
 from pathlib import Path
 
-VERSION = "0.16.0"
+VERSION = "0.16.1"
 HERE = Path(__file__).resolve().parent
 
 
@@ -508,10 +508,11 @@ def mirror(sm, instance_id, port, package, off=False, quiet=False):
 
 
 def main(argv):
-    print("SMACLE for Stability Matrix %s (temporary stand-in)" % VERSION, flush=True)
     mirror_off = NO_MIRROR in argv
     argv = [a for a in argv if a != NO_MIRROR]
     sm = load_smacle()
+    # marked like SMACLE's other lines in the launcher's console (SMACLE 0.77.1)
+    print(getattr(sm, "MARK_SMACLE", "") + "SMACLE for Stability Matrix %s (temporary stand-in)" % VERSION, flush=True)
     if not hasattr(sm, "COMFY_DIR"):           # SMACLE 0.65.0: Vast.ai's template only, with these names
         sys.exit("This stand-in needs SMACLE 0.65.0 or newer (smacle.py in %s is %s)." % (HERE, sm.VERSION))
 

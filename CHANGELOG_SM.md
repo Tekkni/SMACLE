@@ -4,6 +4,11 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+## 0.16.1 - 29 November 2026
+- The stand-in's first line in the launcher's console ("SMACLE for Stability Matrix … (temporary stand-in)") carries
+  SMACLE's mark `>> [SMACLE]   ` like SMACLE's own lines (SMACLE 0.77.1), and is printed after SMACLE is loaded.
+- Tested: 1 new check (SMACLE's `tests/test_package.py`). Not yet seen in Stability Matrix.
+
 ## 0.16.0 - 28 November 2026
 - **Model information next to the stand-ins, so Inference's "Auto" picks the right workflow.** Read in Stability
   Matrix 2.17.0 (SOURCE_REFERENCES 39-41): "Auto" decides a model's family from the `.cm-info.json` next to the file

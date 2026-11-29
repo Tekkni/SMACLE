@@ -5,6 +5,21 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.77.1 - 29 November 2026
+- **Who says what in the launcher's console** (package mode; the author, 29 November 2026: SMACLE's lines should stand
+  out). Colours are not possible there: Stability Matrix's console removes colour codes (read in its source,
+  SOURCE_REFERENCES 48). So every line now starts with a mark of the same width: `>> [SMACLE]   ` for everything
+  SMACLE itself prints (also lines that used to have no word in front, such as "Starting ComfyUI on instance …",
+  the launch options, RES4LYF and the sample models), `<< [instance] ` for ComfyUI's log on the instance. Plain ASCII
+  on purpose: the console gets Python's text in the Windows code page and reads it as UTF-8, so a symbol such as ▶
+  could arrive garbled. The new-launch banner now explains the marks ("Who says what in this console"). Not marked:
+  the ready line `To see the GUI go to: …` (Stability Matrix waits for it; the launch contract keeps it exactly),
+  empty lines and the banner. The marks also land in terminal.txt and so on the logs page; ComfyUI's lines still do
+  not (prompts).
+- Tested: 5 new checks (the stand-in's marked first line, which first crashed the stand-in because SMACLE was not
+  loaded yet at that point; fixed before it left this workspace), 6 updated, 318 in all. Not yet seen in Stability
+  Matrix.
+
 ## 0.77.0 - 29 November 2026
 - **A logs page** (the author's wish, 29 November 2026). Main screen, a new card at the bottom, **Advanced** (the first
   piece of the parked "advanced" idea): **Open the logs** opens a page in a new tab with every log on one page, each in

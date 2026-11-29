@@ -2,6 +2,7 @@
 without swapping ComfyUI's main.py. The instance is simulated: a small local web server stands in for ComfyUI
 behind the tunnel, a fake `ssh` stands in for the connection that follows ComfyUI's log."""
 import io
+import types
 import json
 import os
 import socket
@@ -34,7 +35,7 @@ check(found == {"vast": "a/y.safetensors", "vast-unet": "z.safetensors"}, "loade
 check(sm.MODEL_LOADED.search("paths=['/workspace/ComfyUI/models/loras/l.safetensors']") is None,
       "a LoRA is not taken for a model")
 check(sm.package_log_line("To see the GUI go to: http://127.0.0.1:18188") ==
-      "[instance] ComfyUI on the instance is ready at: http://127.0.0.1:18188",
+      "<< [instance] ComfyUI on the instance is ready at: http://127.0.0.1:18188",
       "ComfyUI's own ready line is reworded, so the launcher only sees SMACLE's")
 
 # 3. Clean-up: only the temp folder; run the script in a local bash
@@ -128,7 +129,7 @@ check(ready in text.splitlines(), "the ready line is printed once ComfyUI answer
 check(text.count("To see the GUI go to") == 1, "ComfyUI's own ready line does not reach the launcher")
 check(before == [("7", port)] and text.index("Private tunnel") < text.index(ready),
       "the stand-in's hook runs after ComfyUI answers, before the ready line")
-check("[instance] got prompt PRIVATE-WORKFLOW-TEXT" in text and "PRIVATE-WORKFLOW-TEXT" not in log.getvalue()
+check("<< [instance] got prompt PRIVATE-WORKFLOW-TEXT" in text and "PRIVATE-WORKFLOW-TEXT" not in log.getvalue()
       and ready in log.getvalue(), "ComfyUI's log lines are shown, but not kept in terminal.txt")
 subprocess.run(["pkill", "-f", "serve_forever"], check=False)
 worker.join(10)
@@ -182,8 +183,8 @@ check(script.index("tail -n 15") < script.index(sm.LOG_NOW) < script.index("tail
 check("tail -n 0 " in sm.follow_log_command("/x", 0) and sm.LOG_NOW not in sm.follow_log_command("/x", 0),
       "after a dropped connection no old lines are repeated, and no new-launch banner either")
 rows = sm.NEW_LAUNCH_BANNER.split("\n")
-check(len(rows) == 6 and len(set(map(len, rows))) == 1 and sm.NEW_LAUNCH_BANNER.isascii(),
-      "the new-launch banner is 6 even rows of plain ASCII")
+check(len(rows) == 11 and len(set(map(len, rows))) == 1 and sm.NEW_LAUNCH_BANNER.isascii(),
+      "the new-launch banner is 11 even rows of plain ASCII (since 0.77.1 with the marks explained)")
 
 # 9. 0.55.0: the launcher's --preview-method on Vast.ai's image, through the image's .env file (run in a local bash)
 sm.vast_package_preview = real_preview
@@ -316,10 +317,11 @@ sys.stdout = ticker
 ticker.ticker("[SMACLE] costs A long")
 ticker.ticker("[SMACLE] costs B")
 print("[SMACLE] a note")
-sm._console_write("[instance] a log line\n")
+sm._console_write("<< [instance] a log line\n")
 ticker.ticker("[SMACLE] costs C")
 sys.stdout = real_out
-check(screen.getvalue() == "\r[SMACLE] costs A long\r[SMACLE] costs B     \n[SMACLE] a note\n[instance] a log line\n\r[SMACLE] costs C",
+check(screen.getvalue() == "\r>> [SMACLE]   costs A long\r>> [SMACLE]   costs B     \n>> [SMACLE]   a note\n"
+      "<< [instance] a log line\n\r>> [SMACLE]   costs C",
       "the cost line is rewritten in place and ended before anything else is printed: %r" % screen.getvalue())
 check("costs" not in kept.getvalue() and "a note" in kept.getvalue(), "the cost line is not kept in terminal.txt")
 sm.get_instances = lambda: [{"id": 7, "num_gpus": 1, "gpu_name": "RTX 5080", "dph_total": 0.3123}]
@@ -511,8 +513,8 @@ try:
 finally:
     sys.stdout = real_out
 shown = raw.getvalue()
-check(rest == b"half" and shown.count("\n") == 3 and "\r[instance] 100%" in shown
-      and shown.endswith("[instance] Prompt executed in 3.1 seconds\n"),
+check(rest == b"half" and shown.count("\n") == 3 and "\r<< [instance] 100%" in shown
+      and shown.endswith("<< [instance] Prompt executed in 3.1 seconds\n"),
       "progress bar updates share one console line; the finished bar stays, normal lines get their own")
 
 # 28. 0.61.0: very long log lines are cut short in the console; colour codes leave the log viewer
@@ -520,7 +522,7 @@ long = "\x1b[33m[WARNING]\x1b[0m unet unexpected: [" + "'anima.weight', " * 800 
 short = sm.package_log_line(long)
 check(len(short) < 450 and "more characters; the full line is in ComfyUI's log" in short and "\x1b" not in short,
       "a line of thousands of characters is cut short in the console, with how much was left out")
-check(sm.package_log_line("\x1b[32m[INFO]\x1b[0m got prompt") == "[instance] \x1b[32m[INFO]\x1b[0m got prompt",
+check(sm.package_log_line("\x1b[32m[INFO]\x1b[0m got prompt") == "<< [instance] \x1b[32m[INFO]\x1b[0m got prompt",
       "normal lines keep their colours for the launcher's console")
 check(sm.ANSI_CODES.sub("", "\x1b[32m[INFO]\x1b[0m got prompt") == "[INFO] got prompt", "colour codes can be taken out")
 
@@ -936,4 +938,51 @@ check("999" not in sm.load_settings()["instances_seen"], "only the instance the 
 check("s.first_look" in sm.UI_PAGE and 'mFilterSet("off")' in sm.UI_PAGE and '"models-seen"' in sm.UI_PAGE
       and "s.first_look" not in sm.GEN_PAGE,
       "the main screen (not Generate) switches the Show filter to \"not on the instance\" and says so")
+# 0.77.1 (the author, 29 November 2026): in the launcher's console every line of SMACLE itself starts with
+# ">> [SMACLE]" and every line from the instance with "<< [instance]", so the two can be told apart at a glance
+# (Stability Matrix's console shows no colours: SOURCE_REFERENCES 48). The ready line stays exactly as it is (the
+# launch contract), and so do the banner's lines; the banner explains the marks.
+screen, kept = io.StringIO(), io.StringIO()
+ticker = sm._TickerConsole(sm._Tee(screen, kept))
+_saved_out = sys.stdout
+sys.stdout = ticker
+try:
+    print("Starting ComfyUI on instance 7 if needed ...")
+    print("[SMACLE] Maker's notes for x:")
+    print("[SMACLE]   indented note")
+    print("part one", "part two")
+    print("To see the GUI go to: http://127.0.0.1:8188")
+    print(sm.NEW_LAUNCH_BANNER)
+    print("")
+    print(">> [SMACLE]   already marked")
+finally:
+    sys.stdout = _saved_out
+got = screen.getvalue().split("\n")
+check(got[:5] == [">> [SMACLE]   Starting ComfyUI on instance 7 if needed ...", ">> [SMACLE]   Maker's notes for x:",
+                  ">> [SMACLE]     indented note", ">> [SMACLE]   part one part two",
+                  "To see the GUI go to: http://127.0.0.1:8188"],
+      "SMACLE's own lines get one mark (also lines that said [SMACLE] already); the ready line stays as it is: %r" % got[:5])
+banner = sm.NEW_LAUNCH_BANNER.split("\n")
+check(got[5:5 + len(banner)] == banner and got[5 + len(banner)] == "" and got[6 + len(banner)] == ">> [SMACLE]   already marked",
+      "the banner and empty lines are not marked, and nothing is marked twice")
+check(any(">> [SMACLE]" in line and "this PC" in line for line in banner)
+      and any("<< [instance]" in line and "instance" in line.split("<< [instance]", 1)[1] for line in banner)
+      and all(len(line) == 72 and line.isascii() for line in banner),
+      "the banner explains the two marks, in plain ASCII, 72 characters wide")
+check(">> [SMACLE]   Starting" in kept.getvalue(), "terminal.txt (and the logs page) carry the same marks")
+# the stand-in's own first line carries the mark too (stand-in 0.16.1), and it is printed after SMACLE is loaded
+_fake = types.SimpleNamespace(MARK_SMACLE=sm.MARK_SMACLE, COMFY_DIR="/x", VERSION=sm.VERSION,
+                              run_package=lambda argv, before_ready=None: None)
+_real_load = stand_in_mod.load_smacle
+stand_in_mod.load_smacle = lambda: _fake
+_said = io.StringIO()
+_saved_out = sys.stdout
+sys.stdout = _said
+try:
+    stand_in_mod.main(["--port", "8188"])
+finally:
+    sys.stdout = _saved_out
+    stand_in_mod.load_smacle = _real_load
+check(_said.getvalue().startswith(">> [SMACLE]   SMACLE for Stability Matrix %s" % stand_in_mod.VERSION),
+      "the stand-in's first line is marked as SMACLE's: %r" % _said.getvalue()[:60])
 finish()

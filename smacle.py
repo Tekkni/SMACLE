@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.77.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.77.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -7446,11 +7446,29 @@ COST_TICKER_SECONDS = 60
 _console_lock = threading.RLock()
 
 
+# Who says what (0.77.1, the author, 29 November 2026): Stability Matrix's console shows no colours
+# (SOURCE_REFERENCES 48), so in package mode every line of SMACLE itself starts with MARK_SMACLE and every line from
+# the instance's log with MARK_INSTANCE: plain ASCII (the console gets Python's text in the Windows code page and reads
+# it as UTF-8), the same width, and the old [SMACLE] / [instance] words kept. The ready line stays exactly as the launch
+# contract says; the banner explains the marks.
+MARK_SMACLE = ">> [SMACLE]   "
+MARK_INSTANCE = "<< [instance] "
+
+
+def mark_smacle(line):
+    """One line of SMACLE's own output in package mode, with its mark."""
+    if not line.strip() or READY_WORDS in line or line.startswith(("==", "||", ">> ", "<< ")):
+        return line
+    if line.startswith("[SMACLE] "):
+        line = line[len("[SMACLE] "):]
+    return MARK_SMACLE + line
+
+
 class _TickerConsole:
     """sys.stdout in package mode: normal printing as before, plus one line that can be rewritten in place."""
 
     def __init__(self, inner):
-        self.inner, self.open_len = inner, 0
+        self.inner, self.open_len, self.line_start = inner, 0, True
 
     def _raw(self):
         return getattr(self.inner, "stream", self.inner)
@@ -7459,12 +7477,23 @@ class _TickerConsole:
         if self.open_len:
             self._raw().write("\n")
             self.open_len = 0
+            self.line_start = True
 
     def write(self, text):
         with _console_lock:
             if text:
                 self._close()
-            return self.inner.write(console_safe(text, keep="\n\r"))
+            pieces = []
+            for piece in re.split(r"(\n)", text):
+                if piece == "\n":
+                    self.line_start = True
+                elif piece:
+                    if self.line_start:
+                        piece = mark_smacle(piece)
+                    self.line_start = False
+                pieces.append(piece)
+            self.inner.write(console_safe("".join(pieces), keep="\n\r"))
+            return len(text)
 
     def console_only(self, text):
         with _console_lock:
@@ -7472,11 +7501,12 @@ class _TickerConsole:
             raw = self._raw()
             raw.write(console_safe(text))
             raw.flush()
+            self.line_start = True
 
     def ticker(self, text):
         with _console_lock:
             raw = self._raw()
-            text = console_safe(text, keep="")
+            text = mark_smacle(console_safe(text, keep=""))
             raw.write("\r" + text + " " * max(0, self.open_len - len(text)))
             raw.flush()
             self.open_len = max(len(text), 1)
@@ -7565,7 +7595,7 @@ def package_log_line(line):
     the launcher must only see SMACLE's, which comes when the tunnel works."""
     if READY_WORDS in line:
         line = line.replace(READY_WORDS, "ComfyUI on the instance is ready at")
-    return "[instance] " + shorten_for_console(console_safe(line, keep=""))
+    return MARK_INSTANCE + shorten_for_console(console_safe(line, keep=""))
 
 
 LOG_NOW = "SMACLE-LOG-NOW"
@@ -7574,6 +7604,11 @@ NEW_LAUNCH_BANNER = "\n".join(["=" * 72] + ["||" + text.ljust(68) + "||" for tex
     "",
     "   NEW LAUNCH.  The lines ABOVE were already in ComfyUI's log",
     "   when SMACLE started following it.  New lines follow BELOW.",
+    "",
+    "   Who says what in this console:",
+    "   >> [SMACLE]     SMACLE itself, on this PC",
+    "   << [instance]   ComfyUI's log, on the rented instance",
+    "   (no mark)       the launcher, or Python",
     "")] + ["=" * 72])
 
 
