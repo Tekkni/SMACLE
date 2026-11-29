@@ -11,7 +11,8 @@ Version numbers: MAJOR.MINOR.PATCH
   model of that set. The line under the list says how many: "Showing the first 10 of 35 models, and the 2 ticked
   further down." "Show all" works as before.
 - Tested: 1 new check (failed on 0.77.2), 321 in all. In a headless browser with 14 models, the 12th and 14th
-  ticked: the first 10 and those two shown, with that line. Not yet seen on a real instance.
+  ticked: the first 10 and those two shown, with that line.
+- Seen working by the author (29 November 2026).
 
 ## 0.77.2 - 29 November 2026
 - Seen by the author on a real launch from Stability Matrix (0.77.1): only the stand-in's first line had its mark;
