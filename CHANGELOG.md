@@ -16,7 +16,8 @@ Version numbers: MAJOR.MINOR.PATCH
   the start (a hires fix stays parked). "Upscale with" works on top of it.
 - Tested: 6 new checks in `test_package.py` (5 failed on 0.79.0; the sixth was added with the reset), 338 in all. In
   a headless browser: x1.00, x1.25 and x2.00 on 1216 x 832 showed 1216 x 832, 1520 x 1040 and 2432 x 1664, the note
-  above x1.5, and 2560 x 1440 at x2 in red with "Too big". Not yet seen on a real instance.
+  above x1.5, and 2560 x 1440 at x2 in red with "Too big".
+- Seen working by the author on a real instance (1 December 2026).
 
 ## 0.79.0 - 29 November 2026
 - **A search box over the model list** (the author, 29 November 2026: "with 2000 models you want to find a 'Cat
