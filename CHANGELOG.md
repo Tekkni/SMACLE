@@ -5,6 +5,19 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.80.0 - 1 December 2026
+- **SMACLE Generate: a Scale under Size** (the author, 1 December 2026: "more pixel room to generate in"). A slider
+  from x1.00 to x2.00 in steps of 0.05 makes the image bigger in the same ratio; next to it the size that gives and
+  its megapixels ("x1.25: 1520 x 1040 (1.6 MP)"; 1216 x 832 at x2 is 2432 x 1664). A scaled side is rounded to a
+  multiple of 16, a half upwards; at x1.00 the size stays exactly as typed. Above x1.5 a calm note says that many
+  models can start to repeat things (a second figure, an extra head); above 4096 per side the size turns red and the
+  job is refused before anything is sent. The scale is remembered with the other settings; "Use these settings" with
+  the examples' size sets it back to x1.00. This is not a hires fix: the image is generated at the bigger size from
+  the start (a hires fix stays parked). "Upscale with" works on top of it.
+- Tested: 6 new checks in `test_package.py` (5 failed on 0.79.0; the sixth was added with the reset), 338 in all. In
+  a headless browser: x1.00, x1.25 and x2.00 on 1216 x 832 showed 1216 x 832, 1520 x 1040 and 2432 x 1664, the note
+  above x1.5, and 2560 x 1440 at x2 in red with "Too big". Not yet seen on a real instance.
+
 ## 0.79.0 - 29 November 2026
 - **A search box over the model list** (the author, 29 November 2026: "with 2000 models you want to find a 'Cat
   Tower' easily"). Main screen, Models, on its own line above Select all: "Find in your list". Every word typed must

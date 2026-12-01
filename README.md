@@ -40,7 +40,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   by itself.
 
 **SMACLE Generate** (text to image)
-- Model, LoRAs (with sliders for slider LoRAs), sampler, size, seed and batch, and **Upscale with** an upscale model.
+- Model, LoRAs (with sliders for slider LoRAs), sampler, size (with a **Scale** to make it bigger in the same ratio),
+  seed and batch, and **Upscale with** an upscale model.
 - **Maker's notes**: what the maker wrote on the model's Civitai page, read-only, and **Use these settings** for the
   values of the maker's example images.
 - A **calm live preview** (at most one picture a second, soft fade; can be switched off).

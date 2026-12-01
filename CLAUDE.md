@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 29 November 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 1 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -89,9 +89,9 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 29 November 2026
+## State on 1 December 2026
 
-SMACLE 0.79.0 (a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.80.0 (a Scale under Size in SMACLE Generate, x1 to x2, the ratio kept; a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -272,7 +272,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py` and `test_logs.py`, 332 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py` and `test_logs.py`, 338 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.79.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.80.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2121,6 +2121,7 @@ GEN_DEFAULTS = {
     "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
     "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "", "keep_meta": True,
     "forget_prompt": False,    # 0.75.0: the prompt is not kept in the settings file
+    "scale": 1.0,              # 0.80.0: the size times this, the ratio kept (1 to 2)
 }
 _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
         "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {}, "plain": set(),
@@ -2608,7 +2609,8 @@ def build_graph(o, seed, prefix):
         clip = ["2", 0]
     g["3"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": o.get("positive", "")}}
     g["4"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": o.get("negative", "")}}
-    g["5"] = {"class_type": "EmptyLatentImage", "inputs": {"width": int(o["width"]), "height": int(o["height"]),
+    width, height = gen_size(o)
+    g["5"] = {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height,
                                                           "batch_size": int(o.get("batch_size", 1))}}
     g["6"] = {"class_type": "KSampler", "inputs": {
         "model": model, "seed": seed, "steps": int(o["steps"]), "cfg": float(o["cfg"]),
@@ -2629,6 +2631,24 @@ def build_graph(o, seed, prefix):
     return g
 
 
+# 0.80.0 (the author, 1 December 2026: more pixel room to generate in): the size times a scale, the ratio kept. A
+# scaled side is rounded to a multiple of 16, a half upwards, exactly as the screen shows it (scaleText in GEN_PAGE).
+GEN_SCALE_MIN, GEN_SCALE_MAX = 1.0, 2.0
+
+
+def gen_size(o):
+    """The size the image is generated at: width and height times the scale; at scale 1 exactly as typed."""
+    width, height = int(o["width"]), int(o["height"])
+    try:
+        scale = float(o.get("scale") or 1)
+    except (TypeError, ValueError):
+        scale = 1.0
+    if scale <= 1.0:
+        return width, height
+    side = lambda n: max(64, int(n * scale / 16 + 0.5) * 16)
+    return side(width), side(height)
+
+
 def _check_gen_settings(o):
     if not o.get("model"):
         raise UiError("Choose a model first.")
@@ -2640,6 +2660,15 @@ def _check_gen_settings(o):
         raise UiError("Width, height, steps, CFG and batch must be numbers.")
     if not (64 <= width <= 4096 and 64 <= height <= 4096) or width % 8 or height % 8:
         raise UiError("Width and height must be between 64 and 4096 and divisible by 8.")
+    try:
+        scale = float(o.get("scale") or 1)
+    except (TypeError, ValueError):
+        raise UiError("The scale must be a number.")
+    if not (GEN_SCALE_MIN <= scale <= GEN_SCALE_MAX):
+        raise UiError("The scale must be between %g and %g." % (GEN_SCALE_MIN, GEN_SCALE_MAX))
+    big_w, big_h = gen_size(o)
+    if big_w > 4096 or big_h > 4096:
+        raise UiError("At this scale the image would be %d x %d; the most is 4096 per side." % (big_w, big_h))
     if not (1 <= steps <= 150) or not (0 < cfg <= 30):
         raise UiError("Steps must be 1-150 and CFG 0.1-30.")
     if not (1 <= size <= 8) or not (1 <= count <= 50):
@@ -5505,10 +5534,15 @@ GEN_PAGE = r"""<!doctype html>
       <section class="card">
         <h2>Size</h2>
         <div class="row"><select id="preset" class="grow" onchange="pickPreset()"></select></div>
-        <div class="row"><input id="width" class="num" inputmode="numeric" title="Width"><span>&times;</span>
-          <input id="height" class="num" inputmode="numeric" title="Height">
+        <div class="row"><input id="width" class="num" inputmode="numeric" title="Width" oninput="scaleText()"><span>&times;</span>
+          <input id="height" class="num" inputmode="numeric" title="Height" oninput="scaleText()">
           <button title="Swap width and height" onclick="swapSize()">&#8646;</button>
           <span class="muted">width &times; height</span></div>
+        <div class="row" style="margin-top:6px"><label for="scale">Scale</label>
+          <input id="scale" type="range" min="1" max="2" step="0.05" value="1" class="grow" oninput="scaleText()"
+            title="Makes the image bigger in the same ratio, so there is more room for what you describe">
+          <span id="scale-text" class="muted" style="white-space:nowrap"></span></div>
+        <div id="scale-warn" class="muted" style="display:none; font-size:13px; margin-top:4px"></div>
         <div class="row" style="margin-top:6px"><label>Upscale with</label><select id="upscaler" class="grow"
           title="Enlarges the finished image with an upscale model on the instance (a 2x model doubles width and height). A few seconds more GPU time."></select></div>
       </section>
@@ -5864,8 +5898,24 @@ function insertLora() {
 function pickPreset() {
   const p = PRESETS[document.getElementById("preset").selectedIndex - 1];
   if (p) { document.getElementById("width").value = p[1]; document.getElementById("height").value = p[2]; }
+  scaleText();
 }
-function swapSize() { const a = document.getElementById("width"), b = document.getElementById("height"); [a.value, b.value] = [b.value, a.value]; }
+function swapSize() { const a = document.getElementById("width"), b = document.getElementById("height"); [a.value, b.value] = [b.value, a.value]; scaleText(); }
+// 0.80.0: the size times the scale, the ratio kept; a scaled side rounded to a multiple of 16, a half upwards
+// (gen_size in smacle.py does the same)
+function scaleText() {
+  const s = +document.getElementById("scale").value || 1;
+  const w = parseInt(document.getElementById("width").value, 10), h = parseInt(document.getElementById("height").value, 10);
+  const out = document.getElementById("scale-text"), warn = document.getElementById("scale-warn");
+  if (!(w > 0 && h > 0)) { out.textContent = "\u00d7" + s.toFixed(2); warn.style.display = "none"; return; }
+  const side = n => s <= 1 ? n : Math.max(64, Math.round(n * s / 16) * 16);
+  const bw = side(w), bh = side(h), mp = (bw * bh / 1e6).toFixed(1);
+  out.textContent = "\u00d7" + s.toFixed(2) + ": " + bw + " \u00d7 " + bh + " (" + mp + " MP)";
+  out.className = bw > 4096 || bh > 4096 ? "bad" : "muted";
+  warn.style.display = s > 1.5 || bw > 4096 || bh > 4096 ? "" : "none";
+  warn.textContent = bw > 4096 || bh > 4096 ? "Too big: at most 4096 per side."
+    : "Above about \u00d71.5 many models can start to repeat things (a second figure, an extra head). More room, but a try: an unwanted image is simply deleted.";
+}
 function insertEmbedding() {
   const name = document.getElementById("emb").value; if (!name) return;
   const box = lastBox || document.getElementById("negative");
@@ -5876,7 +5926,7 @@ function insertEmbedding() {
 function settings() {
   const v = id => document.getElementById(id).value;
   return { model: v("model"), text_encoder: v("text_encoder"), te_type: v("te_type"), vae: v("vae"), upscaler: v("upscaler"), clip_skip: +v("clip_skip"), sampler: v("sampler"), scheduler: v("scheduler"),
-    steps: v("steps"), cfg: v("cfg"), width: v("width"), height: v("height"), seed: v("seed") || -1,
+    steps: v("steps"), cfg: v("cfg"), width: v("width"), height: v("height"), scale: +v("scale"), seed: v("seed") || -1,
     batch_size: v("batch_size"), batch_count: v("batch_count"), positive: v("positive"), negative: v("negative"),
     ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
     keep_meta: document.getElementById("keep_meta").checked,
@@ -5913,6 +5963,8 @@ async function load() {
   document.getElementById("preset").innerHTML = '<option>Choose a size…</option>' + PRESETS.map(p => "<option>" + p[0] + "</option>").join("");
   for (const k of ["clip_skip","steps","cfg","width","height","seed","batch_size","batch_count","positive","negative"])
     document.getElementById(k).value = s[k];
+  document.getElementById("scale").value = s.scale || 1;
+  scaleText();
   document.getElementById("loras").innerHTML = "";
   (s.loras || []).forEach(l => addLora(l.name, l.weight));
   poll();
@@ -6046,6 +6098,8 @@ function useExampleSettings(u) {
     if (ok) { el.value = String(u[k]); el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); filled.push(names[k]); }
     else kept.push(names[k]);
   });
+  // the examples' own size is the size they were made at: the scale goes back to 1 (0.80.0)
+  if (filled.includes("width") || filled.includes("height")) { document.getElementById("scale").value = 1; scaleText(); }
   say(filled.length ? "Filled in: " + filled.join(", ") + "." + (kept.length ? " Kept yours: " + kept.join(", ") +
       " (not in the examples, or not available here)." : "") : "None of the example values fit this screen; nothing was changed.",
       filled.length ? "ok" : "bad");

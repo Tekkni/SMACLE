@@ -667,6 +667,34 @@ check(plain["8"]["inputs"]["images"] == ["7", 0] and "9" not in plain
 check('id="upscaler"' in sm.GEN_PAGE and 'upscaler: v("upscaler")' in sm.GEN_PAGE and 'fillUpscalers("");' in sm.GEN_PAGE,
       "the choice is on the screen, sent with each job, and starts at none when SMACLE Generate opens")
 
+# 35b. 0.80.0 (the author, 1 December 2026: "more pixel room to generate in"): a scale on the size, the ratio kept
+def _latent(o):
+    return sm.build_graph(dict(_o, **o), 1, "x")["5"]["inputs"]
+check(_latent({"width": 1216, "height": 832, "scale": 1.25})["width"] == 1520
+      and _latent({"width": 1216, "height": 832, "scale": 1.25})["height"] == 1040
+      and _latent({"width": 1216, "height": 832, "scale": 2.0})["width"] == 2432
+      and _latent({"width": 1216, "height": 832, "scale": 2.0})["height"] == 1664,
+      "a scale makes the image bigger in the same ratio: 1216 x 832 at 1.25 is 1520 x 1040, at 2 it is 2432 x 1664")
+check(_latent({"width": 1000, "height": 776, "scale": 1.0})["width"] == 1000 and sm.GEN_DEFAULTS.get("scale") == 1.0
+      and _latent({"width": 1000, "height": 776})["height"] == 776,
+      "scale 1 (the default, also when it is missing) leaves the size exactly as typed")
+check(_latent({"width": 112, "height": 112, "scale": 1.5})["width"] == 176,
+      "a scaled side is rounded to a multiple of 16, a half upwards (as the screen shows it)")
+def _refused(o):
+    try:
+        sm._check_gen_settings(dict(_o, **o))
+    except sm.UiError as err:
+        return str(err)
+    return None
+check(_refused({"scale": 2.5}) and _refused({"scale": 0.5}) and _refused({"width": 2560, "height": 1440, "scale": 2.0})
+      and _refused({"width": 1216, "height": 832, "scale": 2.0}) is None,
+      "a scale outside 1 to 2, or one that makes a side bigger than 4096, is refused before anything is sent")
+check('id="scale" type="range" min="1" max="2" step="0.05"' in sm.GEN_PAGE and "scale: +v(\"scale\")" in sm.GEN_PAGE
+      and "function scaleText(" in sm.GEN_PAGE and "Math.round(" in sm.GEN_PAGE,
+      "Generate has the scale slider under Size, shows the size it gives, and sends it with each job")
+check('if (filled.includes("width") || filled.includes("height")) { document.getElementById("scale").value = 1;' in sm.GEN_PAGE,
+      "Use these settings with the examples' size sets the scale back to 1")
+
 # 36. 0.62.0: images can be saved without settings, prompt and workflow inside (for sharing)
 import zlib as _zlib
 def _chunk(kind, body):
