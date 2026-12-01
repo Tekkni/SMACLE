@@ -5,6 +5,46 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.81.0 - 1 December 2026
+- **Settings from an image, in SMACLE Generate** (the author, 1 December 2026: "make images importable, perhaps
+  compatible with Stability Matrix's Inference"; dropped on 20 November, now taken up). A button **Settings from an
+  image** at the top, next to "ComfyUI log", or drop a PNG anywhere on the screen (also one of the pictures in the row
+  under the image). It reads, in this order: the workflow inside the image (SMACLE's own images, ComfyUI's), Stability
+  Matrix's settings (`parameters-json`), and A1111-style text (Stability Matrix, A1111, Forge, Civitai); each fills in
+  only what the ones before it did not have. A box under the title says what was filled in, what was left as it was,
+  and why (a model, LoRA, sampler or upscaler that is not on the instance; hires fix; `<lora:…>` tags in the prompt;
+  nodes Generate does not have). The prompt is filled in exactly as it is in the image. The seed is the image's own;
+  Random under Seed gives a new one. The size is the size it was generated at, so the scale goes back to x1.00.
+- Everything stays on this PC. The browser reads the image's text chunks and sends only those to SMACLE
+  (127.0.0.1), never the picture; nothing of it is logged or saved (rule 5). Models are found by name in the
+  instance's own lists, also in another folder or without the extension. With a fingerprint (Stability Matrix's
+  SHA256, A1111's short "Model hash") or a Civitai version, only what this PC already knows is used: your model list
+  and the fingerprints SMACLE read on the instance. Nothing is asked online.
+- **SMACLE's images carry the text Stability Matrix's Inference reads.** With "Save the settings, prompt and workflow inside
+  each image" ticked, an image also carries `parameters`: the A1111-style text that Inference reads when an image is
+  dropped on it (it never uses ComfyUI's workflow), written exactly as Stability Matrix writes its own. Both ways home
+  (straight to this PC and via the instance). By Stability Matrix's source (SOURCE_REFERENCES 53-57), Inference then
+  fills in the prompt, negative prompt, steps, CFG, seed, size and model (by file name). It fills in the sampler only
+  for the 28 names in its own table ("Euler a", "DPM++ 2M Karras", ...); others are written in ComfyUI's names
+  ("er_sde simple"), which SMACLE reads back. It does not take LoRAs, text encoder, VAE, CLIP skip or upscaler from
+  such text. There is no "Model hash": with a hash it cannot find, Inference does not fall back to the name.
+- Text inside images: plain ASCII as before; anything else (an é, Japanese) now as UTF-8 in an iTXt chunk.
+  Stability Matrix reads the older Latin-1 form as UTF-8, so an é came out wrong there.
+- SMACLE Generate: warnings ("This type needs its own text encoder", a suggested setting not on this ComfyUI) now
+  have their amber colour; the style was missing on that page.
+- Tested: 40 checks in a new `tests/test_image_settings.py`, 378 in all. They cover both ways home, SMACLE's own
+  image back to exactly its settings, a Stability Matrix image (a CFG written "4,5" in its text, the model found by
+  fingerprint under another name, LoRAs by Civitai version), Forge text, a workflow from elsewhere, compressed text
+  chunks, rubbish, and the prompt never printed. Stability Matrix's way of reading (ReadTextChunk, Parse) is copied
+  into the test in Python: that shows what it would read, not that it does. In a headless browser against SMACLE's
+  screen with made-up lists: the button, a dropped file and a dropped picture from the row all filled in the fields
+  and the box; only the text chunks were sent (about 2 KB, never the picture); a plain PNG gave the "carries no
+  settings" message; at 400 pixels wide in dark mode the box fits.
+- Not tested: Stability Matrix itself opening a SMACLE image, an image from a real instance, and a Stability Matrix
+  set to a language with a decimal comma. By its source, Stability Matrix writes CFG in its text in the number format
+  of its language and reads it back the same way (a suspicion, not run). That is why SMACLE reads Stability Matrix's
+  JSON first.
+
 ## 0.80.0 - 1 December 2026
 - **SMACLE Generate: a Scale under Size** (the author, 1 December 2026: "more pixel room to generate in"). A slider
   from x1.00 to x2.00 in steps of 0.05 makes the image bigger in the same ratio; next to it the size that gives and

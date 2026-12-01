@@ -237,8 +237,12 @@ Smallest first, as estimated by the author and his assistant (an estimate, not a
 item up. A is SMACLE's own work and needs nothing from Stability Matrix. B needs a change in Stability Matrix first. The
 numbers changed on 18 November 2026; CHANGELOG.md 0.60.0 still uses the old ones (A1-A8).
 
-**Dropped (the author, 20 November 2026): dragging an image into SMACLE Generate to fill in its settings; maybe on
-request later. Saving images without generation data stays a parked idea (CLAUDE.md).**
+**Taken up again in 0.81.0 (the author, 1 December 2026; dropped on 20 November): dragging an image into SMACLE
+Generate fills in its settings, and SMACLE's images carry Stability Matrix's A1111-style `parameters` text, so
+Inference can open them (SOURCE_REFERENCES 53-57). For Stability Matrix's side, read in its source and not run (#55):
+its `parameters` text writes CFG in the number format of the chosen language, which suggests `CFG scale: 4,5` with a
+decimal-comma language, a value its own parser and other programs would split at the comma. Saving images without
+generation data has been possible since 0.62.0 (the tick box under "Where your images go").**
 
 **Dropped until someone complains (the author, 18 November 2026):** opening the tunnel on Vast.ai's image takes
 about half a minute longer since 0.56.0 (suspicion: the attention check imports PyTorch every time; not checked).

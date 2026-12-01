@@ -38,3 +38,5 @@ jobs:
         run: python tests/test_model_sets.py
       - name: The logs page (every log on one page, tokens and prompts hidden)
         run: python tests/test_logs.py
+      - name: Settings in and out of images (SMACLE Generate, Stability Matrix's Inference)
+        run: python tests/test_image_settings.py

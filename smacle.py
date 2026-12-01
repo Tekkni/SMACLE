@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.80.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.81.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2912,6 +2912,8 @@ def _collect(pid):
                 data = comfy_request("/view?" + query, raw=True, timeout=120)
                 if pid in _gen["plain"]:
                     data = png_without_text(data)        # no settings, prompt or workflow inside
+                else:
+                    data = with_parameters(data)         # 0.81.0: next to the workflow, the form SM reads
                 rel = Path("Text2Img") / (img.get("subfolder") or "") / img["filename"]
                 local = (root / rel).resolve()
                 if root.resolve() not in local.parents:
@@ -3029,16 +3031,19 @@ def png_without_text(data):
 
 
 def _png_text(data, items):
-    """PNG data with text chunks added after the header (like ComfyUI's own metadata: key "prompt")."""
+    """PNG data with text chunks added after the header (like ComfyUI's own metadata: key "prompt"). Plain ASCII goes
+    in a tEXt chunk; anything else (an é, Japanese) in an iTXt chunk as UTF-8 (0.81.0; until then Latin-1 text went in
+    tEXt, which is right by the PNG standard, but Stability Matrix reads tEXt as UTF-8, ImageMetadata.cs 194-201 at
+    3e85ca6, so an é came out wrong there)."""
     import zlib
     if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         return data
     end = 8 + 12 + int.from_bytes(data[8:12], "big")         # signature + IHDR chunk
     extra = b""
     for key, text in items:
-        try:
-            kind, body = b"tEXt", key.encode("latin-1") + b"\0" + text.encode("latin-1")
-        except UnicodeEncodeError:                            # not plain Latin-1: UTF-8 text chunk
+        if text.isascii():
+            kind, body = b"tEXt", key.encode("latin-1") + b"\0" + text.encode("ascii")
+        else:                                                 # UTF-8 text chunk, uncompressed, no language
             kind, body = b"iTXt", key.encode("latin-1") + b"\0\0\0\0\0" + text.encode("utf-8")
         extra += len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
     return data[:end] + extra + data[end:]
@@ -3053,14 +3058,569 @@ def _save_ws_image(pid, job, image):
         root = outputs_folder()
         local = _free_name(root / "Text2Img" / ("%s_%05d_.png" % (job["prefix"], n)))
         local.parent.mkdir(parents=True, exist_ok=True)
-        local.write_bytes(_png_text(image, [("prompt", json.dumps(job["graph"]))]) if job.get("meta", True)
-                          else image)
+        items = [("prompt", json.dumps(job["graph"]))]
+        params = a1111_parameters(job["graph"])               # 0.81.0: also the form Stability Matrix reads
+        if params:
+            items.append(("parameters", params))
+        local.write_bytes(_png_text(image, items) if job.get("meta", True) else image)
         with _gen_lock:
             _gen["results"].append({"path": local.relative_to(root).as_posix(), "seed": _gen["seeds"].get(pid)})
     except Exception as err:
         print("Generate: could not save the image from the websocket: %s" % err)
         with _gen_lock:
             _gen["error"] = "Could not save the image: %s" % err
+
+
+# Settings in and out of images (0.81.0; the author, 1 December 2026: "make images importable, perhaps compatible with
+# Stability Matrix's Inference"; dropped on 20 Nov, taken up again).
+# Out: next to its workflow ("prompt"), an image from SMACLE Generate also carries "parameters", the A1111-style text
+# that Stability Matrix's Inference reads when an image is dropped on it (InferenceTabViewModelBase.cs 260-290; it
+# never uses ComfyUI's "prompt"), and that A1111, Forge and Civitai read too. It is written exactly as Stability Matrix
+# writes its own (PngDataHelper.cs 111-116) and read back by its parser (GenerationParameters.cs 64-155), all at
+# 3e85ca6; a common format, so SMACLE does not depend on a version of Stability Matrix. Without "Model hash": with a
+# hash that Inference cannot find it does not fall back to the name (ModelCardViewModel.cs 983-1003).
+# In: SMACLE Generate fills in its fields from an image. The browser reads the image's text chunks on this PC and
+# sends only those to SMACLE (127.0.0.1); the picture itself goes nowhere and is not kept. Model names are matched
+# against the instance's own lists, and with a fingerprint or a Civitai version only against what this PC already
+# knows (your model list, the fingerprints SMACLE read): nothing is asked online. Rule 5: nothing of it is printed, logged
+# or saved; the prompt only lands in the boxes on the screen, where the user sees it before pressing Generate.
+
+# Stability Matrix's own table of sampler names (GenerationParametersConverter.cs 9-40 at 3e85ca6; 28 entries): the
+# A1111 name and the ComfyUI sampler and scheduler behind it. Inference fills in its sampler only for these.
+SM_SAMPLER_NAMES = {
+    "DPM++ 2M Karras": ("dpmpp_2m", "karras"), "DPM++ SDE Karras": ("dpmpp_sde", "karras"),
+    "DPM++ 2M SDE Exponential": ("dpmpp_2m_sde", "exponential"), "DPM++ 2M SDE Karras": ("dpmpp_2m_sde", "karras"),
+    "Euler a": ("euler_ancestral", "normal"), "Euler": ("euler", "normal"), "Euler Simple": ("euler", "simple"),
+    "LMS": ("lms", "normal"), "Heun": ("heun", "normal"), "Heun Beta": ("heun", "beta"), "DPM2": ("dpm_2", "normal"),
+    "DPM2 Karras": ("dpm_2", "karras"), "DPM2 a": ("dpm_2_ancestral", "normal"),
+    "DPM2 a Karras": ("dpm_2_ancestral", "karras"), "DPM++ 2S a": ("dpmpp_2s_ancestral", "normal"),
+    "DPM++ 2S a Karras": ("dpmpp_2s_ancestral", "karras"), "DPM++ 2M": ("dpmpp_2m", "normal"),
+    "DPM++ SDE": ("dpmpp_sde", "normal"), "DPM++ 2M SDE": ("dpmpp_2m_sde", "normal"),
+    "DPM++ 3M SDE": ("dpmpp_3m_sde", "normal"), "DPM++ 3M SDE Karras": ("dpmpp_3m_sde", "karras"),
+    "DPM++ 3M SDE Exponential": ("dpmpp_3m_sde", "exponential"), "DPM fast": ("dpm_fast", "normal"),
+    "DPM adaptive": ("dpm_adaptive", "normal"), "LMS Karras": ("lms", "karras"), "DDIM": ("ddim", "normal"),
+    "DDIM Beta": ("ddim", "beta"), "UniPC": ("uni_pc", "normal")}
+_SM_SAMPLER_BY_COMFY = {pair: name for name, pair in SM_SAMPLER_NAMES.items()}
+# The nodes SMACLE Generate builds or understands; any other node in an image's workflow is named in the import's notes.
+_GRAPH_KNOWN = {"CheckpointLoaderSimple", "UNETLoader", "CLIPLoader", "CLIPSetLastLayer", "CLIPTextEncode",
+                "EmptyLatentImage", "KSampler", "VAEDecode", "VAELoader", "LoraLoader", "LoraLoaderModelOnly",
+                "UpscaleModelLoader", "ImageUpscaleWithModel", "SaveImage", "SaveImageWebsocket", "PreviewImage"}
+IMPORT_LABELS = ["model", "prompt", "negative prompt", "sampler", "scheduler", "steps", "CFG", "seed", "size",
+                 "batch size", "CLIP skip", "text encoder", "VAE", "upscaler", "LoRAs"]
+
+
+def _png_text_chunk(kind, body):
+    """(key, text) of one PNG text chunk (tEXt, zTXt or iTXt), or None. tEXt and zTXt are read as UTF-8 where that is
+    valid (Stability Matrix and others write them so), else as Latin-1 (the PNG standard). At most 16 MB unpacked."""
+    import zlib
+
+    def text(raw):
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return raw.decode("latin-1")
+
+    def inflate(raw):
+        d = zlib.decompressobj()
+        out = d.decompress(raw, 16 << 20)
+        if d.unconsumed_tail:
+            raise ValueError("too large")
+        return out
+    key, sep, rest = body.partition(b"\0")
+    if not sep or not key or len(key) > 79:
+        return None
+    key = key.decode("latin-1")
+    if kind == "tEXt":
+        return key, text(rest)
+    if kind == "zTXt":
+        return (key, text(inflate(rest[1:]))) if rest[:1] == b"\0" else None
+    if kind == "iTXt" and len(rest) >= 2:
+        packed, method, rest = rest[0], rest[1], rest[2:]
+        _lang, s1, rest = rest.partition(b"\0")
+        _translated, s2, rest = rest.partition(b"\0")
+        if not (s1 and s2) or (packed and method != 0):
+            return None
+        return key, (inflate(rest) if packed else rest).decode("utf-8", "replace")
+    return None
+
+
+def png_texts(data):
+    """The text chunks of PNG data as {key: text}; the first chunk of a key counts. {} for anything that is not a PNG."""
+    texts = {}
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return texts
+    pos = 8
+    while pos + 12 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        kind = data[pos + 4:pos + 8]
+        if kind in (b"tEXt", b"iTXt", b"zTXt"):
+            try:
+                found = _png_text_chunk(kind.decode(), data[pos + 8:pos + 8 + length])
+            except Exception:                    # a broken or oversized chunk: skipped
+                found = None
+            if found and found[0] not in texts:
+                texts[found[0]] = found[1]
+        if kind == b"IEND":
+            break
+        pos += 12 + length
+    return texts
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _graph_settings(graph):
+    """Generate's settings from a ComfyUI workflow in API form (an image's "prompt" text): exact for what SMACLE
+    Generate builds (build_graph), as far as it goes for a plain text-to-image workflow from elsewhere. Only the fields
+    the workflow shows are in the answer; "notes" says what was left out. None without a KSampler."""
+    if not isinstance(graph, dict):
+        return None
+    nodes = {str(k): v for k, v in graph.items() if isinstance(v, dict) and isinstance(v.get("inputs"), dict)}
+
+    def node(link):
+        if isinstance(link, list) and len(link) == 2 and _is_num(link[1]):
+            return nodes.get(str(link[0]))
+        return None
+
+    def find_up(link, test, depth=8):
+        seen, todo = set(), [(link, 0)]
+        while todo:
+            here, d = todo.pop(0)
+            n = node(here)
+            if n is None or id(n) in seen or d > depth:
+                continue
+            seen.add(id(n))
+            if test(n):
+                return n
+            todo += [(v, d + 1) for v in n["inputs"].values() if node(v) is not None]
+        return None
+
+    samplers = [n for n in nodes.values() if n.get("class_type") in ("KSampler", "KSamplerAdvanced")]
+    if not samplers:
+        return None
+    first = next((n for n in samplers if str((node(n["inputs"].get("latent_image")) or {}).get("class_type", ""))
+                  .startswith("Empty")), samplers[0])
+    x = first["inputs"]
+    out, notes = {}, []
+    if len(samplers) > 1:
+        notes.append("The image's workflow samples more than once (hires fix or the like); only its first pass was read.")
+    if _is_num(x.get("steps")):
+        out["steps"] = int(x["steps"])
+    if _is_num(x.get("cfg")):
+        out["cfg"] = float(x["cfg"])
+    for key in ("sampler_name", "scheduler"):
+        if isinstance(x.get(key), str):
+            out["sampler" if key == "sampler_name" else "scheduler"] = x[key]
+    seed = x.get("seed", x.get("noise_seed"))
+    if _is_num(seed) and seed >= 0:
+        out["seed"] = int(seed)
+    has_text = lambda n: isinstance(n["inputs"].get("text"), str)
+    pos_node = find_up(x.get("positive"), has_text)
+    neg_node = find_up(x.get("negative"), has_text)
+    if pos_node:
+        out["positive"] = pos_node["inputs"]["text"]
+    if neg_node:
+        out["negative"] = neg_node["inputs"]["text"]
+    # model, and the LoRAs on the way to it (the one nearest the checkpoint first, as Generate builds them)
+    loras, n, hops = [], node(x.get("model")), 0
+    while n and hops < 30:
+        i = n["inputs"]
+        if n.get("class_type") in ("LoraLoader", "LoraLoaderModelOnly") and isinstance(i.get("lora_name"), str):
+            loras.append({"name": i["lora_name"],
+                          "weight": float(i["strength_model"]) if _is_num(i.get("strength_model")) else 1.0})
+        if isinstance(i.get("ckpt_name"), str):
+            out["model"] = i["ckpt_name"]
+            break
+        if isinstance(i.get("unet_name"), str):
+            out["model"] = i["unet_name"]
+            break
+        n, hops = node(i.get("model")), hops + 1
+    if "model" in out:
+        out["loras"] = loras[::-1]
+    # text encoder and CLIP skip, from the positive prompt's node back to where its CLIP comes from
+    n, hops, skip = node((pos_node or {}).get("inputs", {}).get("clip")), 0, None
+    while n and hops < 30:
+        i = n["inputs"]
+        if n.get("class_type") == "CLIPSetLastLayer" and _is_num(i.get("stop_at_clip_layer")) and skip is None:
+            skip = -int(i["stop_at_clip_layer"])
+        if n.get("class_type") == "CLIPLoader" and isinstance(i.get("clip_name"), str):
+            out["text_encoder"] = i["clip_name"]
+            if isinstance(i.get("type"), str):
+                out["te_type"] = i["type"]
+            break
+        if isinstance(i.get("ckpt_name"), str):
+            out["text_encoder"] = ""             # the checkpoint's own
+            skip = skip or 1                     # Generate only adds CLIPSetLastLayer for CLIP skip 2 and up
+            break
+        n, hops = node(i.get("clip")), hops + 1
+    if skip:
+        out["clip_skip"] = skip
+    # VAE: the decode of this sampler's result (or else the first decode in the workflow)
+    decodes = [d for d in nodes.values() if d.get("class_type") == "VAEDecode"]
+    decode = next((d for d in decodes if node(d["inputs"].get("samples")) is first), decodes[0] if decodes else None)
+    vae = node((decode or {}).get("inputs", {}).get("vae"))
+    if vae is not None:
+        if isinstance(vae["inputs"].get("vae_name"), str):
+            out["vae"] = vae["inputs"]["vae_name"]
+        elif isinstance(vae["inputs"].get("ckpt_name"), str):
+            out["vae"] = ""                      # the checkpoint's own
+    latent = node(x.get("latent_image"))
+    if latent is not None and _is_num(latent["inputs"].get("width")) and _is_num(latent["inputs"].get("height")):
+        out["width"], out["height"] = int(latent["inputs"]["width"]), int(latent["inputs"]["height"])
+        if _is_num(latent["inputs"].get("batch_size")):
+            out["batch_size"] = int(latent["inputs"]["batch_size"])
+    up = next((u for u in nodes.values() if u.get("class_type") == "ImageUpscaleWithModel"), None)
+    loader = node((up or {}).get("inputs", {}).get("upscale_model"))
+    out["upscaler"] = loader["inputs"]["model_name"] if loader and isinstance(
+        loader["inputs"].get("model_name"), str) else ""
+    other = sorted({str(n.get("class_type")) for n in nodes.values()} - _GRAPH_KNOWN)
+    if other:
+        notes.append("The image's workflow also used nodes that SMACLE Generate does not have (%s%s): the result can "
+                     "differ." % (", ".join(other[:6]), ", ..." if len(other) > 6 else ""))
+    out["notes"] = notes
+    return out
+
+
+def _a1111_fields(line):
+    """The fields line of A1111-style text ("Steps: 25, Sampler: Euler a, ...") as a dict, read the way Stability
+    Matrix reads it: a comma inside quotes or brackets belongs to the value, the first of a key counts
+    (GenerationParameters.ParseLine, GenerationParameters.cs 157-295 at 3e85ca6)."""
+    fields, stack, key, start = {}, [], None, 0
+    closing = {"]": "[", "}": "{", ")": "(", ">": "<"}
+
+    def keep(k, value):
+        k = k.strip()
+        if k and k not in fields:
+            fields[k] = value.strip()
+    for i, c in enumerate(line):
+        if c == '"':
+            if stack and stack[-1] == '"':
+                stack.pop()
+            else:
+                stack.append(c)
+        elif c in "[{(<":
+            stack.append(c)
+        elif c in closing:
+            if stack and stack[-1] == closing[c]:
+                stack.pop()
+        elif c == ":" and key is None and not stack:
+            key, start = line[start:i], i + 1
+        elif c == "," and not stack:
+            if key is not None:
+                keep(key, line[start:i])
+            key, start = None, i + 1
+    if key is not None:
+        keep(key, line[start:])
+    return fields
+
+
+def _a1111_settings(text):
+    """Settings from A1111-style text (Stability Matrix, A1111, Forge, Civitai): the prompt, "Negative prompt: ...", and
+    a line of fields that starts with "Steps:". None when there is no such line."""
+    lines = str(text).replace("\r\n", "\n").split("\n")
+    at = max((i for i, line in enumerate(lines) if line.startswith("Steps:")), default=None)
+    if at is None:
+        return None
+    head = "\n".join(lines[:at]).strip()
+    if head.endswith("Negative prompt:"):
+        head += " "
+    out, notes = {}, []
+    if "Negative prompt: " in head:
+        positive, _, negative = head.partition("Negative prompt: ")
+        out["negative"] = negative.strip()
+    else:
+        positive = head
+    out["positive"] = positive.strip()
+    f = _a1111_fields(lines[at])
+
+    def number(key, field, kind):
+        try:
+            value = kind(f[key])
+        except (KeyError, ValueError):
+            return
+        out[field] = value
+    number("Steps", "steps", int)
+    number("CFG scale", "cfg", float)
+    number("Seed", "seed", int)
+    number("Clip skip", "clip_skip", int)
+    size = re.fullmatch(r"(\d+)\s*x\s*(\d+)", f.get("Size", ""))
+    if size:
+        out["width"], out["height"] = int(size.group(1)), int(size.group(2))
+    if f.get("Sampler"):
+        out["sampler_text"] = f["Sampler"]
+    if f.get("Schedule type"):
+        out["schedule_type"] = f["Schedule type"]
+    if f.get("Model"):
+        out["model"] = f["Model"]
+    if f.get("Model hash"):
+        out["model_hash"] = f["Model hash"]
+    try:
+        resources = json.loads(f.get("Civitai resources") or "[]")
+    except ValueError:
+        resources = []
+    for r in resources if isinstance(resources, list) else []:
+        if not isinstance(r, dict) or not _is_num(r.get("modelVersionId")):
+            continue
+        if r.get("type") == "checkpoint":
+            out.setdefault("model_version", int(r["modelVersionId"]))
+        elif r.get("type") == "lora":
+            out.setdefault("loras", []).append({"version": int(r["modelVersionId"]),
+                                                "weight": float(r["weight"]) if _is_num(r.get("weight")) else 1.0})
+    if any(k.startswith("Hires") for k in f):
+        notes.append("The image was made with hires fix; SMACLE Generate does not do that, so those settings were "
+                     "left out.")
+    if "<lora:" in out["positive"]:
+        notes.append("The prompt names LoRAs as <lora:…>. SMACLE does not read those: add the LoRAs under LoRAs "
+                     "yourself, and take the tags out of the prompt if you like.")
+    out["notes"] = notes
+    return out
+
+
+def _sm_json_settings(text):
+    """Settings from Stability Matrix's "parameters-json" (GenerationParameters as JSON, PascalCase; the same values as
+    its "parameters" text, but numbers that do not depend on the language set in Stability Matrix)."""
+    try:
+        p = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(p, dict):
+        return None
+    out = {"notes": []}
+    for key, field in (("PositivePrompt", "positive"), ("NegativePrompt", "negative"), ("Sampler", "sampler_text"),
+                       ("ModelName", "model"), ("ModelHash", "model_hash")):
+        if isinstance(p.get(key), str) and (p[key] or field in ("positive", "negative")):
+            out[field] = p[key]
+    for key, field, kind in (("Steps", "steps", int), ("CfgScale", "cfg", float), ("Seed", "seed", int),
+                             ("Width", "width", int), ("Height", "height", int), ("ModelVersionId", "model_version", int)):
+        if _is_num(p.get(key)) and p[key] > 0 or (key == "Seed" and _is_num(p.get(key))):
+            out[field] = kind(p[key])
+    versions = p.get("ExtraNetworkModelVersionIds")
+    if isinstance(versions, list) and versions:
+        out["loras"] = [{"version": int(v), "weight": None} for v in versions if _is_num(v)]
+    return out
+
+
+def _sampler_from_text(text, schedule_type, samplers, schedulers):
+    """ComfyUI's sampler and scheduler for a sampler name as A1111-style text writes it: Stability Matrix's table first
+    ("Euler a"), then the names of this ComfyUI in any spelling ("ER SDE simple" as Stability Matrix writes what is not in
+    its table, "er_sde simple"), then Civitai's names (comfy_sampler). (None, None) when unknown."""
+    norm = lambda s: re.sub(r"[\s_\-]", "", str(s).lower().replace("++", "pp"))
+    sampler = scheduler = None
+    if text in SM_SAMPLER_NAMES:
+        sampler, scheduler = SM_SAMPLER_NAMES[text]
+    else:
+        whole = norm(text)
+        for sch in sorted(schedulers, key=lambda s: -len(norm(s))):
+            if norm(sch) and whole.endswith(norm(sch)):
+                hit = next((s for s in samplers if norm(s) == whole[:-len(norm(sch))]), None)
+                if hit:
+                    sampler, scheduler = hit, sch
+                    break
+        if sampler is None:
+            sampler = next((s for s in samplers if norm(s) == whole), None)
+        if sampler is None:
+            sampler, scheduler = comfy_sampler(text)
+    if schedule_type and norm(schedule_type) not in ("automatic", ""):
+        scheduler = next((s for s in schedulers if norm(s) == norm(schedule_type)), scheduler)
+    return sampler, scheduler
+
+
+def a1111_parameters(graph):
+    """The A1111-style "parameters" text for an image from SMACLE Generate, from its own workflow, in the form Stability
+    Matrix writes and reads (PngDataHelper.cs 111-116 at 3e85ca6). None when the workflow is not one SMACLE can read.
+    Never raises: an image is never lost over its settings text."""
+    try:
+        s = _graph_settings(graph)
+        if not s or not all(k in s for k in ("steps", "cfg", "seed", "width", "height")):
+            return None
+        pair = (s.get("sampler"), s.get("scheduler"))
+        sampler = _SM_SAMPLER_BY_COMFY.get(pair) or " ".join(x for x in pair if x)
+        line = ["Steps: %d" % s["steps"], "Sampler: %s" % sampler, "CFG scale: %g" % s["cfg"], "Seed: %d" % s["seed"],
+                "Size: %dx%d" % (s["width"], s["height"])]
+        if s.get("model"):
+            line.append("Model: %s" % re.split(r"[\\/]", s["model"])[-1])
+        if s.get("clip_skip", 1) > 1:
+            line.append("Clip skip: %d" % s["clip_skip"])
+        return "%s\nNegative prompt: %s\n%s" % (s.get("positive", ""), s.get("negative", ""), ", ".join(line))
+    except Exception:
+        return None
+
+
+def with_parameters(data):
+    """PNG data from ComfyUI (with its workflow as "prompt") with the "parameters" text added; unchanged when it has
+    one already, has no readable workflow, or is not a PNG. Never raises."""
+    try:
+        texts = png_texts(data)
+        if "parameters" in texts or "prompt" not in texts:
+            return data
+        params = a1111_parameters(json.loads(texts["prompt"]))
+        return _png_text(data, [("parameters", params)]) if params else data
+    except Exception:
+        return data
+
+
+def _pick(name, choices):
+    """The entry of a ComfyUI list that is this file: the same name, else the same file name in another folder (or any
+    case), else the same name without its extension (A1111 writes model names so). None when it is not there."""
+    if not isinstance(name, str) or not name:
+        return None
+    if name in choices:
+        return name
+    base = lambda s: re.split(r"[\\/]", s)[-1].lower()
+    stem = lambda s: re.sub(r"\.(safetensors|ckpt|pt|pth|bin|gguf|sft)$", "", base(s))
+    return (next((c for c in choices if base(c) == base(name)), None)
+            or next((c for c in choices if stem(c) == stem(name)), None))
+
+
+def _local_names(digest=None, version=None, instance=None):
+    """File names this PC already knows for a fingerprint (at least 10 characters of a SHA256, as A1111's "Model hash")
+    or a Civitai version: from your model list and the fingerprints SMACLE read on the instance. Nothing is asked
+    online."""
+    digest = str(digest or "").strip().lower()
+    digest = digest if re.fullmatch(r"[0-9a-f]{10,64}", digest) else ""
+    names = []
+    for m in _models():
+        if (digest and str(m.get("sha256") or "").lower().startswith(digest)) or (
+                version and str(m.get("version_id")) == str(version)):
+            names.append(m.get("filename"))
+    if digest and instance:
+        names += [path for path, record in _fingerprints(instance).items()
+                  if str((record or [""])[0]).lower().startswith(digest)]
+    return [n for n in names if isinstance(n, str) and n]
+
+
+def import_settings(chunks, choices, instance=None):
+    """What SMACLE Generate fills in from an image: its text chunks (as the screen read them, base64), matched against
+    the lists the screen shows (choices). Answers {"source", "fields", "loras" (None = leave them), "filled", "kept",
+    "notes"}. The workflow inside the image counts first, then Stability Matrix's settings, then A1111-style text; each
+    fills only what the ones before it did not have. Prints nothing (rule 5)."""
+    import base64
+    texts = {}
+    for c in (chunks if isinstance(chunks, list) else [])[:64]:
+        try:
+            found = _png_text_chunk(str(c.get("type")), base64.b64decode(str(c.get("data") or ""), validate=True))
+        except Exception:
+            found = None
+        if found and found[0] not in texts:
+            texts[found[0]] = found[1]
+    lists = {k: [v for v in (choices or {}).get(k) or [] if isinstance(v, str)] if isinstance(choices, dict) else []
+             for k in ("checkpoints", "loras", "samplers", "schedulers", "text_encoders", "te_types", "vaes",
+                       "upscalers")}
+    found = []
+    try:
+        graph = json.loads(texts["prompt"]) if "prompt" in texts else None
+    except ValueError:
+        graph = None
+    for label, settings in (("the workflow inside the image", _graph_settings(graph)),
+                            ("Stability Matrix's settings in the image",
+                             _sm_json_settings(texts["parameters-json"]) if "parameters-json" in texts else None),
+                            ("the A1111-style settings text in the image",
+                             _a1111_settings(texts["parameters"]) if "parameters" in texts else None)):
+        if settings:
+            found.append((label, settings))
+    if not found:
+        raise UiError("This image carries no settings SMACLE can read. It was saved without them, or by a program "
+                      "that writes them in another way.")
+    s, notes = {}, []
+    for _label, settings in found:
+        for key, value in settings.items():
+            if key == "notes":
+                notes += [n for n in value if n not in notes]
+            else:
+                s.setdefault(key, value)
+    fields, filled = {}, []
+    # the model: by fingerprint or Civitai version first (what this PC knows), then by name
+    model = None
+    for name in _local_names(s.get("model_hash"), s.get("model_version"), instance):
+        model = model or _pick(name, lists["checkpoints"])
+    model = model or _pick(s.get("model"), lists["checkpoints"])
+    if model:
+        fields["model"] = model
+    elif s.get("model") or s.get("model_hash") or s.get("model_version"):
+        notes.insert(0, "The model %s is not on the instance, so the model was left as it was." % (
+            '"%s"' % s["model"] if s.get("model") else "of this image"))
+    for key, label in (("positive", "prompt"), ("negative", "negative prompt")):
+        if isinstance(s.get(key), str):
+            fields[key] = s[key]
+            filled.append(label)
+    sampler, scheduler = s.get("sampler"), s.get("scheduler")
+    if s.get("sampler_text") and not sampler:
+        sampler, scheduler2 = _sampler_from_text(s["sampler_text"], s.get("schedule_type"), lists["samplers"],
+                                                 lists["schedulers"])
+        scheduler = scheduler or scheduler2
+        if not sampler:
+            notes.append('SMACLE does not know the sampler "%s"; the sampler was left as it was.' % s["sampler_text"])
+    for key, value, label in (("sampler", sampler, "sampler"), ("scheduler", scheduler, "scheduler")):
+        if value and value in lists[key + "s"]:
+            fields[key] = value
+        elif value:
+            notes.append('The %s "%s" is not on this ComfyUI, so the %s was left as it was.' % (label, value, label))
+    if isinstance(s.get("steps"), int) and 1 <= s["steps"] <= 150:
+        fields["steps"] = s["steps"]
+    if _is_num(s.get("cfg")) and 0 < s["cfg"] <= 30:
+        fields["cfg"] = s["cfg"]
+    if isinstance(s.get("seed"), int) and 0 <= s["seed"] < 2 ** 64:
+        fields["seed"] = s["seed"]
+    w, h = s.get("width"), s.get("height")
+    if isinstance(w, int) and isinstance(h, int):
+        if 64 <= w <= 4096 and 64 <= h <= 4096 and not w % 8 and not h % 8:
+            fields["width"], fields["height"] = w, h
+        else:
+            notes.append("The image's size, %d x %d, does not fit SMACLE Generate (64 to 4096, divisible by 8); the "
+                         "size was left as it was." % (w, h))
+    if isinstance(s.get("batch_size"), int) and 1 <= s["batch_size"] <= 8:
+        fields["batch_size"] = s["batch_size"]
+    if s.get("clip_skip") in (1, 2):
+        fields["clip_skip"] = s["clip_skip"]
+    elif isinstance(s.get("clip_skip"), int):
+        notes.append("CLIP skip %d is not offered here; it was left as it was." % s["clip_skip"])
+    for key, label, lst in (("text_encoder", "text encoder", "text_encoders"), ("vae", "VAE", "vaes"),
+                            ("upscaler", "upscaler", "upscalers")):
+        if key not in s:
+            continue
+        hit = "" if s[key] == "" else _pick(s[key], lists[lst])
+        if hit is None:
+            notes.append('The %s "%s" is not on the instance; the %s was left as it was.' % (label, s[key], label))
+        else:
+            fields[key] = hit
+            if key == "text_encoder" and hit and s.get("te_type") in lists["te_types"]:
+                fields["te_type"] = s["te_type"]
+    loras = None
+    if isinstance(s.get("loras"), list):
+        loras = []
+        for lora in s["loras"]:
+            hit = _pick(lora.get("name"), lists["loras"])
+            for name in ([] if hit else _local_names(version=lora.get("version"))):
+                hit = hit or _pick(name, lists["loras"])
+            if hit is None:
+                notes.append("A LoRA of this image (%s) is not on the instance; add it yourself when it is there." % (
+                    '"%s"' % lora["name"] if lora.get("name") else "Civitai version %s" % lora.get("version")))
+                continue
+            if lora.get("weight") is None:
+                notes.append("The image does not say the weight of %s; it was set to 1." % hit)
+            loras.append({"name": hit, "weight": 1.0 if lora.get("weight") is None else lora["weight"]})
+    labels = {"model": "model", "sampler": "sampler", "scheduler": "scheduler", "steps": "steps", "cfg": "CFG",
+              "seed": "seed", "width": "size", "batch_size": "batch size", "clip_skip": "CLIP skip",
+              "text_encoder": "text encoder", "vae": "VAE", "upscaler": "upscaler"}
+    filled += [label for key, label in labels.items() if key in fields]
+    if loras is not None:
+        filled.append("LoRAs")
+    if not fields and loras is None:
+        raise UiError("This image carries settings, but none that SMACLE Generate can use.")
+    filled = [label for label in IMPORT_LABELS if label in filled]
+    return {"source": found[0][0], "fields": fields, "loras": loras, "filled": filled,
+            "kept": [label for label in IMPORT_LABELS if label not in filled], "notes": notes[:12]}
+
+
+def ui_gen_import(body):
+    """SMACLE Generate: the settings of an image the user dropped or chose (its text only; see import_settings)."""
+    try:
+        return import_settings(body.get("chunks"), body.get("choices"), _tunnel["instance"])
+    except UiError:
+        raise
+    except Exception:                       # never an exception text here: it could quote the image's prompt
+        raise UiError("SMACLE could not read the settings in this image.")
 
 
 # A minimal WebSocket client (standard library only), just enough to listen to ComfyUI.
@@ -4740,6 +5300,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-start": lambda b: ui_gen_start(b),
     "gen-stop": lambda b: ui_gen_stop(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
+    "gen-import": lambda b: ui_gen_import(b),
     "models-seen": lambda b: ui_models_seen(b),
     "models-set-save": lambda b: ui_models_set_save(b),
     "models-set-apply": lambda b: ui_models_set_apply(b),
@@ -5412,7 +5973,7 @@ GEN_PAGE = r"""<!doctype html>
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:8px 22px; }
   button.danger { color:var(--bad); }
   button:disabled { opacity:.5; cursor:default; }
-  .muted { color:var(--muted); font-size:12px; } .bad { color:var(--bad); } .ok { color:var(--ok); }
+  .muted { color:var(--muted); font-size:12px; } .bad { color:var(--bad); } .ok { color:var(--ok); } .warn { color:var(--warn); }
   .lora { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
   .lora select { flex:1 1 auto; } .lora input { width:64px; }
   .bar { height:6px; background:var(--line); border-radius:99px; overflow:hidden; margin:8px 0; }
@@ -5452,6 +6013,7 @@ GEN_PAGE = r"""<!doctype html>
   #strip b { color:var(--ink); font-weight:600; }
   #strip .bad b, #strip .bad { color:var(--bad); }
   #msg { display:none; }
+  #import-box { max-height:30vh; overflow-y:auto; }
   a { color:var(--accent); }
   .ticker { font:12px ui-monospace, Consolas, monospace; color:var(--muted); margin-top:6px; white-space:nowrap;
             overflow:hidden; text-overflow:ellipsis; }
@@ -5463,7 +6025,7 @@ GEN_PAGE = r"""<!doctype html>
   @media (min-width: 901px) {
     html, body { height:100%; overflow:hidden; }
     main { height:100vh; display:flex; flex-direction:column; padding-bottom:12px; }
-    main > header, #msg, #notready, #stripcard { flex:0 0 auto; }
+    main > header, #msg, #import-box, #notready, #stripcard { flex:0 0 auto; }
     #stripcard { margin:0; padding:8px 12px; }
     .grid { flex:1 1 auto; min-height:0; grid-template-rows:100%; margin-bottom:10px; }
     .left { height:100%; overflow-y:auto; padding-right:4px; }
@@ -5487,11 +6049,15 @@ GEN_PAGE = r"""<!doctype html>
     <span class="muted">text to image on your cloud GPU &middot; version __VERSION__</span>
     <span id="working-on" style="font-size:13px"></span>
     <span class="grow"></span>
+    <button onclick="document.getElementById('import-file').click()"
+      title="Fill in the settings a PNG image was made with: from SMACLE, ComfyUI, Stability Matrix, A1111, Forge or Civitai. You can also drop the image on this screen.">Settings from an image</button>
+    <input type="file" id="import-file" accept="image/png" style="display:none" onchange="importImage(this.files[0]); this.value = ''">
     <button onclick="toggleLog()" id="log-btn">ComfyUI log</button>
     <button onclick="restartComfy()" title="Stop and start ComfyUI on the instance">Restart ComfyUI</button>
     <a href="/" target="_blank">Main SMACLE screen</a>
   </header>
   <div id="msg" class="card"></div>
+  <div id="import-box" class="card" style="display:none"></div>
   <div id="notready" class="card" style="display:none">
     <b>ComfyUI is not reachable yet.</b> If SMACLE is opening the tunnel by itself (auto-start), just wait: this
     usually takes under a minute, and this screen then fills itself. Otherwise, on the main SMACLE screen, press
@@ -6104,6 +6670,78 @@ function useExampleSettings(u) {
       " (not in the examples, or not available here)." : "") : "None of the example values fit this screen; nothing was changed.",
       filled.length ? "ok" : "bad");
 }
+// 0.81.0: the settings an image was made with, filled in here (from SMACLE, ComfyUI, Stability Matrix, A1111, Forge,
+// Civitai). The image is read in this browser; only its text goes to SMACLE on this PC (127.0.0.1), never the picture,
+// and SMACLE keeps and logs nothing of it. Only on the user's own drop or click; the prompt is shown, not sent anywhere.
+function pngTexts(buf) {
+  const u = new Uint8Array(buf), d = new DataView(buf), sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (u.length < 8 || sig.some((b, i) => u[i] !== b)) return null;
+  const out = []; let pos = 8, total = 0;
+  while (pos + 12 <= u.length) {
+    const len = d.getUint32(pos), type = String.fromCharCode(u[pos + 4], u[pos + 5], u[pos + 6], u[pos + 7]);
+    if (pos + 12 + len > u.length) break;
+    if ((type === "tEXt" || type === "iTXt" || type === "zTXt") && total + len <= 8000000) {
+      let s = ""; const body = u.subarray(pos + 8, pos + 8 + len);
+      for (let i = 0; i < body.length; i += 32768) s += String.fromCharCode.apply(null, body.subarray(i, i + 32768));
+      out.push({ type: type, data: btoa(s) }); total += len;
+    }
+    if (type === "IEND") break;
+    pos += 12 + len;
+  }
+  return out;
+}
+async function importImage(file) {
+  if (!file) return;
+  if (!opts) { say("Wait until this screen has its lists from the instance, then try again.", "bad"); return; }
+  let chunks = null;
+  try { chunks = pngTexts(await file.arrayBuffer()); } catch (e) {}
+  if (chunks === null) { say("SMACLE reads the settings from PNG images only, and this file is not one.", "bad"); return; }
+  if (!chunks.length) { say("This image carries no settings: it was saved without them, or by a program that does not write them.", "bad"); return; }
+  let r;
+  try {
+    r = await act("gen-import", { chunks: chunks, choices: { checkpoints: opts.checkpoints, loras: opts.loras,
+      samplers: opts.samplers, schedulers: opts.schedulers, text_encoders: opts.text_encoders, te_types: opts.te_types,
+      vaes: opts.vaes, upscalers: opts.upscalers || [] } });
+  } catch (e) { return; }
+  applyImport(r, file.name || "");
+}
+function applyImport(r, name) {
+  const f = r.fields, put = (id, v) => { document.getElementById(id).value = String(v); };
+  for (const k of ["text_encoder", "te_type", "vae", "upscaler", "model", "sampler", "scheduler", "steps", "cfg",
+                   "clip_skip", "width", "height", "seed", "batch_size", "positive", "negative"])
+    if (k in f) put(k, f[k]);
+  if ("width" in f) document.getElementById("scale").value = 1;   // the image's own size: the scale goes back to 1
+  scaleText();
+  if (r.loras) { hideLoraNotes(); document.getElementById("loras").innerHTML = ""; r.loras.forEach(l => addLora(l.name, l.weight)); }
+  teTypeRow(); modelInfo(); batchNotice();
+  const box = document.getElementById("import-box");
+  box.innerHTML = '<button style="float:right" title="Close" onclick="this.parentNode.style.display=\'none\'">&times;</button>' +
+    "<b>Settings from the image</b>" + (name ? ' <span class="muted">' + esc(name) + "</span>" : "") +
+    '<div class="muted" style="font-size:13px">Read from ' + esc(r.source) + ".</div>" +
+    '<div style="margin-top:4px">Filled in: ' + esc(r.filled.join(", ")) + ".</div>" +
+    (r.kept.length ? '<div class="muted">Not in the image or not available here, so left as they were: ' + esc(r.kept.join(", ")) + ".</div>" : "") +
+    (r.notes.length ? '<ul style="margin:6px 0 0 18px; padding:0">' + r.notes.map(n => '<li class="warn">' + esc(n) + "</li>").join("") + "</ul>" : "") +
+    ("seed" in f ? '<div class="muted" style="margin-top:4px">The seed is the image\'s own, so the same settings give this ' +
+      "picture again (or very nearly). Press Random under Seed for a new one.</div>" : "");
+  box.style.display = "block";
+  box.scrollIntoView({ block: "nearest" });
+}
+// Drop a PNG anywhere on this screen, or one of the pictures in the row under the image (made here).
+function dropKind(e) {
+  const t = e.dataTransfer ? [...e.dataTransfer.types] : [];
+  return t.includes("Files") ? "file" : t.includes("text/uri-list") ? "link" : "";
+}
+document.addEventListener("dragover", e => { if (dropKind(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+document.addEventListener("drop", async e => {
+  if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); importImage(e.dataTransfer.files[0]); return; }
+  if (dropKind(e) !== "link") return;
+  let url = null;
+  try { url = new URL(e.dataTransfer.getData("text/uri-list").split("\n")[0].trim(), location.href); } catch (err) {}
+  if (!url || url.origin !== location.origin || url.pathname !== "/api/gen/image") return;   // anything else: as before
+  e.preventDefault();
+  try { const r = await fetch(url.href); importImage(new File([await r.blob()], url.searchParams.get("path") || "")); }
+  catch (err) { say("Could not read that picture.", "bad"); }
+});
 async function showNotes(loraPage) {
   const box = document.getElementById(loraPage ? "lora-notes" : "notes");
   if (box.style.display === "block" && box.dataset.page === (loraPage || "")) { box.style.display = "none"; return; }  // the button opens and closes

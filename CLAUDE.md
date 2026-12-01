@@ -91,7 +91,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 1 December 2026
 
-SMACLE 0.80.0 (a Scale under Size in SMACLE Generate, x1 to x2, the ratio kept; a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.81.0 (settings from an image in SMACLE Generate, and SMACLE's images readable by Inference; a Scale under Size in SMACLE Generate, x1 to x2, the ratio kept; a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -202,9 +202,13 @@ images, never the maker's free text. RES4LYF is opt-in and pinned to one commit
 (`RES4LYF_COMMIT`, 0.56.0); moving that pin is a deliberate change, tried on a real instance first. Since 0.62.0 a
 user can choose GitHub's newest commit on purpose ("Look for a newer RES4LYF"), and go back.
 
-Dropped (the author, 20 Nov; maybe on request later): dragging an image into SMACLE Generate to fill in its
-settings from the PNG's own data (Stability Matrix Inference images carry `parameters`, `parameters-json` and `smproj`
-text chunks: `StabilityMatrix.Avalonia/Helpers/PngDataHelper.cs` 108-124 at 54c66e2).
+Settings in and out of images (0.81.0; dropped on 20 Nov, taken up again by the author on 1 Dec): SMACLE Generate fills
+in its fields from a PNG (button "Settings from an image", or drop it on the screen): the workflow inside first, then
+Stability Matrix's `parameters-json`, then A1111-style `parameters`. The author's choices: the image's own seed, read
+on this PC only (the browser sends only the text chunks to 127.0.0.1; a fingerprint or Civitai version is matched only
+against the model list and the fingerprints already on this PC, never online), a model that is not on the instance is
+named, not looked for. And SMACLE's images carry `parameters` next to the workflow, so Inference can open them (it
+ignores ComfyUI's `prompt`; SOURCE_REFERENCES 53-57). Not yet seen in Stability Matrix itself or on a real instance.
 
 Next idea (the author, 20 Nov; after the metadata tick box is checked): text to video in SMACLE Generate, kept
 simple. 1. Find out what the community uses: the simplest set-up with good quality (the median, not the newest
@@ -272,7 +276,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py` and `test_logs.py`, 338 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py` and `test_image_settings.py`, 378 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

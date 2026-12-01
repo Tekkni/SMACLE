@@ -44,11 +44,16 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   seed and batch, and **Upscale with** an upscale model.
 - **Maker's notes**: what the maker wrote on the model's Civitai page, read-only, and **Use these settings** for the
   values of the maker's example images.
+- **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
+  from SMACLE's own images, ComfyUI's, Stability Matrix's, A1111's, Forge's and Civitai's. Read on your PC only; a box
+  says what was filled in and what was not (a model that is not on the instance, for example).
 - A **calm live preview** (at most one picture a second, soft fade; can be switched off).
 - **Where your images go**: **Straight to this PC** (nothing is written on the instance) or **Via the instance**
   (removed there once they are home), with or without the settings saved inside the image. SMACLE Generate removes
   its own finished jobs from ComfyUI's job history, and a tick box keeps your prompts out of SMACLE's settings (an
-  image still carries its prompt when the settings are saved inside it).
+  image still carries its prompt when the settings are saved inside it). With the settings saved inside, an image
+  also carries the A1111-style text that Stability Matrix's Inference reads when an image is dropped on it (made by
+  its source; not yet tried in Stability Matrix itself).
 
 **Stability Matrix's Inference** (package mode, for now through the stand-in `smacle_sm`): you start the instance in
 SMACLE's main screen, then launch from Stability Matrix; SMACLE finds the running instance, opens the tunnel and
@@ -100,6 +105,7 @@ it; SMACLE only follows its folders. Tested by the author on real instances from
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
+| Settings from an image (0.81.0), SMACLE's images in Stability Matrix's Inference | not yet: tested with sample images only (and Stability Matrix's way of reading copied into the tests) |
 | Stability Matrix's image-to-video (Wan) | not yet: Stability Matrix names the input image with a Windows path that ComfyUI on the instance cannot find (with its developers: `docs/DEVELOPER_BRIEF.md`, B12). The CLIP Vision model it asks for can be downloaded since 0.78.0. By Stability Matrix's source the same goes for ControlNet, IP-Adapter and image-to-image there (not tried) |
 
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.

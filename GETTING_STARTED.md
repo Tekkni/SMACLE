@@ -41,6 +41,11 @@ instances with their cost per hour; **Start** and **Stop** are there too.
 3. Your images come straight to your PC (folder `Pictures\SMACLE`; change it under **Where your images go** in
    SMACLE Generate). Nothing is left on the instance. If sending straight here ever fails, choose **Via the instance**
    there: the image is then saved on the instance first, copied here and removed there.
+4. To make an image again, or start from someone else's: drop the PNG anywhere on SMACLE Generate, or press
+   **Settings from an image** at the top (next to "ComfyUI log"). Its prompt, model, sampler, size, seed and the rest
+   are filled in, as far as the image says them and the instance has them; a box under the title says what was
+   filled in and what was not. It works with images from SMACLE, ComfyUI, Stability Matrix, A1111, Forge and Civitai
+   (PNG only). Nothing of the image leaves your PC.
 
 Models: paste a Civitai or Hugging Face link in the model list on the main screen and press **Download selected to
 instance**. SMACLE puts each file in the right one of ComfyUI's own `models` folders.
@@ -76,6 +81,11 @@ ComfyUI, while in fact a tunnel to the instance opens.
    SMACLE's own tunnel does not need to be open.
 4. In Stability Matrix press Launch on the ComfyUI package. The console shows what happens; when it prints
    "To see the GUI go to: ...", Inference connects and works as usual.
+
+An image made in SMACLE Generate (with "Save the settings, prompt and workflow inside each image" ticked) can be
+dragged from its folder onto Inference's Text to Image tab. By Stability Matrix's source (not yet tried there),
+Inference then fills in the prompt, steps, CFG, seed, size, the model and, for the common samplers, the sampler;
+LoRAs, text encoder and VAE you choose there yourself.
 
 Image-to-video with Wan: Inference asks for a CLIP Vision model. Add `clip_vision_h.safetensors` to SMACLE's
 model list (from Comfy-Org's "Wan_2.1_ComfyUI_repackaged" on Hugging Face, folder `split_files/clip_vision`) and
