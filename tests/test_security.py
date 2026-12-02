@@ -297,4 +297,37 @@ check([rows[k].get("on_way") for k in "1234"] == ["starting", None, "stopping", 
       and rows["1"]["status"].startswith("starting") and rows["2"]["running"] and 'i.on_way ?' in sm.UI_PAGE,
       "an instance on its way is shown as starting / stopping, with no Start button meanwhile: %r"
       % [(k, rows[k]["status"]) for k in "1234"])
+
+# ---------------------------------------------------------------------------------------------------------------
+# 0.81.1 (an outside review, 2 December 2026): on Linux and macOS, SMACLE's own folder and its secret files are for
+# their owner only. Windows keeps its own rights (a folder in the user's profile); there is nothing to check there.
+import os
+import stat
+mode = lambda path: stat.S_IMODE(os.stat(path).st_mode)
+folder = sm.KEY_FILE.parent
+folder.mkdir(parents=True, exist_ok=True)
+os.chmod(folder, 0o755)                                       # as an older SMACLE left it
+real_get = sm.get_instances
+sm.get_instances = lambda: []                                  # no Vast.ai: the key "works"
+sm.ui_save_api_key("k" * 32)
+sm.get_instances = real_get
+sm.ui_save_token({"kind": "civitai", "value": "t" * 20})
+sm.save_settings({"generate": {"positive": "a prompt"}})
+check(mode(folder) == 0o700, "SMACLE's folder is for its owner only, also when an older SMACLE made it open: %o"
+      % mode(folder))
+check([oct(mode(f)) for f in (sm.KEY_FILE, sm.TOKEN_FILES["civitai"], sm.SETTINGS_FILE)] == ["0o600"] * 3,
+      "the Vast.ai key, a token and the settings (which can hold a prompt) are readable by their owner only: %r"
+      % [oct(mode(f)) for f in (sm.KEY_FILE, sm.TOKEN_FILES["civitai"], sm.SETTINGS_FILE)])
+os.chmod(sm.KEY_FILE, 0o644)                                   # a key file from an older SMACLE
+sm.get_instances = lambda: []
+sm.ui_save_api_key("q" * 32)
+sm.get_instances = real_get
+check(mode(sm.KEY_FILE) == 0o600, "a file an older SMACLE left open is closed when it is written again")
+os.chmod(folder, 0o755)
+import contextlib
+import io
+with contextlib.redirect_stdout(io.StringIO()):
+    sm.main(["smacle", "--help"])
+check(mode(folder) == 0o700, "every start of SMACLE closes the folder too (installations made before 0.81.1): %o"
+      % mode(folder))
 finish()

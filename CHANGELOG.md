@@ -5,6 +5,26 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.81.1 - 2 December 2026
+Two of the five points from an outside review of 2 December 2026 (docs/DEVELOPER_BRIEF.md, A5 (c) and (d)): the two
+that can be checked completely without a rented machine.
+- **On Linux and macOS, SMACLE's folder is its owner's only.** `~/.smacle` is now `0700`, and the Vast.ai key, the
+  tokens, the settings (which can hold a prompt) and the lock file (which holds the screen's secret) are `0600`, also
+  when an older SMACLE made them: the folder is closed at every start, a file when it is written again. Until now
+  they had the default `0755` / `0644`, so other users of the same computer could read them. The SSH key was already
+  `0600` (ssh-keygen). Windows is unchanged: the folder sits in the user's own profile.
+- **An ssh process SMACLE ends is now waited for.** Close tunnel, closing a lasting connection, the `ssh -v` look
+  after a time-out, and Ctrl+C on the command line or in package mode. Until now they were ended without waiting, so
+  on Linux and macOS they could linger as zombies for a while, and package mode's last line said "ssh exit code
+  None". One that ignores the request to stop is killed after two seconds.
+- Tested: 7 new checks (385 in all), each first seen failing on 0.81.0: the folder and files as `0755` / `0644`
+  became `0700` / `0600` (also an open file from an older SMACLE, and the folder at the start); a closed tunnel, a
+  stubborn process and a closed lasting connection all ended with an exit code. Linux only: the checks run on Linux.
+- Not tested: macOS (the same POSIX calls as on Linux; not run there), and Windows on a real PC. On Windows the
+  permission code is skipped; the waiting is the same code as on Linux. The other three points (a space in the user
+  name, `127.0.0.1` in the tunnel, HTTP 206 in downloads) change how SMACLE connects or downloads, so they wait until
+  they can be checked on a real instance.
+
 ## 0.81.0 - 1 December 2026
 - **Settings from an image, in SMACLE Generate** (the author, 1 December 2026: "make images importable, perhaps
   compatible with Stability Matrix's Inference"; dropped on 20 November, now taken up). A button **Settings from an

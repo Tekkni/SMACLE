@@ -73,4 +73,28 @@ r10 = sm.run_remote("1", "cat > %s/heredoc.txt <<'EOF'\nline one\nlast line\nEOF
 r11 = sm.run_remote("1", "seq 1 20000 | tail -n 1")
 check(r10 == (0, "line one\nlast line\nünïcödé\n") and r11 == (0, "20000\n"),
       "a command with a here-document and non-ASCII text, and one with a lot of output: %r" % (r10,))
+
+# 0.81.1 (an outside review, 2 December 2026): an ssh process SMACLE ends is also waited for, so it does not linger as
+# a zombie on Linux and macOS (or as an open handle on Windows). Stand-ins for ssh: small Python processes.
+import subprocess
+import sys
+sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+p1 = subprocess.Popen(sleeper)
+sm._tunnel.update(proc=p1, instance="9", ready=True)
+sm.ui_close_tunnel()
+check(p1.returncode is not None, "Close tunnel: the ssh process is ended and waited for (exit code %r)" % p1.returncode)
+stubborn = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                             "print('ready', flush=True); time.sleep(30)"], stdout=subprocess.PIPE)
+stubborn.stdout.readline()                                     # its handler is in place
+started = time.time()
+sm._tunnel.update(proc=stubborn, instance="9", ready=True)
+sm.ui_close_tunnel()
+check(stubborn.returncode is not None and time.time() - started < 6,
+      "one that ignores the request to stop is killed after a short wait (%.1f s, exit code %r)"
+      % (time.time() - started, stubborn.returncode))
+lasting = sm._Lasting("9")
+lasting.proc = held = subprocess.Popen(sleeper, stdin=subprocess.PIPE)
+lasting.close()
+check(held.returncode is not None and lasting.proc is None,
+      "a lasting connection that is closed is waited for too (exit code %r)" % held.returncode)
 finish()

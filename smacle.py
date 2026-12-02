@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.81.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.81.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -372,7 +372,7 @@ def cmd_ssh_setup():
     else:
         if not shutil.which("ssh-keygen"):
             sys.exit("ssh-keygen was not found. " + ssh_tools_hint())
-        SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
+        private_folder()
         print("Creating SMACLE's own SSH key in %s ..." % SSH_KEY.parent)
         result = subprocess.run(
             ["ssh-keygen", "-q", "-t", "ed25519", "-f", str(SSH_KEY), "-N", "", "-C", "smacle"])
@@ -511,7 +511,7 @@ def cmd_tunnel(instance_id, local_port=COMFY_PORT):
             print("Is ComfyUI started on the instance? The tunnel stays open meanwhile.")
         proc.wait()
     except KeyboardInterrupt:
-        proc.terminate()
+        end_process(proc)
         print("\nTunnel closed.")
         return
     if proc.returncode not in (0, 130):  # 130 = closed with Ctrl+C
@@ -611,11 +611,7 @@ class _Lasting:
 
     def close(self):
         if self.proc is not None:
-            if self.proc.poll() is None:
-                try:
-                    self.proc.kill()
-                except OSError:
-                    pass
+            end_process(self.proc, kill=True)   # 0.81.1: and waited for
             try:
                 self.proc.stdin.close()
             except (OSError, ValueError):
@@ -845,6 +841,54 @@ UI_PORT = 8190                        # the SMACLE screen itself
 TUNNEL_PORT = 8189                    # ComfyUI through the tunnel, next to a local ComfyUI on 8188
 SETTINGS_FILE = Path.home() / ".smacle" / "settings.json"
 LOCK_FILE = Path.home() / ".smacle" / "ui_lock.json"   # version + secret of the running SMACLE
+
+
+def private_folder():
+    """SMACLE's own folder (~/.smacle), made when needed. On Linux and macOS only its owner may enter it: it holds the
+    Vast.ai key, the tokens, the SSH key and the settings, which can hold a prompt (0.81.1, after an outside review of
+    2 December 2026; until then the folder and files had the default 0755 / 0644). On Windows the folder sits in the
+    user's own profile and keeps its rights."""
+    folder = KEY_FILE.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(folder, 0o700)
+        except OSError:
+            pass
+    return folder
+
+
+def write_private(path, text):
+    """Write a text file in SMACLE's folder that, on Linux and macOS, only its owner may read (0o600, also when an
+    older SMACLE made the file). On Windows as before."""
+    private_folder()
+    if os.name == "nt":
+        path.write_text(text, encoding="utf-8")
+        return
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def end_process(proc, kill=False, grace=2):
+    """End a process SMACLE started (ssh) and wait for it, so it does not linger: a zombie on Linux and macOS, an open
+    handle on Windows (0.81.1, after an outside review of 2 December 2026; until then ended without waiting). Asked to
+    stop first, or killed at once with kill=True; killed anyway when it is still there after `grace` seconds."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.kill() if kill else proc.terminate()
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+            proc.wait(timeout=grace)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    except OSError:
+        pass
 SESSION_ID = secrets.token_hex(6)       # changes with every start; old browser tabs notice and reload
 UI_TOKEN = secrets.token_urlsafe(24)  # other websites cannot know this, so cannot press buttons
 
@@ -887,16 +931,15 @@ def save_settings(settings):
     or a second writer never leaves half a file behind."""
     text = json.dumps(settings, indent=2)
     with _settings_lock:
-        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = SETTINGS_FILE.with_name(SETTINGS_FILE.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
+        write_private(tmp, text)             # 0.81.1: the owner's only on Linux and macOS (it can hold a prompt)
         for attempt in range(20):
             try:
                 os.replace(tmp, SETTINGS_FILE)
                 return
             except PermissionError:    # Windows: another program has the file open for a moment
                 time.sleep(0.1)
-        SETTINGS_FILE.write_text(text, encoding="utf-8")   # last resort
+        write_private(SETTINGS_FILE, text)   # last resort
         tmp.unlink(missing_ok=True)
 
 
@@ -942,8 +985,7 @@ def ui_save_api_key(key):
     key = (key or "").strip()
     if len(key) < 20 or any(c.isspace() for c in key):
         raise UiError("That does not look like a Vast.ai API key. Copy it again and paste only the key.")
-    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    KEY_FILE.write_text(key, encoding="utf-8")
+    write_private(KEY_FILE, key)
     global _key_cache
     _key_cache = None
     try:
@@ -958,7 +1000,7 @@ def ui_ssh_setup():
     if not (SSH_KEY.is_file() and SSH_PUB.is_file()):
         if not shutil.which("ssh-keygen"):
             raise UiError("ssh-keygen was not found. " + ssh_tools_hint())
-        SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
+        private_folder()
         result = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", str(SSH_KEY),
                                  "-N", "", "-C", "smacle"], capture_output=True)
         if result.returncode != 0 or not SSH_PUB.is_file():
@@ -1049,7 +1091,7 @@ def ssh_diagnose(instance_id, limit=60):
         proc.wait(timeout=limit)
         ended = "it ended (code %s)" % proc.returncode
     except subprocess.TimeoutExpired:
-        proc.kill()
+        end_process(proc, kill=True)
         ended = "no further step within %d s" % limit
     reader.join(2)
     steps = ssh_steps(lines)
@@ -1681,7 +1723,7 @@ def ui_open_tunnel(instance_id):
 def ui_close_tunnel():
     proc = _tunnel["proc"]
     if proc is not None and proc.poll() is None:
-        proc.terminate()
+        end_process(proc)                     # 0.81.1: and waited for
         print("Tunnel closed.")
     _tunnel.update(proc=None, instance=None, ready=False, comfy=None)
     return "Tunnel closed."
@@ -3753,8 +3795,7 @@ def ui_save_token(body):
         return "Token removed from this PC."
     if any(c.isspace() for c in value) or len(value) < 10:
         raise UiError("That does not look like a token. Copy it again and paste only the token.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(value, encoding="utf-8")
+    write_private(path, value)
     return "Token saved on this PC (never in the project folder, never in the log)."
 
 
@@ -5560,9 +5601,7 @@ def cmd_ui(extra_page=""):
             return
     _server["obj"] = server
     try:
-        LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-        LOCK_FILE.write_text(json.dumps({"version": VERSION, "token": UI_TOKEN, "pid": os.getpid()}),
-                             encoding="utf-8")
+        write_private(LOCK_FILE, json.dumps({"version": VERSION, "token": UI_TOKEN, "pid": os.getpid()}))
     except OSError:
         pass
     threading.Thread(target=auto_stop_loop, daemon=True).start()
@@ -8662,12 +8701,14 @@ def _run_package(argv, before_ready):
     try:
         proc.wait()
     except KeyboardInterrupt:
-        proc.terminate()
+        end_process(proc)                     # 0.81.1: waited for, so the exit code below is known
     print("Tunnel closed (ssh exit code %s). ComfyUI keeps running on the instance." % proc.returncode, flush=True)
     return proc.returncode
 
 
 def main(argv):
+    if KEY_FILE.parent.is_dir():
+        private_folder()                      # 0.81.1: also for installations made before
     if len(argv) < 2 or argv[1] == "ui":
         cmd_ui()   # double-clicking smacle.bat opens the screen
         return

@@ -46,6 +46,9 @@ class FakePopen:
     def terminate(self):
         pass
 
+    def wait(self, timeout=None):            # 0.81.1: an ended ssh process is waited for
+        return 0
+
 
 sm.subprocess.Popen = FakePopen
 sm.ssh_target = lambda i: (["-p", "22"], "root@h")

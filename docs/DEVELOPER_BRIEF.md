@@ -261,8 +261,8 @@ notes, the Ko-fi link.
 3. Every model in its own folder on the instance, whatever its Civitai type says (text encoders arrive as
    "Checkpoint"). The Anima half of the old item moved to B (B6). **Done in 0.62.0.**
 4. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one. **Done in 0.62.0.**
-5. **Five points from an outside review (2 December 2026), not checked yet**; each gets a test that shows it before
-   any fix. (a) A space in the Windows user name splits the `UserKnownHostsFile=` path in two (the reviewer saw it
+5. **Five points from an outside review (2 December 2026)**; each gets a test that shows it before any fix. (c) and
+   (d) are **done in 0.81.1**; (a), (b) and (e) change how SMACLE connects or downloads and wait for a real instance. (a) A space in the Windows user name splits the `UserKnownHostsFile=` path in two (the reviewer saw it
    with `ssh -G`; not seen here yet). (b) Spell out `127.0.0.1` on both sides of the tunnels' `-L`, so the local
    side never binds wider and the remote side never tries `::1` first. (c) On Linux and macOS, `~/.smacle` as
    `0o700` and its key, token and lock files as `0o600`. (d) Wait for an ssh process after ending it (no zombies,
@@ -273,7 +273,7 @@ notes, the Ko-fi link.
    package folder, with an optional `SMACLE_HOME` for Stability Matrix's portable mode; an explicit `package`
    subcommand. Not decided (the author's call); the launch contract stays as it is.
 
-Items 1 to 4 are done or dropped (20 November 2026); item 5 is open.
+Items 1 to 4 are done or dropped (20 November 2026); item 5 is partly done (0.81.1).
 
 **B. Needs Stability Matrix first**
 1. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
