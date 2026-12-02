@@ -41,6 +41,8 @@ instances with their cost per hour; **Start** and **Stop** are there too.
 3. Your images come straight to your PC (folder `Pictures\SMACLE`; change it under **Where your images go** in
    SMACLE Generate). Nothing is left on the instance. If sending straight here ever fails, choose **Via the instance**
    there: the image is then saved on the instance first, copied here and removed there.
+   For finer detail, set **Hires fix** (under Size) to 1 or 2 passes: the image is enlarged and painted again at the
+   bigger size. Every pass takes extra GPU time; the card shows the size it gives.
 4. To make an image again, or start from someone else's: drop the PNG anywhere on SMACLE Generate, or press
    **Settings from an image** at the top (next to "ComfyUI log"). Its prompt, model, sampler, size, seed and the rest
    are filled in, as far as the image says them and the instance has them; a box under the title says what was

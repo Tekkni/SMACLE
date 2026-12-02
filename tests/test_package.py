@@ -695,6 +695,60 @@ check('id="scale" type="range" min="1" max="2" step="0.05"' in sm.GEN_PAGE and "
 check('if (filled.includes("width") || filled.includes("height")) { document.getElementById("scale").value = 1;' in sm.GEN_PAGE,
       "Use these settings with the examples' size sets the scale back to 1")
 
+# 35c. 0.82.0 (the author, 2 December 2026): hires fix, off, one or two passes, as Stability Matrix's Inference builds it
+_two = [{"upscaler": "2x-AnimeSharpV4_RCAN.pth", "factor": 1.25, "denoise": 0.28, "steps": "", "cfg": "4.5"},
+        {"upscaler": "", "factor": 1.2, "denoise": 0.24, "steps": "20", "cfg": ""}]
+_g0 = sm.build_graph(dict(_o, steps=30, cfg=5), 9, "x")
+check(sm.GEN_DEFAULTS["hires_passes"] == 0 and not [k for k in _g0 if int(k) >= 100]
+      and _g0["7"]["inputs"]["samples"] == ["6", 0],
+      "hires fix is off by default, and then the workflow is exactly as before")
+_g1 = sm.build_graph(dict(_o, steps=30, cfg=5, hires_passes=1, hires=_two), 9, "x")
+check([_g1[k]["class_type"] for k in ("101", "102", "103", "104", "105", "106")]
+      == ["VAEDecode", "UpscaleModelLoader", "ImageUpscaleWithModel", "ImageScale", "VAEEncode", "KSampler"]
+      and _g1["101"]["inputs"]["samples"] == ["6", 0] and _g1["7"]["inputs"]["samples"] == ["106", 0]
+      and _g1["104"]["inputs"] == {"image": ["103", 0], "upscale_method": "bilinear", "width": 1040, "height": 1520,
+                                   "crop": "disabled"},
+      "one pass: decode, the upscale model, scaled to 832 x 1216 times 1.25 = 1040 x 1520, encode, sample again; the "
+      "final decode takes that")
+_k = _g1["106"]["inputs"]
+check(_k["seed"] == 9 and _k["steps"] == 30 and _k["cfg"] == 4.5 and _k["denoise"] == 0.28
+      and _k["sampler_name"] == _o["sampler"] and _k["scheduler"] == _o["scheduler"]
+      and _k["positive"] == ["3", 0] and _k["latent_image"] == ["105", 0],
+      "the pass samples with the same seed, prompts, sampler and scheduler; steps the same as above (field empty), "
+      "its own CFG (filled in), its denoise")
+_g2 = sm.build_graph(dict(_o, steps=30, cfg=5, hires_passes=2, hires=_two, scale=1.25, upscaler="4x.pth"), 9, "x")
+check("112" not in _g2 and "113" not in _g2 and _g2["111"]["inputs"]["samples"] == ["106", 0]
+      and (_g2["104"]["inputs"]["width"], _g2["104"]["inputs"]["height"]) == (1296, 1904)
+      and (_g2["114"]["inputs"]["width"], _g2["114"]["inputs"]["height"]) == (1552, 2288)
+      and _g2["116"]["inputs"]["steps"] == 20 and _g2["116"]["inputs"]["cfg"] == 5.0
+      and _g2["7"]["inputs"]["samples"] == ["116", 0] and _g2["10"]["inputs"]["image"] == ["7", 0],
+      "two passes on a scaled size: 1040 x 1520 (scale 1.25), x1.25 = 1296 x 1904, x1.2 = 1552 x 2288 (each side "
+      "rounded to a multiple of 16); the second pass plainly (no model) with its own steps; the final upscale model "
+      "comes after it all")
+
+
+def _hires_refused(**o):
+    try:
+        sm._check_gen_settings(dict(_o, **o))
+    except sm.UiError as err:
+        return str(err)
+    return None
+check(_hires_refused(hires_passes=3) and _hires_refused(hires_passes=1, hires=[dict(_two[0], factor=2.5)])
+      and _hires_refused(hires_passes=1, hires=[dict(_two[0], denoise=0)])
+      and "must be numbers" in _hires_refused(hires_passes=1, hires=[dict(_two[0], steps="twenty")])
+      and "8192 x 8192" in _hires_refused(width=2048, height=2048, hires_passes=2,
+                                         hires=[dict(_two[0], factor=2), dict(_two[1], factor=2)])
+      and _hires_refused(width=2048, height=2048, hires_passes=1, hires=[dict(_two[0], factor=2)]) is None,
+      "passes other than 0-2, upscale by outside 1-2, denoise outside 0.05-1, a word for steps and a size over 4096 "
+      "are refused before anything is sent; 2048 x 2 = 4096 is allowed")
+check('<select id="hires_passes"' in sm.GEN_PAGE and '<option value="2">2 passes</option>' in sm.GEN_PAGE
+      and 'id="hr2_factor" type="range" min="1" max="2" step="0.05"' in sm.GEN_PAGE
+      and 'id="hr1_denoise" type="range" min="0.05" max="1" step="0.01"' in sm.GEN_PAGE
+      and "hires_passes: +v(\"hires_passes\")" in sm.GEN_PAGE and "setHires(0, hires.map(" in sm.GEN_PAGE
+      and '"same (" + (v("steps")' in sm.GEN_PAGE and "Math.round(w * f / 16) * 16" in sm.GEN_PAGE,
+      "Generate has a Hires fix card (off, 1 or 2 passes; upscale by 1-2, denoise 0.05-1; empty steps and CFG show "
+      "\"same\"), sends it with each job, starts it off every time and shows the size after each pass")
+
 # 36. 0.62.0: images can be saved without settings, prompt and workflow inside (for sharing)
 import zlib as _zlib
 def _chunk(kind, body):

@@ -175,7 +175,8 @@ r = imported(with_text)
 f = r["fields"]
 check(f == {"model": "sdxl/pony.safetensors", "positive": o["positive"], "negative": "blurry", "sampler": "euler_ancestral",
             "scheduler": "normal", "steps": 25, "cfg": 5.5, "seed": 123456789, "width": 1040, "height": 1520,
-            "batch_size": 1, "clip_skip": 2, "text_encoder": "", "vae": "", "upscaler": "4x-UltraSharp.pth"}
+            "batch_size": 1, "clip_skip": 2, "text_encoder": "", "vae": "", "upscaler": "4x-UltraSharp.pth",
+            "hires_passes": 0, "hires": []}
       and r["loras"] == [{"name": "style/ink.safetensors", "weight": 0.7}] and r["notes"] == [] and r["kept"] == []
       and r["source"] == "the workflow inside the image",
       "SMACLE's own image: every field back from its workflow, LoRA and weight included, nothing missing: %r" % r)
@@ -225,7 +226,7 @@ check(set(r["kept"]) >= {"text encoder", "VAE", "upscaler", "CLIP skip", "batch 
 # 6. In: A1111, Forge and Civitai text
 forge = ("masterpiece, <lora:ink:0.8> a cat\nNegative prompt: \nSteps: 28, Sampler: Euler a, Schedule type: Karras, "
          "CFG scale: 6, Seed: 99, Size: 1024x1024, Model hash: abababab12, Model: pony, Clip skip: 2, "
-         "Hires upscale: 1.5, Lora hashes: \"ink: 123abc, x: 4\", Civitai resources: [{\"type\":\"lora\",\"weight\":0.8,"
+         "Denoising strength: 0.4, Hires upscale: 1.5, Hires steps: 12, Hires upscaler: 4x-UltraSharp, Lora hashes: \"ink: 123abc, x: 4\", Civitai resources: [{\"type\":\"lora\",\"weight\":0.8,"
          "\"modelVersionId\":555}]")
 sm.set_settings(models=[{"id": "x", "filename": "detail.safetensors", "category": "Lora", "version_id": 555},
                         {"id": "y", "filename": "other.safetensors", "category": "StableDiffusion",
@@ -237,9 +238,12 @@ check(f.get("sampler") == "euler_ancestral" and f.get("scheduler") == "karras" a
       "Forge's Schedule type is used; an empty negative prompt is empty; the prompt stays exactly as it was")
 check(f.get("model") == "other.safetensors",
       "A1111's short Model hash (10 characters of the SHA256) finds the model in your list before the name does")
-check(r["loras"] == [{"name": "detail.safetensors", "weight": 0.8}]
-      and any("hires fix" in n for n in r["notes"]) and any("<lora:" in n for n in r["notes"]),
-      "Civitai's resources give the LoRA and its weight; hires fix and <lora:> tags are explained, not used")
+check(r["loras"] == [{"name": "detail.safetensors", "weight": 0.8}] and any("<lora:" in n for n in r["notes"]),
+      "Civitai's resources give the LoRA and its weight; <lora:> tags in the prompt are explained, not used")
+check(f.get("hires_passes") == 1 and f.get("hires") == [{"upscaler": "4x-UltraSharp.pth", "factor": 1.5, "denoise": 0.4,
+                                                         "steps": 12, "cfg": ""}],
+      "0.82.0: A1111's hires fix (Hires upscale, Denoising strength, Hires steps, Hires upscaler without its extension) "
+      "becomes one pass of Generate's: %r" % f.get("hires"))
 r = imported(sm._png_text(PNG, [("parameters", "a dog\nSteps: 20, Sampler: DPM++ 2M Karras, CFG scale: 7, Seed: 1, "
                                                "Size: 5000x1000, Model: pony")]))
 check(r["fields"].get("model") == "sdxl/pony.safetensors" and r["fields"].get("scheduler") == "karras"
@@ -268,9 +272,11 @@ check(f.get("model") == "anima-preview.safetensors" and f.get("steps") == 30 and
       and f.get("batch_size") == 2 and f.get("positive") == "a fox" and f.get("vae") == "qwen_image_vae.safetensors"
       and f.get("te_type") == "qwen_image",
       "a ComfyUI workflow from elsewhere: its first pass is read (UNETLoader, its own latent node, its VAE)")
-check(any("first pass" in n for n in r["notes"]) and any("EmptySD3LatentImage" in n and "ModelSamplingAuraFlow" in n
-                                                         for n in r["notes"]),
-      "and the notes say it samples twice and which nodes Generate does not have: %r" % r["notes"])
+check(f.get("hires_passes") == 1 and f.get("hires") == [{"upscaler": "", "factor": 1.0, "denoise": 0.4, "steps": 10, "cfg": ""}]
+      and any("EmptySD3LatentImage" in n and "ModelSamplingAuraFlow" in n for n in r["notes"])
+      and not any("more often" in n for n in r["notes"]),
+      "0.82.0: its second sampling of the same latent is read as a hires pass at the same size (own steps, CFG the "
+      "same), and the notes still name the nodes Generate does not have: %r %r" % (f.get("hires"), r["notes"]))
 
 # 8. Nothing usable, broken input, and rule 5 (nothing of the image printed)
 for data, why in ((PNG, "no text at all"), (sm._png_text(PNG, [("comment", "hello")]), "only other text"),
@@ -305,8 +311,64 @@ check(result["fields"]["positive"] == secret and secret not in buf.getvalue() an
       "the prompt goes only back to the screen: nothing is printed, and an unexpected error never quotes it (rule 5)")
 check(secret not in json.dumps(sm.load_settings()), "and nothing of the image is saved in the settings")
 
+# 8b. 0.82.0: hires fix in and out
+oh = dict(o, steps=30, cfg=5.0, upscaler="", loras=[], hires_passes=2,
+          hires=[{"upscaler": "4x-UltraSharp.pth", "factor": 1.25, "denoise": 0.28, "steps": "", "cfg": "4.5"},
+                 {"upscaler": "", "factor": 1.2, "denoise": 0.24, "steps": "20", "cfg": ""}])
+gh = sm.build_graph(oh, 77, "p")
+th = sm.a1111_parameters(gh)
+check(th.splitlines()[-1].endswith("Denoising strength: 0.28, Hires upscale: 1.25, Hires steps: 30, "
+                                   "Hires upscaler: 4x-UltraSharp") and "Size: 1040x1520" in th,
+      "the parameters text names the first hires pass in A1111's words (the upscaler without its extension); Size "
+      "stays the size it was generated at: %r" % th.splitlines()[-1])
+r = imported(sm._png_text(PNG, [("prompt", json.dumps(gh))]))
+check(r["fields"].get("hires_passes") == 2
+      and r["fields"].get("hires") == [{"upscaler": "4x-UltraSharp.pth", "factor": 1.25, "denoise": 0.28, "steps": "",
+                                        "cfg": 4.5},
+                                       {"upscaler": "", "factor": 1.2, "denoise": 0.24, "steps": 20, "cfg": ""}]
+      and r["fields"].get("upscaler") == "" and "hires fix" in r["filled"] and not r["notes"],
+      "SMACLE's own image with two passes gives both back exactly: empty steps and CFG stay empty (the same as above), "
+      "the pass's upscale model is not taken for the final one: %r" % (r["fields"].get("hires"),))
+sm_hires = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "other.safetensors"}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["1", 1], "text": "x"}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["1", 1], "text": "y"}},
+            "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 1}},
+            "5": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0],
+                                                      "latent_image": ["4", 0], "seed": 3, "steps": 30, "cfg": 4.5,
+                                                      "sampler_name": "res_multistep", "scheduler": "beta", "denoise": 1}},
+            "HiresFix_ModelUpscale_VAEDecode": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+            "HiresFix_ModelUpscale_UpscaleModelLoader": {"class_type": "UpscaleModelLoader",
+                                                         "inputs": {"model_name": "4x-UltraSharp.pth"}},
+            "HiresFix_ModelUpscale_ImageUpscaleWithModel": {"class_type": "ImageUpscaleWithModel", "inputs": {
+                "upscale_model": ["HiresFix_ModelUpscale_UpscaleModelLoader", 0],
+                "image": ["HiresFix_ModelUpscale_VAEDecode", 0]}},
+            "HiresFix_ImageScale": {"class_type": "ImageScale", "inputs": {
+                "image": ["HiresFix_ModelUpscale_ImageUpscaleWithModel", 0], "upscale_method": "bilinear",
+                "width": 1040, "height": 1520, "crop": "disabled"}},
+            "VAEEncode_1": {"class_type": "VAEEncode", "inputs": {"pixels": ["HiresFix_ImageScale", 0], "vae": ["1", 2]}},
+            "HiresFix_Sampler": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["2", 0],
+                                                                     "negative": ["3", 0], "latent_image": ["VAEEncode_1", 0],
+                                                                     "seed": 3, "steps": 25, "cfg": 4.5, "denoise": 0.28,
+                                                                     "sampler_name": "res_multistep", "scheduler": "beta"}},
+            "8": {"class_type": "VAEDecode", "inputs": {"samples": ["HiresFix_Sampler", 0], "vae": ["1", 2]}},
+            "9": {"class_type": "SaveImage", "inputs": {"images": ["8", 0], "filename_prefix": "Inference"}}}
+r = imported(sm._png_text(PNG, [("prompt", json.dumps(sm_hires))]))
+check(r["fields"].get("hires") == [{"upscaler": "4x-UltraSharp.pth", "factor": 1.25, "denoise": 0.28, "steps": 25, "cfg": ""}]
+      and r["fields"].get("upscaler") == "" and not any("nodes that SMACLE Generate does not have" in n for n in r["notes"])
+      and not any("more often" in n for n in r["notes"]),
+      "Stability Matrix's HiresFix (its node names, decode, model upscale, bilinear scale, encode, sampler; "
+      "ComfyNodeBuilder.cs 1498-1554) is read as one pass, and its ImageScale and VAEEncode are no longer called "
+      "unknown: %r %r" % (r["fields"].get("hires"), r["notes"]))
+big = json.loads(json.dumps(sm_hires))
+big["HiresFix_ImageScale"]["inputs"].update(width=2496, height=3648)
+r = imported(sm._png_text(PNG, [("prompt", json.dumps(big))]))
+check("hires_passes" not in r["fields"] and any("upscale by 3.0" in n for n in r["notes"]),
+      "a hires fix Generate cannot do (x3) is named and left as it was: %r" % r["notes"])
+
 # 9. The screen
 page = sm.GEN_PAGE
+check("if (\"hires_passes\" in f) setHires(f.hires_passes, f.hires);" in page,
+      "an imported hires fix is put in the Hires fix card")
 check(">Settings from an image</button>" in page and 'id="import-file" accept="image/png"' in page
       and 'id="import-box"' in page and "function pngTexts(" in page and 'act("gen-import"' in page
       and "gen-import" in sm.UI_ACTIONS,

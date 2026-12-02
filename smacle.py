@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.81.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.82.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2164,6 +2164,11 @@ GEN_DEFAULTS = {
     "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "", "keep_meta": True,
     "forget_prompt": False,    # 0.75.0: the prompt is not kept in the settings file
     "scale": 1.0,              # 0.80.0: the size times this, the ratio kept (1 to 2)
+    # 0.82.0: hires fix, 0, 1 or 2 passes; per pass an upscale model ("" = plainly), "upscale by", denoise, and steps
+    # and CFG ("" = the same as the first pass)
+    "hires_passes": 0,
+    "hires": [{"upscaler": "", "factor": 1.25, "denoise": 0.3, "steps": "", "cfg": ""},
+              {"upscaler": "", "factor": 1.2, "denoise": 0.25, "steps": "", "cfg": ""}],
 }
 _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max": 0,
         "preview": None, "preview_seq": 0, "results": [], "error": None, "seeds": {}, "plain": set(),
@@ -2658,7 +2663,28 @@ def build_graph(o, seed, prefix):
         "model": model, "seed": seed, "steps": int(o["steps"]), "cfg": float(o["cfg"]),
         "sampler_name": o["sampler"], "scheduler": o["scheduler"], "positive": ["3", 0],
         "negative": ["4", 0], "latent_image": ["5", 0], "denoise": 1.0}}
-    g["7"] = {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": vae}}
+    latent = ["6", 0]
+    for i, hp in enumerate(hires_passes(o)):
+        # 0.82.0: hires fix, as Stability Matrix's Inference builds it: decode, enlarge (with a model or plainly),
+        # scale to the new size, encode, sample again with the same seed and a denoise below 1
+        n = 100 + 10 * i
+        ids = [str(n + k) for k in range(1, 7)]
+        g[ids[0]] = {"class_type": "VAEDecode", "inputs": {"samples": latent, "vae": vae}}
+        pixels = [ids[0], 0]
+        if hp["upscaler"]:
+            g[ids[1]] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": hp["upscaler"]}}
+            g[ids[2]] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": [ids[1], 0], "image": pixels}}
+            pixels = [ids[2], 0]
+        g[ids[3]] = {"class_type": "ImageScale", "inputs": {"image": pixels, "upscale_method": "bilinear",
+                                                           "width": hp["width"], "height": hp["height"],
+                                                           "crop": "disabled"}}
+        g[ids[4]] = {"class_type": "VAEEncode", "inputs": {"pixels": [ids[3], 0], "vae": vae}}
+        g[ids[5]] = {"class_type": "KSampler", "inputs": {
+            "model": model, "seed": seed, "steps": hp["steps"], "cfg": hp["cfg"], "sampler_name": o["sampler"],
+            "scheduler": o["scheduler"], "positive": ["3", 0], "negative": ["4", 0], "latent_image": [ids[4], 0],
+            "denoise": hp["denoise"]}}
+        latent = [ids[5], 0]
+    g["7"] = {"class_type": "VAEDecode", "inputs": {"samples": latent, "vae": vae}}
     image = ["7", 0]
     if o.get("upscaler"):
         # enlarge the finished image with an upscale model (ComfyUI's own nodes); same image, sharper and bigger
@@ -2691,6 +2717,55 @@ def gen_size(o):
     return side(width), side(height)
 
 
+# 0.82.0 (the author, 2 December 2026): hires fix in SMACLE Generate, one or two passes, as Stability Matrix's
+# Inference does it (HiresFixModule.cs 55-167, ComfyNodeBuilder.cs 1480-1554 at 3e85ca6): decode, enlarge with an
+# upscale model (or plainly), scale to the size times "upscale by", encode, and sample again with the same seed and a
+# denoise below 1. Sampler and scheduler are those of the first pass; steps and CFG too, unless a pass has its own (with
+# a denoise ComfyUI runs exactly that many steps at the bigger size: comfy/samplers.py 1432-1442 at 74eb0c4). Each size
+# is rounded to a multiple of 16 like the scale (ComfyUI's VAE would otherwise cut the edge off: comfy/sd.py 1245-1254;
+# Stability Matrix rounds down, SizeExtensions.cs 7-10). No tiled VAE: ComfyUI decodes in tiles by itself when memory
+# runs out (comfy/sd.py 1403-1410).
+GEN_HIRES_FACTOR = (1.0, 2.0)
+GEN_HIRES_DENOISE = (0.05, 1.0)
+
+
+def hires_passes(o):
+    """The hires passes asked for, their numbers filled in: [{"upscaler", "factor", "denoise", "steps", "cfg", "width",
+    "height"}], [] when hires fix is off. A pass without its own steps or CFG takes the first pass's. UiError for a
+    number out of range or a size over 4096."""
+    try:
+        count = int(o.get("hires_passes") or 0)
+    except (TypeError, ValueError):
+        count = -1
+    if count not in (0, 1, 2):
+        raise UiError("Hires fix: choose off, 1 pass or 2 passes.")
+    given = o.get("hires") if isinstance(o.get("hires"), list) else []
+    width, height = gen_size(o)
+    passes = []
+    for i in range(count):
+        hp = given[i] if i < len(given) and isinstance(given[i], dict) else GEN_DEFAULTS["hires"][i]
+        own = lambda key: str(hp.get(key, "")).strip()
+        try:
+            factor, denoise = float(hp.get("factor", 1.25)), float(hp.get("denoise", 0.3))
+            steps = int(own("steps")) if own("steps") else int(o["steps"])
+            cfg = float(own("cfg")) if own("cfg") else float(o["cfg"])
+        except (KeyError, TypeError, ValueError):
+            raise UiError("Hires fix, pass %d: upscale by, denoise, steps and CFG must be numbers." % (i + 1))
+        if not (GEN_HIRES_FACTOR[0] <= factor <= GEN_HIRES_FACTOR[1]):
+            raise UiError("Hires fix, pass %d: upscale by must be between %g and %g." % ((i + 1,) + GEN_HIRES_FACTOR))
+        if not (GEN_HIRES_DENOISE[0] <= denoise <= GEN_HIRES_DENOISE[1]):
+            raise UiError("Hires fix, pass %d: denoise must be between %g and %g." % ((i + 1,) + GEN_HIRES_DENOISE))
+        if not (1 <= steps <= 150) or not (0 < cfg <= 30):
+            raise UiError("Hires fix, pass %d: steps must be 1-150 and CFG 0.1-30." % (i + 1))
+        width, height = (max(64, int(width * factor / 16 + 0.5) * 16), max(64, int(height * factor / 16 + 0.5) * 16))
+        if width > 4096 or height > 4096:
+            raise UiError("With hires fix pass %d the image would be %d x %d; the most is 4096 per side."
+                          % (i + 1, width, height))
+        passes.append({"upscaler": str(hp.get("upscaler") or ""), "factor": factor, "denoise": denoise,
+                       "steps": steps, "cfg": cfg, "width": width, "height": height})
+    return passes
+
+
 def _check_gen_settings(o):
     if not o.get("model"):
         raise UiError("Choose a model first.")
@@ -2715,6 +2790,7 @@ def _check_gen_settings(o):
         raise UiError("Steps must be 1-150 and CFG 0.1-30.")
     if not (1 <= size <= 8) or not (1 <= count <= 50):
         raise UiError("Batch size must be 1-8 and batch count 1-50.")
+    hires_passes(o)                           # 0.82.0: its numbers and sizes
 
 
 def _prompt_request(graph, client_id):
@@ -3148,7 +3224,7 @@ _GRAPH_KNOWN = {"CheckpointLoaderSimple", "UNETLoader", "CLIPLoader", "CLIPSetLa
                 "EmptyLatentImage", "KSampler", "VAEDecode", "VAELoader", "LoraLoader", "LoraLoaderModelOnly",
                 "UpscaleModelLoader", "ImageUpscaleWithModel", "SaveImage", "SaveImageWebsocket", "PreviewImage"}
 IMPORT_LABELS = ["model", "prompt", "negative prompt", "sampler", "scheduler", "steps", "CFG", "seed", "size",
-                 "batch size", "CLIP skip", "text encoder", "VAE", "upscaler", "LoRAs"]
+                 "batch size", "CLIP skip", "text encoder", "VAE", "upscaler", "hires fix", "LoRAs"]
 
 
 def _png_text_chunk(kind, body):
@@ -3245,8 +3321,6 @@ def _graph_settings(graph):
                   .startswith("Empty")), samplers[0])
     x = first["inputs"]
     out, notes = {}, []
-    if len(samplers) > 1:
-        notes.append("The image's workflow samples more than once (hires fix or the like); only its first pass was read.")
     if _is_num(x.get("steps")):
         out["steps"] = int(x["steps"])
     if _is_num(x.get("cfg")):
@@ -3312,11 +3386,59 @@ def _graph_settings(graph):
         out["width"], out["height"] = int(latent["inputs"]["width"]), int(latent["inputs"]["height"])
         if _is_num(latent["inputs"].get("batch_size")):
             out["batch_size"] = int(latent["inputs"]["batch_size"])
-    up = next((u for u in nodes.values() if u.get("class_type") == "ImageUpscaleWithModel"), None)
+    # 0.82.0: hires fix, the way Generate and Stability Matrix's Inference build it: a later sampler whose latent comes
+    # from this one through decode, (model upscale,) scale and encode, or straight from it
+    chain = {"VAEEncode": "pixels", "ImageScale": "image", "ImageScaleBy": "image", "ImageUpscaleWithModel": "image",
+             "VAEDecode": "samples", "LatentUpscale": "samples", "LatentUpscaleBy": "samples"}
+
+    def hires_of(sampler):
+        """(the sampler it samples again, its upscale model, the size it is scaled to, the nodes on the way)."""
+        n, model, size, walked = node(sampler["inputs"].get("latent_image")), "", None, []
+        for _ in range(10):
+            if n is None:
+                return None
+            if n.get("class_type") in ("KSampler", "KSamplerAdvanced"):
+                return n, model, size, walked
+            key = chain.get(n.get("class_type"))
+            if key is None:
+                return None
+            walked.append(n)
+            i = n["inputs"]
+            if size is None and _is_num(i.get("width")) and _is_num(i.get("height")):
+                size = (int(i["width"]), int(i["height"]))
+            if n.get("class_type") == "ImageUpscaleWithModel":
+                loader = node(i.get("upscale_model"))
+                if loader is not None and isinstance(loader["inputs"].get("model_name"), str):
+                    model = loader["inputs"]["model_name"]
+                    walked.append(loader)
+            n = node(i.get(key))
+        return None
+    passes, seen, current, size = [], {id(first)}, first, (out.get("width"), out.get("height"))
+    while len(passes) < 2:
+        found = next(((s, link) for s in samplers if id(s) not in seen for link in [hires_of(s)]
+                      if link and link[0] is current), None)
+        if not found:
+            break
+        later, (_prev, model, new_size, walked) = found
+        y = later["inputs"]
+        if later.get("class_type") != "KSampler" or not _is_num(y.get("denoise")) or not all(size):
+            break
+        new_size = new_size or size
+        factor = round(round(new_size[0] / size[0] / 0.05) * 0.05, 2)
+        passes.append({"upscaler": model, "factor": factor, "denoise": round(float(y["denoise"]), 2),
+                       "steps": "" if y.get("steps") == out.get("steps") else y.get("steps"),
+                       "cfg": "" if y.get("cfg") == out.get("cfg") else y.get("cfg")})
+        seen |= {id(n) for n in [later] + walked}
+        current, size = later, new_size
+    out["hires_passes"], out["hires"] = len(passes), passes
+    if any(id(s) not in seen for s in samplers):
+        notes.append("The image's workflow samples more often than SMACLE Generate's hires fix reads (or in another "
+                     "way); only what Generate can do was read.")
+    up = next((u for u in nodes.values() if u.get("class_type") == "ImageUpscaleWithModel" and id(u) not in seen), None)
     loader = node((up or {}).get("inputs", {}).get("upscale_model"))
     out["upscaler"] = loader["inputs"]["model_name"] if loader and isinstance(
         loader["inputs"].get("model_name"), str) else ""
-    other = sorted({str(n.get("class_type")) for n in nodes.values()} - _GRAPH_KNOWN)
+    other = sorted({str(n.get("class_type")) for n in nodes.values() if id(n) not in seen} - _GRAPH_KNOWN)
     if other:
         notes.append("The image's workflow also used nodes that SMACLE Generate does not have (%s%s): the result can "
                      "differ." % (", ".join(other[:6]), ", ..." if len(other) > 6 else ""))
@@ -3409,9 +3531,14 @@ def _a1111_settings(text):
         elif r.get("type") == "lora":
             out.setdefault("loras", []).append({"version": int(r["modelVersionId"]),
                                                 "weight": float(r["weight"]) if _is_num(r.get("weight")) else 1.0})
-    if any(k.startswith("Hires") for k in f):
-        notes.append("The image was made with hires fix; SMACLE Generate does not do that, so those settings were "
-                     "left out.")
+    if f.get("Hires upscale"):                # 0.82.0: A1111's hires fix is one pass of Generate's
+        try:
+            hp = {"factor": float(f["Hires upscale"]), "denoise": float(f["Denoising strength"]),
+                  "steps": int(f.get("Hires steps") or 0) or "", "cfg": "",
+                  "upscaler_text": f.get("Hires upscaler") or ""}
+            out["hires_passes"], out["hires"] = 1, [hp]
+        except (KeyError, ValueError):
+            notes.append("The image's hires fix settings could not be read; hires fix was left as it was.")
     if "<lora:" in out["positive"]:
         notes.append("The prompt names LoRAs as <lora:…>. SMACLE does not read those: add the LoRAs under LoRAs "
                      "yourself, and take the tags out of the prompt if you like.")
@@ -3484,6 +3611,12 @@ def a1111_parameters(graph):
             line.append("Model: %s" % re.split(r"[\\/]", s["model"])[-1])
         if s.get("clip_skip", 1) > 1:
             line.append("Clip skip: %d" % s["clip_skip"])
+        if s.get("hires"):                    # 0.82.0: A1111's own words for hires fix (its first pass)
+            hp = s["hires"][0]
+            line += ["Denoising strength: %g" % hp["denoise"], "Hires upscale: %g" % hp["factor"],
+                     "Hires steps: %d" % (hp["steps"] if hp["steps"] != "" else s["steps"])]
+            if hp["upscaler"]:
+                line.append("Hires upscaler: %s" % re.sub(r"\.[A-Za-z0-9]+$", "", re.split(r"[\\/]", hp["upscaler"])[-1]))
         return "%s\nNegative prompt: %s\n%s" % (s.get("positive", ""), s.get("negative", ""), ", ".join(line))
     except Exception:
         return None
@@ -3642,9 +3775,31 @@ def import_settings(chunks, choices, instance=None):
             if lora.get("weight") is None:
                 notes.append("The image does not say the weight of %s; it was set to 1." % hit)
             loras.append({"name": hit, "weight": 1.0 if lora.get("weight") is None else lora["weight"]})
+    if isinstance(s.get("hires_passes"), int) and isinstance(s.get("hires"), list):     # 0.82.0
+        hires = []
+        for k, hp in enumerate(s["hires"][:2]):
+            factor, denoise = hp.get("factor"), hp.get("denoise")
+            if not (_is_num(factor) and GEN_HIRES_FACTOR[0] <= factor <= GEN_HIRES_FACTOR[1] and _is_num(denoise)
+                    and GEN_HIRES_DENOISE[0] <= denoise <= GEN_HIRES_DENOISE[1]):
+                notes.append("The image's hires fix (pass %d: upscale by %s, denoise %s) does not fit SMACLE Generate "
+                             "(upscale by %g to %g, denoise %g to %g); hires fix was left as it was."
+                             % ((k + 1, factor, denoise) + GEN_HIRES_FACTOR + GEN_HIRES_DENOISE))
+                hires = None
+                break
+            name = str(hp.get("upscaler", hp.get("upscaler_text")) or "")
+            upscaler = "" if name.strip().lower() in ("", "none") else _pick(name, lists["upscalers"])
+            if upscaler is None:
+                upscaler = ""
+                notes.append('The hires upscaler "%s" is not on the instance; pass %d enlarges plainly.' % (name, k + 1))
+            steps, cfg = hp.get("steps", ""), hp.get("cfg", "")
+            hires.append({"upscaler": upscaler, "factor": round(float(factor), 2), "denoise": round(float(denoise), 2),
+                          "steps": steps if isinstance(steps, int) and 1 <= steps <= 150 else "",
+                          "cfg": cfg if _is_num(cfg) and 0 < cfg <= 30 else ""})
+        if hires is not None:
+            fields["hires_passes"], fields["hires"] = len(hires), hires
     labels = {"model": "model", "sampler": "sampler", "scheduler": "scheduler", "steps": "steps", "cfg": "CFG",
               "seed": "seed", "width": "size", "batch_size": "batch size", "clip_skip": "CLIP skip",
-              "text_encoder": "text encoder", "vae": "VAE", "upscaler": "upscaler"}
+              "text_encoder": "text encoder", "vae": "VAE", "upscaler": "upscaler", "hires_passes": "hires fix"}
     filled += [label for key, label in labels.items() if key in fields]
     if loras is not None:
         filled.append("LoRAs")
@@ -6129,8 +6284,8 @@ GEN_PAGE = r"""<!doctype html>
         <h2>Sampler</h2>
         <div class="row"><label>Sampler</label><select id="sampler" class="grow"></select></div>
         <div class="row"><label>Scheduler</label><select id="scheduler" class="grow"></select></div>
-        <div class="row"><label>Steps</label><input id="steps" class="num" inputmode="numeric">
-          <label style="flex-basis:auto">CFG</label><input id="cfg" class="num" inputmode="decimal"></div>
+        <div class="row"><label>Steps</label><input id="steps" class="num" inputmode="numeric" oninput="hiresText()">
+          <label style="flex-basis:auto">CFG</label><input id="cfg" class="num" inputmode="decimal" oninput="hiresText()"></div>
         <button onclick="showPresets()">Suggested settings</button>
         <button onclick="showNotes()" title="What the maker writes on the checkpoint's Civitai page about settings">Checkpoint maker's notes</button>
         <div id="presets" style="display:none; margin-top:8px"></div>
@@ -6150,6 +6305,47 @@ GEN_PAGE = r"""<!doctype html>
         <div id="scale-warn" class="muted" style="display:none; font-size:13px; margin-top:4px"></div>
         <div class="row" style="margin-top:6px"><label>Upscale with</label><select id="upscaler" class="grow"
           title="Enlarges the finished image with an upscale model on the instance (a 2x model doubles width and height). A few seconds more GPU time."></select></div>
+      </section>
+      <section class="card">
+        <h2>Hires fix</h2>
+        <div class="row"><label>Passes</label><select id="hires_passes" class="grow" onchange="hiresText()">
+          <option value="0">Off</option><option value="1">1 pass</option><option value="2">2 passes</option></select></div>
+        <div class="muted" style="font-size:13px">Makes the image, enlarges it and paints it again at the bigger size, for
+          finer detail. Every pass costs GPU time. Sampler and scheduler are those above; steps and CFG too, unless you
+          fill them in.</div>
+        <div id="hires-p1" style="display:none; margin-top:8px">
+          <div style="font-weight:600; font-size:13px">Pass 1</div>
+          <div class="row"><label>Upscaler</label><select id="hr1_upscaler" class="grow"
+            title="Enlarges the image with an upscale model on the instance before it is painted again; none = plainly"></select></div>
+          <div class="row"><label for="hr1_factor">Upscale by</label>
+            <input id="hr1_factor" type="range" min="1" max="2" step="0.05" value="1.25" class="grow" oninput="hiresText()">
+            <span id="hr1_factor_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label for="hr1_denoise">Denoise</label>
+            <input id="hr1_denoise" type="range" min="0.05" max="1" step="0.01" value="0.3" class="grow" oninput="hiresText()"
+              title="How much is painted again: low keeps the image and adds detail, high changes more">
+            <span id="hr1_denoise_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label>Steps</label><input id="hr1_steps" class="num" style="width:96px" inputmode="numeric"
+              title="Empty: the same as above. Each step runs at the bigger size.">
+            <label style="flex-basis:auto">CFG</label><input id="hr1_cfg" class="num" style="width:96px" inputmode="decimal"
+              title="Empty: the same as above"></div>
+        </div>
+        <div id="hires-p2" style="display:none; margin-top:8px">
+          <div style="font-weight:600; font-size:13px">Pass 2</div>
+          <div class="row"><label>Upscaler</label><select id="hr2_upscaler" class="grow"
+            title="Enlarges the image with an upscale model on the instance before it is painted again; none = plainly"></select></div>
+          <div class="row"><label for="hr2_factor">Upscale by</label>
+            <input id="hr2_factor" type="range" min="1" max="2" step="0.05" value="1.25" class="grow" oninput="hiresText()">
+            <span id="hr2_factor_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label for="hr2_denoise">Denoise</label>
+            <input id="hr2_denoise" type="range" min="0.05" max="1" step="0.01" value="0.3" class="grow" oninput="hiresText()"
+              title="How much is painted again: low keeps the image and adds detail, high changes more">
+            <span id="hr2_denoise_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label>Steps</label><input id="hr2_steps" class="num" style="width:96px" inputmode="numeric"
+              title="Empty: the same as above. Each step runs at the bigger size.">
+            <label style="flex-basis:auto">CFG</label><input id="hr2_cfg" class="num" style="width:96px" inputmode="decimal"
+              title="Empty: the same as above"></div>
+        </div>
+        <div id="hires-text" class="muted" style="display:none; margin-top:6px"></div>
       </section>
       <section class="card">
         <h2>Seed and batch</h2>
@@ -6520,6 +6716,45 @@ function scaleText() {
   warn.style.display = s > 1.5 || bw > 4096 || bh > 4096 ? "" : "none";
   warn.textContent = bw > 4096 || bh > 4096 ? "Too big: at most 4096 per side."
     : "Above about \u00d71.5 many models can start to repeat things (a second figure, an extra head). More room, but a try: an unwanted image is simply deleted.";
+  hiresText();
+}
+// 0.82.0: hires fix, one or two passes; each size rounded to a multiple of 16, a half upwards (hires_passes in
+// smacle.py does the same). Empty steps and CFG fields show and use the values above.
+function hiresText() {
+  const el = document.getElementById("hires_passes"); if (!el) return;
+  const n = +el.value || 0, v = id => document.getElementById(id).value;
+  const s = +v("scale") || 1, w0 = parseInt(v("width"), 10), h0 = parseInt(v("height"), 10);
+  const sideS = x => s <= 1 ? x : Math.max(64, Math.round(x * s / 16) * 16);
+  let w = sideS(w0), h = sideS(h0); const parts = [];
+  for (const i of [1, 2]) {
+    const f = +v("hr" + i + "_factor") || 1, d = +v("hr" + i + "_denoise") || 0;
+    document.getElementById("hires-p" + i).style.display = i <= n ? "" : "none";
+    document.getElementById("hr" + i + "_factor_text").textContent = "\u00d7" + f.toFixed(2);
+    document.getElementById("hr" + i + "_denoise_text").textContent = d.toFixed(2);
+    document.getElementById("hr" + i + "_steps").placeholder = "same (" + (v("steps") || "?") + ")";
+    document.getElementById("hr" + i + "_cfg").placeholder = "same (" + (v("cfg") || "?") + ")";
+    if (i <= n && w > 0 && h > 0) {
+      w = Math.max(64, Math.round(w * f / 16) * 16); h = Math.max(64, Math.round(h * f / 16) * 16);
+      parts.push('<span class="' + (w > 4096 || h > 4096 ? "bad" : "") + '">pass ' + i + ": " + w + " \u00d7 " + h +
+        " (" + (w * h / 1e6).toFixed(1) + " MP)</span>");
+    }
+  }
+  const t = document.getElementById("hires-text");
+  t.style.display = parts.length ? "" : "none";
+  t.innerHTML = "Size after " + parts.join(", ") + (w > 4096 || h > 4096 ? ". Too big: at most 4096 per side." : ".");
+}
+function fillHiresUpscalers(values) {
+  const list = opts.upscalers || [];
+  [1, 2].forEach((i, k) => { const el = document.getElementById("hr" + i + "_upscaler");
+    el.innerHTML = '<option value="">none: plainly</option>' + list.map(x => '<option value="' + esc(x) + '">' + esc(x) + "</option>").join("");
+    if (values[k] && list.includes(values[k])) el.value = values[k]; });
+}
+function setHires(passes, list) {
+  if (passes !== undefined && passes !== null) document.getElementById("hires_passes").value = String(passes);
+  (list || []).slice(0, 2).forEach((p, k) => { const i = k + 1, put = (id, x) => { if (x !== undefined && x !== null) document.getElementById(id).value = String(x); };
+    put("hr" + i + "_upscaler", p.upscaler); put("hr" + i + "_factor", p.factor); put("hr" + i + "_denoise", p.denoise);
+    put("hr" + i + "_steps", p.steps); put("hr" + i + "_cfg", p.cfg); });
+  hiresText();
 }
 function insertEmbedding() {
   const name = document.getElementById("emb").value; if (!name) return;
@@ -6536,6 +6771,9 @@ function settings() {
     ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
     keep_meta: document.getElementById("keep_meta").checked,
     forget_prompt: document.getElementById("forget_prompt").checked,
+    hires_passes: +v("hires_passes"),
+    hires: [1, 2].map(i => ({ upscaler: v("hr" + i + "_upscaler"), factor: +v("hr" + i + "_factor"),
+      denoise: +v("hr" + i + "_denoise"), steps: v("hr" + i + "_steps").trim(), cfg: v("hr" + i + "_cfg").trim() })),
     loras: [...document.querySelectorAll("#loras .lora")].map(d => ({ name: d.querySelector("select").value,
       weight: parseFloat(d.querySelector("input.w").value) || 0 })) };
 }
@@ -6569,6 +6807,10 @@ async function load() {
   for (const k of ["clip_skip","steps","cfg","width","height","seed","batch_size","batch_count","positive","negative"])
     document.getElementById(k).value = s[k];
   document.getElementById("scale").value = s.scale || 1;
+  // 0.82.0: hires fix starts off every time, like "Upscale with"; the numbers of each pass are remembered
+  const hires = Array.isArray(s.hires) ? s.hires : [];
+  fillHiresUpscalers(hires.map(p => p && p.upscaler));
+  setHires(0, hires.map(p => Object.assign({}, p, { upscaler: undefined })));
   scaleText();
   document.getElementById("loras").innerHTML = "";
   (s.loras || []).forEach(l => addLora(l.name, l.weight));
@@ -6582,6 +6824,7 @@ async function reloadLists(quiet) {
   fill("sampler", opts.samplers, cur.sampler); fill("scheduler", opts.schedulers, cur.scheduler);
   fillOpt("text_encoder", opts.text_encoders, cur.text_encoder); fill("te_type", opts.te_types, cur.te_type);
   fillUpscalers(cur.upscaler);
+  fillHiresUpscalers(cur.hires.map(p => p.upscaler)); hiresText();
   fillOpt("vae", opts.vaes, cur.vae); teTypeRow(); modelInfo();
   fill("emb", opts.embeddings);
   if (!opts.embeddings.length) document.getElementById("emb").innerHTML = '<option value="">(no embeddings on the instance)</option>';
@@ -6752,6 +6995,7 @@ function applyImport(r, name) {
   if ("width" in f) document.getElementById("scale").value = 1;   // the image's own size: the scale goes back to 1
   scaleText();
   if (r.loras) { hideLoraNotes(); document.getElementById("loras").innerHTML = ""; r.loras.forEach(l => addLora(l.name, l.weight)); }
+  if ("hires_passes" in f) setHires(f.hires_passes, f.hires);
   teTypeRow(); modelInfo(); batchNotice();
   const box = document.getElementById("import-box");
   box.innerHTML = '<button style="float:right" title="Close" onclick="this.parentNode.style.display=\'none\'">&times;</button>' +

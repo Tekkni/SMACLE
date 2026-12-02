@@ -208,6 +208,18 @@ read, not that it does.
 | 56 | From such text Inference fills in the prompt and negative prompt, steps, CFG, size, seed, sampler and scheduler, and the model. The sampler only when its name is one of 28 in a fixed table ("Euler a" is euler_ancestral with normal, "DPM++ 2M Karras", …). For other combinations Stability Matrix writes `<sampler's display name> <scheduler's display name>` ("ER SDE simple"), which its own table cannot read back. The model is found by `Model hash` first (the start of a local file's SHA256 from its `.cm-info.json`). Only without a hash does it look by name (a file path ending in `Model`, or a display name starting with it): a hash it cannot find gives no model at all. A model in the DiffusionModels folder gets the UNet loader. LoRAs only come from Civitai version numbers; text encoder, VAE, CLIP skip and upscaler are not read. | `StabilityMatrix.Avalonia/ViewModels/Inference/InferenceTextToImageViewModel.cs` 439-451; `ViewModels/Inference/PromptCardViewModel.cs` 792-796; `ViewModels/Inference/SamplerCardViewModel.cs` 736-754, 768 (the fallback name); `StabilityMatrix.Core/Helper/GenerationParametersConverter.cs` 9-40 (the table), 48-51; `ViewModels/Inference/ModelCardViewModel.cs` 973-1032 (hash 983-997, name 999-1003, UNet 1024-1031) |
 | 57 | ComfyUI's `SaveImage` writes the workflow it was sent as a `prompt` text chunk, and a `workflow` chunk only when the job's `extra_pnginfo` has one (SMACLE sends none), unless ComfyUI was started with `--disable-metadata`. | ComfyUI `nodes.py` 1702-1716 |
 
+## Hires fix (Stability Matrix main, commit 3e85ca6; ComfyUI commit 74eb0c4; read 2 December 2026)
+
+Read in the public repositories for SMACLE 0.82.0, not run.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 58 | Inference's HiresFix: the new size is the size so far times "Upscale by". With an upscale model, the latent is decoded, enlarged with `UpscaleModelLoader` + `ImageUpscaleWithModel`, scaled to the new size with `ImageScale` (`bilinear`, crop disabled), encoded, and sampled again by a `KSampler` with the same seed, its own steps, CFG and denoise, and the sampler and scheduler of the pass (or the primary ones). With a latent upscaler it is `LatentUpscale` instead. | `StabilityMatrix.Avalonia/ViewModels/Inference/Modules/HiresFixModule.cs` 55-167; `StabilityMatrix.Core/Models/Api/Comfy/Nodes/ComfyNodeBuilder.cs` 1480-1554 (`Group_UpscaleWithModel`, `Group_Upscale`) |
+| 59 | Stability Matrix rounds a scaled size down to whole pixels, not to a multiple of 8 or 16. ComfyUI's VAE then cuts an image whose side is not a multiple of its compression (8 for most) down to one, from the middle. SMACLE rounds to a multiple of 16 instead, so nothing is cut. | `StabilityMatrix.Core/Extensions/SizeExtensions.cs` 7-10; ComfyUI `comfy/sd.py` 1245-1254 (`vae_encode_crop_pixels`) |
+| 60 | With a denoise below 1, ComfyUI's `KSampler` works out the sigmas for `steps / denoise` steps and runs the last `steps` of them: a pass runs exactly the number of steps it is given, at its own (bigger) size. | ComfyUI `comfy/samplers.py` 1432-1442 (`set_steps`) |
+| 61 | ComfyUI's VAE decode falls back to tiled decoding by itself when memory runs out ("Ran out of memory when regular VAE decoding, retrying with tiled VAE decoding"). | ComfyUI `comfy/sd.py` 1403-1410 |
+| 62 | `ImageScale` takes `image`, `upscale_method` (nearest-exact, bilinear, area, bicubic, lanczos), `width`, `height` and `crop` (disabled, center); `VAEEncode` takes `pixels` and `vae`. | ComfyUI `nodes.py` 1892-1901, 385-388 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

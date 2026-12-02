@@ -41,7 +41,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
 
 **SMACLE Generate** (text to image)
 - Model, LoRAs (with sliders for slider LoRAs), sampler, size (with a **Scale** to make it bigger in the same ratio),
-  seed and batch, and **Upscale with** an upscale model.
+  **Hires fix** (one or two passes that enlarge the image and paint it again), seed and batch, and **Upscale with** an
+  upscale model.
 - **Maker's notes**: what the maker wrote on the model's Civitai page, read-only, and **Use these settings** for the
   values of the maker's example images.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
@@ -106,6 +107,7 @@ it; SMACLE only follows its folders. Tested by the author on real instances from
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
+| Hires fix in SMACLE Generate (0.82.0) | not yet: tested with sample settings only (no image made with it yet) |
 | SMACLE's images in Stability Matrix's Inference (0.81.0) | yes, seen (2 December: a SMACLE image dropped on Inference's Text to Image tab; only with the settings saved inside the image) |
 | Stability Matrix's image-to-video (Wan) | not yet: Stability Matrix names the input image with a Windows path that ComfyUI on the instance cannot find (with its developers: `docs/DEVELOPER_BRIEF.md`, B12). The CLIP Vision model it asks for can be downloaded since 0.78.0. By Stability Matrix's source the same goes for ControlNet, IP-Adapter and image-to-image there (not tried) |
 

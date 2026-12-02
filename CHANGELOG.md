@@ -5,6 +5,34 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.82.0 - 2 December 2026
+- **Hires fix in SMACLE Generate** (the author, 2 December 2026; parked until now). A new card **Hires fix** under
+  Size: **Off**, **1 pass** or **2 passes**. A pass makes the image, enlarges it (with an upscale model on the
+  instance, or plainly), scales it to the size times **Upscale by** (1 to 2), and paints it again with the same seed
+  and a **Denoise** (0.05 to 1). These are the nodes, in the same order, that Stability Matrix's Inference uses for
+  its HiresFix (SOURCE_REFERENCES 58); only the rounding of the size differs (59).
+- Sampler and scheduler are those above. Steps and CFG are too, unless a pass has its own: the empty fields show
+  "same (25)". With a denoise, ComfyUI runs exactly that many steps at the bigger size (SOURCE_REFERENCES 60), so
+  fewer steps in a pass save GPU time.
+- Each size is rounded to a multiple of 16, like Scale; ComfyUI's VAE would otherwise cut the edge off. The card
+  shows the size after each pass, and a size over 4096 per side is refused before anything is sent. The order is
+  Scale, generate, the hires passes, then **Upscale with** at the end.
+- No tiled VAE: ComfyUI decodes in tiles by itself when memory runs out (SOURCE_REFERENCES 61).
+- Hires fix starts **Off** every time Generate opens, like "Upscale with"; the numbers of each pass are remembered.
+  The defaults are x1.25 / denoise 0.30 and x1.20 / 0.25.
+- Settings from an image read hires fix back: SMACLE's own passes exactly, Stability Matrix's HiresFix (its
+  ImageScale and VAEEncode are no longer "nodes Generate does not have"), a second sampling at the same size, and
+  A1111's "Hires upscale", "Denoising strength", "Hires steps" and "Hires upscaler". A hires fix Generate cannot do
+  (say x3) is named and left as it was. SMACLE's own parameters text now carries A1111's words for its first pass.
+- Tested: 12 new checks (397 in all): the workflow of 0, 1 and 2 passes (node by node, sizes 1040 x 1520 ->
+  1296 x 1904 -> 1552 x 2288 with scale 1.25, the same seed, steps and CFG taken over or a pass's own), the refusals,
+  the card, and reading hires fix back from SMACLE's own workflow, Stability Matrix's node chain (built after its
+  source, not taken from a real image), A1111 text and an x3 one. In a headless browser against SMACLE's screen with
+  made-up lists: the card switches between off, 1 and 2 passes, shows the sizes (in red over 4096) and "same (25)",
+  sends both passes, and an imported two-pass image fills it; at 400 pixels wide it fits, and in dark mode too.
+- Not tested: a real instance, so no image has been made with it yet; whether a pass's model upscale and bilinear
+  scale look as good as Inference's (the same nodes, by its source).
+
 ## 0.81.1 - 2 December 2026
 Two of the five points from an outside review of 2 December 2026 (docs/DEVELOPER_BRIEF.md, A5 (c) and (d)): the two
 that can be checked completely without a rented machine.
