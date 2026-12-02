@@ -180,6 +180,10 @@ Before a public release (the author, 21 Nov 2026), in this order:
 - Done in 0.68.1 / 0.14.1 (22 Nov): a new security read-through of everything since the review of 10 Nov (0.46.0),
   five findings and two hardenings fixed, and the 0.46.0 fixes as automated checks (`tests/test_security.py`);
   details in docs/DEVELOPER_BRIEF.md, "Security".
+- Open (2 Dec): five points from an outside review, not checked yet (docs/DEVELOPER_BRIEF.md, A5: known_hosts path
+  with a space, `127.0.0.1` in `-L`, file permissions on Linux/macOS, waiting for ended ssh processes, HTTP 206), and
+  its suggestions for the package (self-sufficient package mode, `SMACLE_HOME`, a `package` subcommand), not decided.
+  The number format of Stability Matrix's `parameters` text (SOURCE_REFERENCES 55) is now B14 in the brief.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
 - The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
 

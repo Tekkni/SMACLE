@@ -261,8 +261,19 @@ notes, the Ko-fi link.
 3. Every model in its own folder on the instance, whatever its Civitai type says (text encoders arrive as
    "Checkpoint"). The Anima half of the old item moved to B (B6). **Done in 0.62.0.**
 4. RES4LYF: say when a newer commit exists (never install it by itself), and an explicit opt-in for the newest one. **Done in 0.62.0.**
+5. **Five points from an outside review (2 December 2026), not checked yet**; each gets a test that shows it before
+   any fix. (a) A space in the Windows user name splits the `UserKnownHostsFile=` path in two (the reviewer saw it
+   with `ssh -G`; not seen here yet). (b) Spell out `127.0.0.1` on both sides of the tunnels' `-L`, so the local
+   side never binds wider and the remote side never tries `::1` first. (c) On Linux and macOS, `~/.smacle` as
+   `0o700` and its key, token and lock files as `0o600`. (d) Wait for an ssh process after ending it (no zombies,
+   no lingering handles). (e) A ranged download that gets `200` instead of `206` should stop at once instead of
+   fetching the whole file. The same review suggested, for the package (B11): package mode that can set itself up
+   and run the automatic stop (today it stops and points to `smacle.bat`, `smacle.py` 8595, and the automatic stop
+   runs only with SMACLE's own screen); SMACLE's own files (`terminal.txt`, `disclaimer_accepted.txt`) out of the
+   package folder, with an optional `SMACLE_HOME` for Stability Matrix's portable mode; an explicit `package`
+   subcommand. Not decided (the author's call); the launch contract stays as it is.
 
-All of A is done or dropped (20 November 2026).
+Items 1 to 4 are done or dropped (20 November 2026); item 5 is open.
 
 **B. Needs Stability Matrix first**
 1. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
@@ -329,6 +340,9 @@ All of A is done or dropped (20 November 2026).
     author leaves the class to them (29 November 2026). Their order, as they gave it on 29 November: B7 first (both
     halves), then the package class, B9 and B8 later. A package needs the repository to be public, since Stability
     Matrix installs packages from GitHub; that is the author's decision.
+    On SMACLE's side, suggested in an outside review on 2 December 2026 and not decided yet (A5): package mode that
+    sets itself up when there is no key or instance yet, SMACLE's own files out of the package folder, and an
+    optional `SMACLE_HOME` the class could set for Stability Matrix's portable mode.
 12. **Every input image against a ComfyUI on Linux: image-to-video, ControlNet, IP-Adapter, image-to-image**
     (seen by the author on 29 November 2026, Wan 2.2 image-to-video from Inference through the stand-in;
     SOURCE_REFERENCES 50-51). The upload works: the image reaches the instance's `input/Inference/` through
@@ -349,6 +363,14 @@ All of A is done or dropped (20 November 2026).
     rules). ComfyUI has no call to delete an input file (SOURCE_REFERENCES 52), so Stability Matrix cannot remove its
     uploads through ComfyUI; SMACLE's package-mode clean-up could take `input/Inference/` too. To be decided
     with the developers (the author, 29 November 2026).
+14. **The number format of the `parameters` text** (read in the source at 3e85ca6, not run; SOURCE_REFERENCES 54-55).
+    Stability Matrix writes its A1111-style text with string interpolation and reads CFG back with `double.Parse`,
+    both in the thread's number format, which by default follows the language chosen in Stability Matrix
+    (`Cultures.cs` 110-133, `Settings.cs` 20). Suspicion: with a decimal-comma language, CFG 4.5 is written
+    `CFG scale: 4,5`; the fields line is split at commas, so A1111, Forge, Civitai, SMACLE, and Stability Matrix in
+    another language would read it wrongly. To check: set Stability Matrix to such a language, make an image with CFG
+    4.5, and look at its `parameters` text. If confirmed, `CultureInfo.InvariantCulture` in both places would fix it.
+    SMACLE reads `parameters-json` first for this reason (0.81.0).
 
 **Answered on 18 November 2026:** does Stability Matrix's console show the cost line as one updating line? Yes. In
 package mode through the stand-in, after the last other line at 18:36 the console showed a single cost line reading
