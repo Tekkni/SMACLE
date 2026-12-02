@@ -46,8 +46,11 @@ Version numbers: MAJOR.MINOR.PATCH
   scheduler, steps, CFG, seed, size, batch size, text encoder, VAE, upscaler and LoRAs were filled in. The box named
   the model that was not on the instance, the second pass (hires fix) and the nodes Generate does not have
   (ImageScale, VAEEncode).
-- Not tested: Stability Matrix itself opening a SMACLE image, and a Stability Matrix set to a language with a decimal
-  comma. By its source, Stability Matrix writes CFG in its text in the number format
+- Seen by the author (2 December 2026): a new SMACLE image, made with "Save the settings, prompt and workflow inside
+  each image" ticked, dropped on Inference's Text to Image tab: Inference took it ("works"). Before that, an image
+  made with the tick box off gave Inference's "Could not parse image metadata ... File does not contain SMProject or
+  Parameters Metadata", as expected: such an image carries no text at all.
+- Not tested: a Stability Matrix set to a language with a decimal comma. By its source, Stability Matrix writes CFG in its text in the number format
   of its language and reads it back the same way (a suspicion, not run). That is why SMACLE reads Stability Matrix's
   JSON first.
 

@@ -83,9 +83,10 @@ ComfyUI, while in fact a tunnel to the instance opens.
    "To see the GUI go to: ...", Inference connects and works as usual.
 
 An image made in SMACLE Generate (with "Save the settings, prompt and workflow inside each image" ticked) can be
-dragged from its folder onto Inference's Text to Image tab. By Stability Matrix's source (not yet tried there),
-Inference then fills in the prompt, steps, CFG, seed, size, the model and, for the common samplers, the sampler;
-LoRAs, text encoder and VAE you choose there yourself.
+dragged from its folder onto Inference's Text to Image tab (seen working on 2 December 2026). By Stability Matrix's
+source, Inference then fills in the prompt, steps, CFG, seed, size, the model and, for the common samplers, the
+sampler; LoRAs, text encoder and VAE you choose there yourself. An image made with that tick box off carries no
+settings, and Inference says "File does not contain SMProject or Parameters Metadata".
 
 Image-to-video with Wan: Inference asks for a CLIP Vision model. Add `clip_vision_h.safetensors` to SMACLE's
 model list (from Comfy-Org's "Wan_2.1_ComfyUI_repackaged" on Hugging Face, folder `split_files/clip_vision`) and
