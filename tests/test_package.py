@@ -749,6 +749,24 @@ check('<select id="hires_passes"' in sm.GEN_PAGE and '<option value="2">2 passes
       "Generate has a Hires fix card (off, 1 or 2 passes; upscale by 1-2, denoise 0.05-1; empty steps and CFG show "
       "\"same\"), sends it with each job, starts it off every time and shows the size after each pass")
 
+# 35d. 0.82.1 (the author, 2 December 2026: "the newest image cannot be opened and the row no longer refreshes; max
+# 60?"): the screen got the last 60 images and redrew the row only when their number changed, which stays 60 from
+# the 61st image of a session on. Now it also gets how many there are in all.
+_real = (sm.comfy_answers, sm._gpu_info, sm._attention, list(sm._gen["results"]))
+sm.comfy_answers, sm._gpu_info, sm._attention = (lambda port: True), (lambda: None), (lambda: None)
+sm._gen["results"][:] = [{"path": "Text2Img/a%03d.png" % i, "seed": i} for i in range(1, 61)]
+_s60 = sm.ui_gen_status()
+sm._gen["results"].append({"path": "Text2Img/a061.png", "seed": 61})
+_s61 = sm.ui_gen_status()
+sm.comfy_answers, sm._gpu_info, sm._attention = _real[:3]
+sm._gen["results"][:] = _real[3]
+check(_s60.get("result_count") == 60 and _s61.get("result_count") == 61 and len(_s61["results"]) == 60
+      and _s61["results"][-1]["path"] == "Text2Img/a061.png",
+      "the status says how many images there are in all (60, then 61), next to the last 60 for the row")
+check("st.result_count" in sm.GEN_PAGE and "st.results.length !== seenResults" not in sm.GEN_PAGE,
+      "the screen redraws the row and shows the newest image when that number grows, not when the length of the "
+      "last 60 changes")
+
 # 36. 0.62.0: images can be saved without settings, prompt and workflow inside (for sharing)
 import zlib as _zlib
 def _chunk(kind, body):

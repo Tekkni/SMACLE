@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.82.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.82.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2992,6 +2992,8 @@ def ui_gen_status():
         return {"running": bool(_gen["ours"]), "jobs": len(_gen["ours"]), "value": _gen["value"],
                 "max": _gen["max"], "preview_seq": _gen["preview_seq"], "error": _gen["error"],
                 "results": _gen["results"][-60:], "tunnel_ready": ready, "instance": _tunnel["instance"],
+                # 0.82.1: how many in all; the row shows the last 60, and the screen redraws it when this grows
+                "result_count": len(_gen["results"]),
                 "rate": round(rate, 2) if rate else None, "eta": eta,
                 "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
@@ -7179,15 +7181,17 @@ async function poll() {
       'target="_blank" rel="noopener" title="Your instances on the Vast.ai website">Vast.ai &#8599;</a>' : "";
     document.title = label ? "SMACLE Generate · " + label : "SMACLE Generate";
   }
-  if (st.results.length !== seenResults) {
+  // 0.82.1: redrawn when the number of images in all changes; the last 60 stay 60 from the 61st image on
+  const resultCount = st.result_count === undefined ? st.results.length : st.result_count;
+  if (resultCount !== seenResults) {
     const t = document.getElementById("thumbs");
     t.innerHTML = st.results.slice().reverse().map(r => '<img loading="lazy" data-path="' + esc(r.path) +
       '" src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">').join("");
     t.querySelectorAll("img").forEach((img, i) => img.onclick = () => show(st.results[st.results.length - 1 - i]));
-    if (st.results.length > seenResults) show(st.results[st.results.length - 1]);
+    if (resultCount > seenResults) show(st.results[st.results.length - 1]);
     if (st.results.length) document.getElementById("unwanted-link").style.display = "block";
     if (st.results.length && noticesSeen.indexOf("unwanted") < 0) showUnwanted();
-    seenResults = st.results.length;
+    seenResults = resultCount;
   }
   const pct = st.max ? Math.round(100 * st.value / st.max) : 0;
   document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";

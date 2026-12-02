@@ -5,6 +5,17 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.82.1 - 2 December 2026
+- **Fixed: from the 61st image in one session, the row under the image stood still** (found by the author: "the
+  newest image cannot be opened and the row no longer refreshes; max 60?"). The screen gets the last 60 images and
+  redrew the row only when their number changed, and that number stays 60 from then on. So a new image did not
+  appear in the row, and was not shown big either. The status now also says how many images there are in all, and
+  the row follows that. The row still holds the last 60; older ones are in the folder (**Open folder**). The bug was
+  there from the start; it only shows after 60 images without closing SMACLE.
+- Tested: 2 new checks (399 in all), first seen failing on 0.82.0. In a headless browser against SMACLE's screen with
+  59 to 62 made-up images: before the fix the row and the big image stayed on image 60; after it they showed 61 and 62.
+- Not tested: on a real instance.
+
 ## 0.82.0 - 2 December 2026
 - **Hires fix in SMACLE Generate** (the author, 2 December 2026; parked until now). A new card **Hires fix** under
   Size: **Off**, **1 pass** or **2 passes**. A pass makes the image, enlarges it (with an upscale model on the
