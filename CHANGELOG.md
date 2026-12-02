@@ -40,8 +40,14 @@ Version numbers: MAJOR.MINOR.PATCH
   screen with made-up lists: the button, a dropped file and a dropped picture from the row all filled in the fields
   and the box; only the text chunks were sent (about 2 KB, never the picture); a plain PNG gave the "carries no
   settings" message; at 400 pixels wide in dark mode the box fits.
-- Not tested: Stability Matrix itself opening a SMACLE image, an image from a real instance, and a Stability Matrix
-  set to a language with a decimal comma. By its source, Stability Matrix writes CFG in its text in the number format
+- Seen by the author (2 December 2026, on a real instance): an image made with Stability Matrix's Inference through
+  the stand-in (with HiresFix) dropped on SMACLE Generate. It was read from the workflow inside the image: Stability
+  Matrix's images also carry ComfyUI's `prompt`, which was not known before. Prompt, negative prompt, sampler,
+  scheduler, steps, CFG, seed, size, batch size, text encoder, VAE, upscaler and LoRAs were filled in. The box named
+  the model that was not on the instance, the second pass (hires fix) and the nodes Generate does not have
+  (ImageScale, VAEEncode).
+- Not tested: Stability Matrix itself opening a SMACLE image, and a Stability Matrix set to a language with a decimal
+  comma. By its source, Stability Matrix writes CFG in its text in the number format
   of its language and reads it back the same way (a suspicion, not run). That is why SMACLE reads Stability Matrix's
   JSON first.
 

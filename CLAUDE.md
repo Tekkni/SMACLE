@@ -208,7 +208,9 @@ Stability Matrix's `parameters-json`, then A1111-style `parameters`. The author'
 on this PC only (the browser sends only the text chunks to 127.0.0.1; a fingerprint or Civitai version is matched only
 against the model list and the fingerprints already on this PC, never online), a model that is not on the instance is
 named, not looked for. And SMACLE's images carry `parameters` next to the workflow, so Inference can open them (it
-ignores ComfyUI's `prompt`; SOURCE_REFERENCES 53-57). Not yet seen in Stability Matrix itself or on a real instance.
+ignores ComfyUI's `prompt`; SOURCE_REFERENCES 53-57). Seen by the author on 2 Dec: an Inference image (HiresFix) in
+SMACLE Generate, read from the workflow inside it (Stability Matrix's images carry ComfyUI's `prompt` too). Not yet
+seen: a SMACLE image dropped on Inference.
 
 Next idea (the author, 20 Nov; after the metadata tick box is checked): text to video in SMACLE Generate, kept
 simple. 1. Find out what the community uses: the simplest set-up with good quality (the median, not the newest

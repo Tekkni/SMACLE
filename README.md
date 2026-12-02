@@ -105,7 +105,8 @@ it; SMACLE only follows its folders. Tested by the author on real instances from
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
-| Settings from an image (0.81.0), SMACLE's images in Stability Matrix's Inference | not yet: tested with sample images only (and Stability Matrix's way of reading copied into the tests) |
+| Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
+| SMACLE's images in Stability Matrix's Inference (0.81.0) | not yet: tested with sample images only (and Stability Matrix's way of reading copied into the tests) |
 | Stability Matrix's image-to-video (Wan) | not yet: Stability Matrix names the input image with a Windows path that ComfyUI on the instance cannot find (with its developers: `docs/DEVELOPER_BRIEF.md`, B12). The CLIP Vision model it asks for can be downloaded since 0.78.0. By Stability Matrix's source the same goes for ControlNet, IP-Adapter and image-to-image there (not tried) |
 
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
