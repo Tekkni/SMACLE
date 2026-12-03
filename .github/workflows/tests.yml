@@ -44,3 +44,5 @@ jobs:
         run: python tests/test_download_checks.py
       - name: Maker's notes on a page with several base models
         run: python tests/test_notes_bases.py
+      - name: ComfyUI-GGUF opt-in and .gguf text encoders
+        run: python tests/test_gguf.py

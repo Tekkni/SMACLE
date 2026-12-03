@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.84.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.85.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1144,17 +1144,53 @@ RES4LYF_COMMIT = "cb2c312d979b3ab4aaca97a3b70f892f4be554f4"     # 1.2.2, 12 Nov 
 RES4LYF_LOG = "/workspace/smacle-res4lyf.log"
 
 
+def node_fetch(folder, url, sha_var):
+    """Shell: fetch a node pack at the commit in $<sha_var> into `folder` (a shell word)."""
+    return ('{ git init -q %(d)s && git -C %(d)s fetch -q --depth 1 %(url)s "$%(v)s" && git -C %(d)s checkout -q FETCH_HEAD; }'
+            % {"d": folder, "url": url, "v": sha_var})
+
+
+def node_switch(folder, url, sha_var):
+    """Shell: a node pack that SMACLE fetched (a git folder) at another commit than $<sha_var> is moved to it."""
+    return ('{ [ -d %(d)s/.git ] && [ "$(git -C %(d)s rev-parse HEAD 2>/dev/null)" != "$%(v)s" ] && '
+            'git -C %(d)s fetch -q --depth 1 %(url)s "$%(v)s" && git -C %(d)s checkout -q FETCH_HEAD; }'
+            % {"d": folder, "url": url, "v": sha_var})
+
+
 def res4lyf_fetch(folder):
     """Shell: fetch RES4LYF at the commit in $R4L_SHA into `folder` (a shell word); on failure nothing is left behind."""
-    return ('{ git init -q %(d)s && git -C %(d)s fetch -q --depth 1 %(url)s "$R4L_SHA" && git -C %(d)s checkout -q FETCH_HEAD; }'
-            % {"d": folder, "url": RES4LYF_URL})
+    return node_fetch(folder, RES4LYF_URL, "R4L_SHA")
 
 
 def res4lyf_switch(folder):
     """Shell: an existing RES4LYF that SMACLE fetched (a git folder) at another commit than $R4L_SHA is moved to it."""
-    return ('{ [ -d %(d)s/.git ] && [ "$(git -C %(d)s rev-parse HEAD 2>/dev/null)" != "$R4L_SHA" ] && '
-            'git -C %(d)s fetch -q --depth 1 %(url)s "$R4L_SHA" && git -C %(d)s checkout -q FETCH_HEAD; }'
-            % {"d": folder, "url": RES4LYF_URL})
+    return node_switch(folder, RES4LYF_URL, "R4L_SHA")
+
+
+# ComfyUI-GGUF (0.85.0, the author, 3 December 2026: a text encoder he wants exists only as .gguf). ComfyUI itself
+# reads no .gguf (its text_encoders folder takes .safetensors, .pt, .bin and the like: folder_paths.py 10, ComfyUI
+# 8211077); this pack adds "CLIPLoader (GGUF)", which reads Qwen3 and other text encoders in that format. Opt-in like
+# RES4LYF, always this one commit (12 January 2026, Apache-2.0); moving the pin is a deliberate change.
+GGUF_URL = "https://github.com/city96/ComfyUI-GGUF"
+GGUF_COMMIT = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
+GGUF_LOG = "/workspace/smacle-gguf.log"
+
+
+def gguf_wanted():
+    """Install ComfyUI-GGUF on the instance when it is missing? Off unless the user switches it on."""
+    return bool(load_settings().get("gguf", False))
+
+
+def ui_save_gguf(body):
+    enabled = bool(body.get("enabled"))
+    set_settings(gguf=enabled)
+    return ("ComfyUI-GGUF will be installed when missing, the next time ComfyUI starts (or press Restart ComfyUI)."
+            if enabled else "SMACLE will not install ComfyUI-GGUF. If it is already on the instance, it stays there.")
+
+
+def nodes_wanted():
+    """Does a start of ComfyUI possibly install a node pack (and so need more time)?"""
+    return res4lyf_wanted() or gguf_wanted()
 
 
 def res4lyf_commit():
@@ -1275,6 +1311,17 @@ def vast_prepare_script():
              '  /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/RES4LYF/requirements.txt" >> %s 2>&1' % RES4LYF_LOG,
              '  R4L_NEW=1; echo R4LSWITCHED',
              'fi',
+             # 0.85.0: ComfyUI-GGUF the same way (R4L_NEW: a pack was just installed, so ComfyUI restarts once when idle)
+             "GG=%d; GG_SHA=%s" % (1 if gguf_wanted() else 0, GGUF_COMMIT),
+             'if [ "$GG" = 1 ] && [ ! -d "$C/custom_nodes/ComfyUI-GGUF" ]; then',
+             '  if %s >> %s 2>&1 && /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/ComfyUI-GGUF/requirements.txt" >> %s 2>&1; then'
+             % (node_fetch('"$C/custom_nodes/ComfyUI-GGUF"', GGUF_URL, "GG_SHA"), GGUF_LOG, GGUF_LOG),
+             '    R4L_NEW=1; echo GGUFINSTALLED',
+             '  else rm -rf "$C/custom_nodes/ComfyUI-GGUF"; echo GGUFFAILED; fi',
+             'elif [ "$GG" = 1 ] && %s >> %s 2>&1; then' % (node_switch('"$C/custom_nodes/ComfyUI-GGUF"', GGUF_URL, "GG_SHA"), GGUF_LOG),
+             '  /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/ComfyUI-GGUF/requirements.txt" >> %s 2>&1' % GGUF_LOG,
+             '  R4L_NEW=1; echo GGUFSWITCHED',
+             'fi',
              'ATTN_FLAG=""',
              'if [ -n "$ATTN" ]; then',
              '  if [ -z "$ATTN_MOD" ] || "$P" -c "import $ATTN_MOD" 2>/dev/null; then ATTN_FLAG="$ATTN"; else echo NOATTN; fi',
@@ -1295,6 +1342,13 @@ def _vast_prepare_report(instance_id, out):
     if "R4LFAILED" in out:
         print("RES4LYF could not be installed on instance %s (see %s there); ComfyUI runs without it."
               % (instance_id, RES4LYF_LOG))
+    if "GGUFINSTALLED" in out:
+        print("ComfyUI-GGUF installed on instance %s." % instance_id)
+    if "GGUFSWITCHED" in out:
+        print("ComfyUI-GGUF on instance %s moved to SMACLE's version (%s)." % (instance_id, GGUF_COMMIT[:7]))
+    if "GGUFFAILED" in out:
+        print("ComfyUI-GGUF could not be installed on instance %s (see %s there); ComfyUI runs without it."
+              % (instance_id, GGUF_LOG))
     files = [line.split() for line in out.splitlines() if line.startswith("SAMPLEFILE ")]
     links = [line.split()[1] for line in out.splitlines() if line.startswith("SAMPLELINK ")]
     freed = sum(int(f[2]) for f in files if len(f) == 3 and f[2].isdigit())
@@ -1318,13 +1372,13 @@ def start_comfy(instance_id):
     """Start ComfyUI on the instance if it is not running; returns a short status word. Vast.ai's template runs
     ComfyUI as a service, which waits for the first-boot provisioning to finish ("provisioning")."""
     code, out = run_remote(instance_id, vast_prepare_script() + VAST_R4L_RESTART + VAST_COMFY_STATE,
-                           timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+                           timeout=SLOW_REMOTE_TIMEOUT if nodes_wanted() else 60)
     if "NOTEMPLATE" in out:
         print(NOT_TEMPLATE)
         return "notemplate"
     _vast_prepare_report(instance_id, out)
     if "R4LBUSY" in out:
-        print("RES4LYF is installed; ComfyUI is busy, so it loads with the next Restart ComfyUI.")
+        print("A node pack was just installed; ComfyUI is busy, so it loads with the next Restart ComfyUI.")
     word = _last_line(out, lambda l: l in ("ALREADY", "PROVISIONING", "STARTED"))
     state = {"ALREADY": "already", "PROVISIONING": "provisioning", "STARTED": "started"}.get(word, "failed")
     if state == "failed":                  # say what came back: "see above" must have something above it
@@ -1492,7 +1546,7 @@ def _start_comfy_for_tunnel(instance_id):
 def ui_comfy_restart(instance_id):
     """Stop ComfyUI on the instance and start it again (e.g. after installing SageAttention)."""
     code, out = guarded(run_remote, instance_id, vast_prepare_script() + "supervisorctl restart comfyui >/dev/null 2>&1; true",
-                        SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+                        SLOW_REMOTE_TIMEOUT if nodes_wanted() else 60)
     if "NOTEMPLATE" in out:
         raise UiError(NOT_TEMPLATE)
     _vast_prepare_report(instance_id, out)
@@ -2221,7 +2275,8 @@ def _choices(info, node, field):
 
 def ui_gen_options():
     info = {}
-    for node in ("CheckpointLoaderSimple", "LoraLoader", "KSampler", "CLIPLoader", "VAELoader", "UpscaleModelLoader"):
+    for node in ("CheckpointLoaderSimple", "LoraLoader", "KSampler", "CLIPLoader", "VAELoader", "UpscaleModelLoader",
+                 "CLIPLoaderGGUF"):
         try:
             info.update(comfy_request("/object_info/" + node))
         except UiError:
@@ -2237,7 +2292,9 @@ def ui_gen_options():
             "loras": _choices(info, "LoraLoader", "lora_name"),
             "samplers": _choices(info, "KSampler", "sampler_name"),
             "schedulers": _choices(info, "KSampler", "scheduler"),
-            "text_encoders": _choices(info, "CLIPLoader", "clip_name"),
+            # 0.85.0: with ComfyUI-GGUF on the instance, its .gguf text encoders too (its list also holds the others)
+            "text_encoders": _choices(info, "CLIPLoader", "clip_name")
+                             + [t for t in _choices(info, "CLIPLoaderGGUF", "clip_name") if t.lower().endswith(".gguf")],
             "te_types": _choices(info, "CLIPLoader", "type"),
             # pixel_space is a special ComfyUI entry for models that work without a VAE; not useful here
             "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
@@ -2724,7 +2781,8 @@ def build_graph(o, seed, prefix):
     g = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": o["model"]}}}
     model, clip, vae = ["1", 0], ["1", 1], ["1", 2]
     if o.get("text_encoder"):          # models without a built-in text encoder (Anima, Flux, Z-Image, ...)
-        g["11"] = {"class_type": "CLIPLoader", "inputs": {"clip_name": o["text_encoder"], "type": o.get("te_type") or "stable_diffusion"}}
+        loader = "CLIPLoaderGGUF" if o["text_encoder"].lower().endswith(".gguf") else "CLIPLoader"    # 0.85.0
+        g["11"] = {"class_type": loader, "inputs": {"clip_name": o["text_encoder"], "type": o.get("te_type") or "stable_diffusion"}}
         clip = ["11", 0]
     if o.get("vae"):                   # a separate VAE instead of the checkpoint's own
         g["12"] = {"class_type": "VAELoader", "inputs": {"vae_name": o["vae"]}}
@@ -3306,7 +3364,7 @@ SM_SAMPLER_NAMES = {
     "DDIM Beta": ("ddim", "beta"), "UniPC": ("uni_pc", "normal")}
 _SM_SAMPLER_BY_COMFY = {pair: name for name, pair in SM_SAMPLER_NAMES.items()}
 # The nodes SMACLE Generate builds or understands; any other node in an image's workflow is named in the import's notes.
-_GRAPH_KNOWN = {"CheckpointLoaderSimple", "UNETLoader", "CLIPLoader", "CLIPSetLastLayer", "CLIPTextEncode",
+_GRAPH_KNOWN = {"CheckpointLoaderSimple", "UNETLoader", "CLIPLoader", "CLIPLoaderGGUF", "CLIPSetLastLayer", "CLIPTextEncode",
                 "EmptyLatentImage", "KSampler", "VAEDecode", "VAELoader", "LoraLoader", "LoraLoaderModelOnly",
                 "UpscaleModelLoader", "ImageUpscaleWithModel", "SaveImage", "SaveImageWebsocket", "PreviewImage"}
 IMPORT_LABELS = ["model", "prompt", "negative prompt", "sampler", "scheduler", "steps", "CFG", "seed", "size",
@@ -3446,7 +3504,7 @@ def _graph_settings(graph):
         i = n["inputs"]
         if n.get("class_type") == "CLIPSetLastLayer" and _is_num(i.get("stop_at_clip_layer")) and skip is None:
             skip = -int(i["stop_at_clip_layer"])
-        if n.get("class_type") == "CLIPLoader" and isinstance(i.get("clip_name"), str):
+        if n.get("class_type") in ("CLIPLoader", "CLIPLoaderGGUF") and isinstance(i.get("clip_name"), str):
             out["text_encoder"] = i["clip_name"]
             if isinstance(i.get("type"), str):
                 out["te_type"] = i["type"]
@@ -4161,8 +4219,10 @@ def resolve_model(link):
     low = filename.lower()
     # 0.78.0: a CLIP Vision model (Stability Matrix's image-to-video asks for one with Wan), by its name or its folder
     vision = any(w in s for w in ("clip_vision", "clipvision", "clip-vision") for s in (low, url.lower()))
+    # 0.85.0: a text encoder by its name; a .safetensors is checked again after the download (place_model), a .gguf not
+    te = any(w in low for w in ("text_encoder", "textencoder", "text-encoder", "qwen3", "qwen_3", "umt5", "t5xxl", "t5-xxl"))
     category = ("ClipVision" if vision else "Lora" if "lora" in low else "VAE" if "vae" in low else
-                "ESRGAN" if ("esrgan" in low or low.startswith(("2x", "4x"))) else "StableDiffusion")
+                "ESRGAN" if ("esrgan" in low or low.startswith(("2x", "4x"))) else "TextEncoders" if te else "StableDiffusion")
     entry.update(source=source, url=url, name=filename, category=category, filename=filename, size=size)
     return entry
 
@@ -5682,6 +5742,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "maker-notes": lambda b: ui_maker_notes(b),
     "identify-lora": lambda b: ui_identify_lora(b),
     "res4lyf": lambda b: ui_save_res4lyf(b),
+    "gguf": lambda b: ui_save_gguf(b),
     "auto-identify": lambda b: ui_save_auto_identify(b),
     "check-downloads": lambda b: ui_save_check_downloads(b),
     "remove-samples": lambda b: ui_save_remove_samples(b),
@@ -5783,6 +5844,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "auto_stop": ui_auto_stop_state(),
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
+                "gguf": gguf_wanted(),
                 "auto_identify": auto_identify_wanted(),
                 "check_downloads": check_downloads_wanted(),
                 "remove_samples": remove_samples_wanted(),
@@ -7635,6 +7697,14 @@ UI_PAGE = r"""<!doctype html>
       Switching it off does not remove it from an instance.</p>
     <div class="row" style="margin:8px 0 0"><button onclick="r4lLatest()">Look for a newer RES4LYF</button>
       <span id="r4l-latest" class="muted" style="flex:1 1 300px"></span></div>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="gguf-on"
+      style="margin-top:3px" onchange="act('gguf',{enabled:this.checked})"><span>Install <b>ComfyUI-GGUF</b> on the instance
+      when it is missing (to use text encoders in the <b>.gguf</b> format in SMACLE Generate)</span></label>
+    <p class="muted" style="margin:6px 0 0">Off unless you switch it on. ComfyUI itself cannot read .gguf files. ComfyUI-GGUF
+      (by city96) is code by other people that then runs on your instance; SMACLE always installs the same version (of
+      12 January 2026), never a newer one by itself. With it, SMACLE Generate lists .gguf text encoders too and loads
+      them with its "CLIPLoader (GGUF)". Stability Matrix's Inference does not use it. Switching it off does not remove
+      it from an instance.</p>
     <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="samples-off"
       style="margin-top:3px" onchange="act('remove-samples',{enabled:this.checked})"><span>Remove the template's sample
       models (<b>SDXL Turbo</b> and <b>SD 1.5</b>) from an instance when SMACLE starts ComfyUI there</span></label>
@@ -8079,6 +8149,7 @@ async function refresh() {
     renderSetup(state.setup);
     renderAutoStop(state.auto_stop);
     { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
+    { const g = document.getElementById("gguf-on"); if (document.activeElement !== g) g.checked = state.gguf; }
     { const so = document.getElementById("samples-off"); if (document.activeElement !== so) so.checked = state.remove_samples; }
     { const c = document.getElementById("chk-dl"); if (document.activeElement !== c) c.checked = state.check_downloads; }
     { const a = document.getElementById("aid-on"); if (document.activeElement !== a) a.checked = state.auto_identify;
@@ -9087,7 +9158,7 @@ def _run_package(argv, before_ready):
         if ignored:
             print("Launch options not used by SMACLE: %s" % " ".join(ignored), flush=True)
         # first everything ComfyUI reads at start (RES4LYF, attention, preview), then at most one restart
-        code, out = run_remote(iid, vast_prepare_script(), timeout=SLOW_REMOTE_TIMEOUT if res4lyf_wanted() else 60)
+        code, out = run_remote(iid, vast_prepare_script(), timeout=SLOW_REMOTE_TIMEOUT if nodes_wanted() else 60)
         if "NOTEMPLATE" in out:
             sys.exit(NOT_TEMPLATE)
         if code in (124, 255):

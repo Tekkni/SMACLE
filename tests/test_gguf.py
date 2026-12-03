@@ -1,0 +1,123 @@
+"""ComfyUI-GGUF as an opt-in (0.85.0): installed on the instance only when switched on, always one commit, and then
+SMACLE Generate lists .gguf text encoders and loads them with "CLIPLoader (GGUF)". The install part of the script for
+the instance runs here for real in a local bash, against a local git repository instead of GitHub."""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from _helpers import check, finish, fresh_home, load
+
+fresh_home()
+sm = load()
+
+# 1. Off by default; switched on and off from the main screen
+check(sm.gguf_wanted() is False and "GG=0;" in sm.vast_prepare_script(), "ComfyUI-GGUF is off unless switched on")
+sm.ui_save_gguf({"enabled": True})
+script = sm.vast_prepare_script()
+check(sm.gguf_wanted() and "GG=1; GG_SHA=%s" % sm.GGUF_COMMIT in script and sm.GGUF_URL in script
+      and "custom_nodes/ComfyUI-GGUF/requirements.txt" in script and sm.nodes_wanted(),
+      "switched on: the script fetches ComfyUI-GGUF at SMACLE's commit and installs its requirements")
+check(len(sm.GGUF_COMMIT) == 40 and sm.GGUF_URL == "https://github.com/city96/ComfyUI-GGUF", "pinned to one full commit")
+check('id="gguf-on"' in sm.UI_PAGE and "act('gguf'" in sm.UI_PAGE and "state.gguf" in sm.UI_PAGE and "gguf" in sm.UI_ACTIONS
+      and "ComfyUI itself cannot read .gguf files" in sm.UI_PAGE, "the main screen has the tick box, with what it does")
+
+
+# 2. The install part, for real: a local repository with two commits plays GitHub
+def git(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+work = Path(tempfile.mkdtemp())
+origin = work / "origin"
+origin.mkdir()
+git("init", "-q", cwd=origin)
+git("config", "user.email", "t@t", cwd=origin)
+git("config", "user.name", "t", cwd=origin)
+(origin / "requirements.txt").write_text("gguf>=0.13.0\n")
+git("add", "-A", cwd=origin)
+git("commit", "-q", "-m", "one", cwd=origin)
+first = git("rev-parse", "HEAD", cwd=origin)
+(origin / "nodes.py").write_text("# two\n")
+git("add", "-A", cwd=origin)
+git("commit", "-q", "-m", "two", cwd=origin)
+second = git("rev-parse", "HEAD", cwd=origin)
+git("config", "uploadpack.allowReachableSHA1InWant", "true", cwd=origin)
+comfy = work / "ComfyUI"
+(comfy / "custom_nodes").mkdir(parents=True)
+
+
+def install_part(commit):
+    """The ComfyUI-GGUF lines of the script, with uv (only on the instance) left out."""
+    sm.GGUF_URL, sm.GGUF_COMMIT = "file://%s" % origin, commit
+    lines = sm.vast_prepare_script().splitlines()
+    part = lines[[i for i, l in enumerate(lines) if l.startswith("GG=")][0]:lines.index('ATTN_FLAG=""')]
+    body = "\n".join(part).replace('/usr/local/bin/uv pip install -q --python "$P" -r', "true")
+    run = subprocess.run(["bash", "-c", 'C=%s; P=python3; R4L_NEW=0\n%s\necho "NEW=$R4L_NEW"' % (comfy, body)],
+                         capture_output=True, text=True, timeout=60)
+    return run.stdout
+
+
+node = comfy / "custom_nodes" / "ComfyUI-GGUF"
+out = install_part(first)
+check("GGUFINSTALLED" in out and "NEW=1" in out and git("rev-parse", "HEAD", cwd=node) == first,
+      "missing: fetched at exactly SMACLE's commit, and ComfyUI restarts once to load it")
+out = install_part(first)
+check("GGUF" not in out.replace("NEW=", "") and "NEW=0" in out, "already there at that commit: nothing happens")
+out = install_part(second)
+check("GGUFSWITCHED" in out and git("rev-parse", "HEAD", cwd=node) == second,
+      "a new pin in a later SMACLE moves an existing copy to it")
+os.system("rm -rf %s" % node)
+out = install_part("f" * 40)
+check("GGUFFAILED" in out and not node.exists(), "a commit that cannot be fetched leaves nothing behind")
+said = []
+import builtins
+orig = builtins.print
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+try:
+    sm._vast_prepare_report("7", "GGUFINSTALLED\nGGUFFAILED\n")
+finally:
+    builtins.print = orig
+check(any("ComfyUI-GGUF installed on instance 7" in s for s in said)
+      and any("could not be installed" in s and sm.GGUF_LOG in s for s in said), "the log says what happened")
+
+# 3. SMACLE Generate: .gguf text encoders appear (only with the pack) and are loaded with its loader
+lists = {"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["anima.safetensors"]]}}},
+         "KSampler": {"input": {"required": {"sampler_name": [["er_sde"]], "scheduler": [["normal"]]}}},
+         "CLIPLoader": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors"]],
+                                               "type": [["stable_diffusion", "anima"]]}}}}
+gguf = {"CLIPLoaderGGUF": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors",
+                                                                  "Qwen3-0.6B-heretic-Genesis-F16.gguf"]],
+                                                  "type": [["stable_diffusion", "anima"]]}}}}
+
+
+def options(with_pack):
+    have = dict(lists, **(gguf if with_pack else {}))
+    sm.comfy_request = lambda path, *a, **k: [] if path == "/embeddings" else {k: v for k, v in have.items()
+                                                                               if path == "/object_info/" + k}
+    return sm.ui_gen_options()
+
+
+check(options(False)["text_encoders"] == ["qwen_3_06b_base.safetensors"], "without ComfyUI-GGUF: no .gguf in the list")
+check(options(True)["text_encoders"] == ["qwen_3_06b_base.safetensors", "Qwen3-0.6B-heretic-Genesis-F16.gguf"],
+      "with it: the .gguf text encoders are added, each once")
+o = dict(sm.GEN_DEFAULTS, model="anima.safetensors", positive="a cat", negative="", text_encoder="Qwen3-0.6B-heretic-Genesis-F16.gguf",
+         te_type="anima", sampler="er_sde", scheduler="normal")
+g = sm.build_graph(o, 1, "p")
+check(g["11"] == {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "Qwen3-0.6B-heretic-Genesis-F16.gguf", "type": "anima"}},
+      "a .gguf text encoder is loaded with CLIPLoaderGGUF, with the same type")
+check(sm.build_graph(dict(o, text_encoder="qwen_3_06b_base.safetensors"), 1, "p")["11"]["class_type"] == "CLIPLoader",
+      "any other text encoder with ComfyUI's own CLIPLoader, as before")
+back = sm._graph_settings(g)
+check(back["text_encoder"] == "Qwen3-0.6B-heretic-Genesis-F16.gguf" and back["te_type"] == "anima"
+      and not any("CLIPLoaderGGUF" in n for n in back.get("notes", [])),
+      "Settings from an image reads such a workflow back, without calling the loader unknown")
+
+# 4. A text encoder from Hugging Face lands in text_encoders by its name (a .gguf is never sorted afterwards)
+sm._head_size = lambda url, token="": (1198182944, None)
+e = sm.resolve_model("https://huggingface.co/burningfeet/Qwen3-Uncensored-TextEncoders/resolve/main/Qwen3-0.6B-heretic-Genesis-F16.gguf")
+check(e["category"] == "TextEncoders" and e["filename"] == "Qwen3-0.6B-heretic-Genesis-F16.gguf" and e["source"] == "hf",
+      "a Qwen3 .gguf from Hugging Face is taken for a text encoder: %r" % e["category"])
+e = sm.resolve_model("https://huggingface.co/x/y/resolve/main/flux1-dev-Q8_0.gguf")
+check(e["category"] == "StableDiffusion", "other files are guessed as before")
+finish()

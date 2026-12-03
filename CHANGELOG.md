@@ -5,6 +5,27 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.85.0 - 3 December 2026
+- **ComfyUI-GGUF as an opt-in** (the author: a Qwen3 0.6B text encoder for Anima that he wants exists only as
+  .gguf; ComfyUI itself reads no .gguf, SOURCE_REFERENCES 64-65). A tick box in the main screen's ComfyUI extras,
+  under RES4LYF and off by default, installs ComfyUI-GGUF (by city96) the next time ComfyUI starts, always the same
+  commit (6ea2651, 12 January 2026), with its requirements; a newly installed pack makes an idle ComfyUI restart once,
+  as with RES4LYF. A later SMACLE with another pin moves an existing copy to it; a commit that cannot be fetched
+  leaves nothing behind. The log says what happened (`/workspace/smacle-gguf.log` on the instance).
+- SMACLE Generate then lists the instance's .gguf text encoders next to the others and loads such a one with
+  `CLIPLoaderGGUF`, with the same type (Anima, for instance). "Settings from an image" reads such a workflow back.
+  Stability Matrix's Inference does not use it.
+- A link from Hugging Face whose file name says text encoder (qwen3, umt5, t5xxl, text_encoder) gets the type
+  TextEncoders by itself. Before, a .gguf text encoder landed among the checkpoints and stayed there, because only a
+  .safetensors is looked at again after the download.
+- The ComfyUI-start message for a busy ComfyUI now says "a node pack" instead of RES4LYF, as it covers both.
+- Tested: 16 new checks in `tests/test_gguf.py` (458 in all): the install part of the script run for real in a local
+  bash against a local git repository with two commits (installed at the pin, nothing when already there, moved to
+  a new pin, nothing left after a failed fetch), Generate's list with and without the pack, the workflow, the import,
+  and the guess for Hugging Face links.
+- Not tested: on a real instance (whether the pack installs and loads on Vast.ai's template, and whether that .gguf
+  works as Anima's text encoder) and on Windows.
+
 ## 0.84.0 - 3 December 2026
 - **Maker's notes on a page with versions for several base models** (the author: "ILL == Illustrious, ANM == Anima";
   a suggestion, not a rule). Many makers put one block of settings per base model on a page, for instance an
@@ -17,7 +38,7 @@ Version numbers: MAJOR.MINOR.PATCH
   but only for base models the page's own versions have on Civitai: on "Dot ANM" (Dot Anime), whose versions are
   all Illustrious, "ANM" means nothing and the page is shown as before. A page without such blocks, or a version
   with a base model SMACLE does not sort, is shown as before. The whole description stays on the model page.
-- Tested: 13 new checks in `tests/test_notes_bases.py` (442 in all), with made-up pages after real ones (Moonlace:
+- Tested: 13 new checks in `tests/test_notes_bases.py` (442 in all at the time), with made-up pages after real ones (Moonlace:
   an Illustrious and an ANIMA block; Nova Anime XL: general lines, then "(Pony):" and "(Illustrious):"). 0.83.0
   showed the Anima version of the Moonlace-like page all seven lines of both blocks; 0.84.0 shows its three.
 - Not tested: against Civitai's real answers (Civitai refuses requests from the assistant's machine).

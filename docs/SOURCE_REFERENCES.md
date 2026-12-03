@@ -229,6 +229,15 @@ makers, not a standard: where a page does not spell a short form out, that is sa
 | --- | --- | --- |
 | 63 | "ILL" and "ANM" pair Illustrious and Anima in titles ("Vetehine ┃ Moonlace ILL & ANM", version "v.0.1 3.8B ANM" with base model Anima; the description has a "# Illustrious" block and a "### ANIMA" block with different settings). Not spelled out on the page. "IL" for Illustrious: Nova Anime XL's version "IL v19.0" (base model Illustrious), whose description also has separate "(Pony)" and "(Illustrious)" settings. "ANM" also means *Anime*: "Dot ANM - Dot Anime", base model Illustrious (July 2025). "NAI-XL" is NoobAI-XL's own short name ("NoobAI-XL (NAI-XL)"), while "NAI" also stands for NovelAI (pixlstash). "ZIT" for Z-Image Turbo ("Z image turbo (ZIT)"). From pixlstash's list of labels: ILXL Illustrious, PDXL Pony V6, QIE Qwen-Image-Edit, SD15, SDXL; ZIB and F1D / F1S named there without being spelled out (not used by SMACLE). No fixed short form found for Animagine. | civitai.com models 2220234, 2170933, 376130, 1805420, 833294, 2523771, 2874772; github.com/Pikselkroken/pixlstash issue 1951 |
 
+## GGUF text encoders (ComfyUI commit 8211077 of 3 December 2026; ComfyUI-GGUF commit 6ea2651 of 12 January 2026; read 3 December 2026)
+
+Read in the public repositories for SMACLE 0.85.0, not run on an instance.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 64 | ComfyUI itself reads no `.gguf` model files: its model folders take `.ckpt`, `.pt`, `.pt2`, `.bin`, `.pth`, `.safetensors`, `.pkl` and `.sft`. Its start-up even advises, for people who use GGUF, "using native ComfyUI model formats instead". | ComfyUI `folder_paths.py` 10, `main.py` 683-689 |
+| 65 | ComfyUI-GGUF adds `.gguf` to the text encoder folders ("clip_gguf" on `text_encoders` and `clip`) and a `CLIPLoaderGGUF` whose `clip_name` lists the ordinary text encoders and the `.gguf` ones, and whose `type` is CLIPLoader's own list. It reads GGUF text encoders of the architectures t5, llama, qwen2vl, qwen3, qwen3vl and gemma3; for qwen3 it maps the names to ComfyUI's and loads no tokenizer from the file. Requirements: `gguf>=0.13.0`, sentencepiece, protobuf. Licence Apache-2.0. | ComfyUI-GGUF `nodes.py` 27-33, 202-220, 321-323; `loader.py` 13, 470-505; `requirements.txt` |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live
