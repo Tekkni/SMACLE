@@ -5,6 +5,26 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.87.0 - 3 December 2026
+- **Compare text encoders** in SMACLE Generate (the author, 3 December 2026: four Qwen3 0.6B encoders for Anima,
+  among them the .gguf one, "which is really least prudish?", to be judged blind). A folded card under Seed and
+  batch: tick two to six text encoders and choose 1 to 4 seeds (4 by default). Everything else comes from the screen;
+  every encoder makes one image per seed with the same seeds (the screen's seed and the next ones, or random ones
+  with -1), one encoder after the other so each is loaded once. Before the start the card says how many images
+  that is and a guess of the time and cost, from the last image's time and the instance's price, said to be a guess.
+  The screen's saved settings are not changed.
+- The result is a grid under the image: a row per seed, a column per encoder. **Blind by default**: the columns are
+  A, B, C... in a random order, and the screen only learns the names when you press "Show which is which".
+  "Save as one image" downloads the grid as one PNG with the letters and seeds only, no names and no settings, to
+  judge it later or hand it on without bias. The images themselves are saved as always (with their settings inside
+  when that is ticked, so those are not blind). The log names the comparison, never the prompt (rule 5).
+- First step of the parked idea "run one prompt through several models"; checkpoints can follow the same way.
+- Tested: 17 new checks in `tests/test_compare.py` (482 in all), with a made-up ComfyUI: the jobs and their order,
+  seeds, one image per job, a .gguf encoder's own loader, blind letters and their names only after asking, the guess.
+  In a headless browser against SMACLE Generate with a made-up comparison: the card, the guess, the grid, "Show which
+  is which", and the saved PNG (letters and seeds, no text chunks).
+- Not tested: on a real instance, and on Windows.
+
 ## 0.86.0 - 3 December 2026
 - **Look for a newer ComfyUI-GGUF** (the author: "an update check would not be out of place"), a button under its tick
   box, as with RES4LYF: it asks GitHub for the newest commit and only shows it. Nothing newer means "That is the

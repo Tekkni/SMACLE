@@ -46,7 +46,11 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    there: the image is then saved on the instance first, copied here and removed there.
    For finer detail, set **Hires fix** (under Size) to 1 or 2 passes: the image is enlarged and painted again at the
    bigger size. Every pass takes extra GPU time; the card shows the size it gives.
-4. To make an image again, or start from someone else's: drop the PNG anywhere on SMACLE Generate, or press
+4. Which text encoder suits your model best? Open **Compare text encoders** (under Seed and batch), tick two or more
+   and press **Compare**: every encoder makes the same image with the same seeds, side by side. It is blind until
+   you press **Show which is which**, and **Save as one image** keeps it blind, to judge it fairly or to show
+   someone. The card says first how many images it makes and roughly what that costs.
+5. To make an image again, or start from someone else's: drop the PNG anywhere on SMACLE Generate, or press
    **Settings from an image** at the top (next to "ComfyUI log"). Its prompt, model, sampler, size, seed and the rest
    are filled in, as far as the image says them and the instance has them; a box under the title says what was
    filled in and what was not. It works with images from SMACLE, ComfyUI, Stability Matrix, A1111, Forge and Civitai

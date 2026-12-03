@@ -46,3 +46,5 @@ jobs:
         run: python tests/test_notes_bases.py
       - name: ComfyUI-GGUF opt-in and .gguf text encoders
         run: python tests/test_gguf.py
+      - name: Compare text encoders in Generate
+        run: python tests/test_compare.py

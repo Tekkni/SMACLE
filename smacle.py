@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.86.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.87.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2279,7 +2279,8 @@ _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max
         "exec": None,          # (prompt id, node) ComfyUI is running now, from its "executing" messages
         "ws_saves": {},        # prompt id -> {"node", "prefix", "graph", "n"} for images sent over the websocket
         "finished": set(),     # jobs ComfyUI has finished and put in its history (see _forget_job)
-        "settled": set()}      # jobs SMACLE is done with: images home, or failed / stopped
+        "settled": set(),      # jobs SMACLE is done with: images home, or failed / stopped
+        "cmp": {}}             # 0.87.0: prompt id -> {"run", "seed", "letter"} for a comparison's jobs
 _gen_lock = threading.Lock()
 
 
@@ -3009,12 +3010,43 @@ def ui_gen_saveway(b):
     return {"ok": True}
 
 
-def ui_gen_start(o):
-    _check_gen_settings(o)
+def _keep_prompts_out_of_log(o):
     for key, label in (("positive", "<prompt>"), ("negative", "<negative prompt>")):
         text = (o.get(key) or "").strip()
         if len(text) >= 3:
             _prompt_texts[text] = label
+
+
+def _queue_job(o, seed, n, cmp=None):
+    """Send one generation to ComfyUI; returns its prompt id. `cmp` marks it as part of a comparison."""
+    prefix = "%s_%s_%d" % (GEN_PREFIX, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), n)
+    graph = build_graph(o, seed, prefix)
+    try:
+        answer = comfy_request("/prompt", _prompt_request(graph, _gen["cid"]))
+    except UiError as err:
+        print("Generate: %s" % err)
+        raise
+    pid = answer.get("prompt_id")
+    if not pid:
+        raise UiError("ComfyUI did not accept the generation.")
+    with _gen_lock:
+        _gen["ours"].append(pid)
+        _gen["seeds"][pid] = seed
+        if cmp:
+            _gen["cmp"][pid] = cmp
+        if not o.get("keep_meta", True):
+            _gen["plain"].add(pid)                     # save this job's images without settings and prompt
+        if o.get("ws_save"):
+            _gen["ws_saves"][pid] = {"node": "8", "prefix": prefix, "graph": graph, "n": 0,
+                                     "meta": o.get("keep_meta", True)}
+            while len(_gen["ws_saves"]) > 200:          # old jobs: finished long ago
+                del _gen["ws_saves"][next(iter(_gen["ws_saves"]))]
+    return pid
+
+
+def ui_gen_start(o):
+    _check_gen_settings(o)
+    _keep_prompts_out_of_log(o)
     set_settings(generate=_gen_to_keep({k: o.get(k, v) for k, v in GEN_DEFAULTS.items()}))
     _ensure_ws()
     fixed = int(o.get("seed", -1))
@@ -3023,31 +3055,91 @@ def ui_gen_start(o):
     ids = []
     for i in range(int(o.get("batch_count", 1))):
         seed = (fixed + i) if fixed >= 0 else secrets.randbelow(2 ** 48)
-        prefix = "%s_%s_%d" % (GEN_PREFIX, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), i + 1)
-        graph = build_graph(o, seed, prefix)
-        try:
-            answer = comfy_request("/prompt", _prompt_request(graph, _gen["cid"]))
-        except UiError as err:
-            print("Generate: %s" % err)
-            raise
-        pid = answer.get("prompt_id")
-        if not pid:
-            raise UiError("ComfyUI did not accept the generation.")
-        with _gen_lock:
-            _gen["ours"].append(pid)
-            _gen["seeds"][pid] = seed
-            if not o.get("keep_meta", True):
-                _gen["plain"].add(pid)                     # save this job's images without settings and prompt
-            if o.get("ws_save"):
-                _gen["ws_saves"][pid] = {"node": "8", "prefix": prefix, "graph": graph, "n": 0,
-                                         "meta": o.get("keep_meta", True)}
-                while len(_gen["ws_saves"]) > 200:          # old jobs: finished long ago
-                    del _gen["ws_saves"][next(iter(_gen["ws_saves"]))]
-        ids.append(pid)
+        ids.append(_queue_job(o, seed, i + 1))
     print("Generate: %d job(s) sent to ComfyUI (model %s; %s)." % (
         len(ids), o["model"], "images straight to this PC, nothing saved on the instance" if o.get("ws_save")
         else "saved on the instance, then copied to this PC"))
     return {"queued": len(ids)}
+
+
+# Compare text encoders (0.87.0, the author, 3 December 2026: four Qwen3 0.6B encoders for Anima, "which is really
+# least prudish?"). One image per encoder and seed, everything else from the screen, the same seeds for every encoder:
+# with one seed a difference may be that seed's luck, over several it is the encoder's. Blind by default: the
+# encoders are A, B, C... in a random order, and the screen only learns their names when asked ("Show which is
+# which"); the grid can be saved as one image without names or settings, to judge or to hand on without bias. The
+# images themselves are saved as always, with the settings inside when that is ticked (so not blind).
+COMPARE_MAX_ENCODERS = 6
+COMPARE_MAX_SEEDS = 4
+_compare = {}
+
+
+def ui_gen_compare(body):
+    o = dict(body.get("settings") or {})
+    encoders = []
+    for e in body.get("encoders") or []:
+        if isinstance(e, str) and e and e not in encoders:
+            encoders.append(e)
+    if len(encoders) < 2:
+        raise UiError("Tick at least two text encoders to compare.")
+    if len(encoders) > COMPARE_MAX_ENCODERS:
+        raise UiError("Compare at most %d text encoders at a time." % COMPARE_MAX_ENCODERS)
+    try:
+        count = int(body.get("seeds", COMPARE_MAX_SEEDS))
+    except (TypeError, ValueError):
+        count = 0
+    if not 1 <= count <= COMPARE_MAX_SEEDS:
+        raise UiError("Choose 1 to %d seeds." % COMPARE_MAX_SEEDS)
+    o.update(text_encoder=encoders[0], batch_size=1, batch_count=1)
+    _check_gen_settings(o)
+    _keep_prompts_out_of_log(o)
+    _ensure_ws()
+    base = int(o.get("seed", -1))
+    base = base if base >= 0 else secrets.randbelow(2 ** 48)
+    seeds = [base + i for i in range(count)]
+    blind = bool(body.get("blind", True))
+    order = list(encoders)
+    if blind:
+        secrets.SystemRandom().shuffle(order)
+    letters = {te: "ABCDEF"[order.index(te)] for te in encoders}
+    run = secrets.token_hex(4)
+    with _gen_lock:
+        _gen.update(error=None, value=0, max=0)
+        _compare.clear()
+        _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=count * len(encoders),
+                        names={letter: te for te, letter in letters.items()})
+    n = 0
+    for te in encoders:               # one encoder after the other: each is loaded once, not once per image
+        for seed in seeds:
+            n += 1
+            _queue_job(dict(o, text_encoder=te), seed, n, cmp={"run": run, "seed": seed, "letter": letters[te]})
+    print("Generate: comparing %d text encoders over %d seed(s): %d job(s) sent to ComfyUI (model %s%s)."
+          % (len(encoders), count, n, o["model"], "; blind" if blind else ""))
+    return {"queued": n, "run": run}
+
+
+def ui_gen_compare_reveal():
+    """Which letter is which encoder, for the latest comparison (blind until asked)."""
+    with _gen_lock:
+        if not _compare:
+            raise UiError("There is no comparison to show.")
+        _compare["revealed"] = True
+        return {"names": dict(_compare["names"])}
+
+
+def ui_gen_compare_estimate():
+    """For the guess before a comparison: seconds of the last image, and the instance's price per hour."""
+    with _gen_lock:
+        seconds = _gen.get("last_duration")
+    price = None
+    iid = _tunnel["instance"]
+    if iid:
+        try:
+            for inst in get_instances():
+                if str(inst.get("id")) == str(iid) and isinstance(inst.get("dph_total"), (int, float)):
+                    price = round(inst["dph_total"], 3)
+        except (Exception, SystemExit):
+            pass
+    return {"seconds": seconds, "price": price}
 
 
 def ui_gen_stop():
@@ -3185,6 +3277,9 @@ def ui_gen_status():
                 "rate": round(rate, 2) if rate else None, "eta": eta,
                 "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
+                "compare": ({"run": _compare["run"], "seeds": _compare["seeds"], "blind": _compare["blind"],
+                             "total": _compare["total"], "letters": sorted(_compare["names"]),
+                             "names": dict(_compare["names"]) if _compare["revealed"] else None} if _compare else None),
                 "notices_seen": [n for n in load_settings().get("notices_seen", []) if n in NOTICES]}
 
 
@@ -3234,7 +3329,7 @@ def _collect(pid):
                     on_pc.append((img.get("subfolder") or "", img["filename"]))
                 with _gen_lock:
                     _gen["results"].append({"path": local.relative_to(root.resolve()).as_posix(),
-                                            "seed": _gen["seeds"].get(pid)})
+                                            "seed": _gen["seeds"].get(pid), "cmp": _gen["cmp"].get(pid)})
     except Exception as err:
         print("Generate: could not fetch the result: %s" % err)
         with _gen_lock:
@@ -3372,7 +3467,8 @@ def _save_ws_image(pid, job, image):
             items.append(("parameters", params))
         local.write_bytes(_png_text(image, items) if job.get("meta", True) else image)
         with _gen_lock:
-            _gen["results"].append({"path": local.relative_to(root).as_posix(), "seed": _gen["seeds"].get(pid)})
+            _gen["results"].append({"path": local.relative_to(root).as_posix(), "seed": _gen["seeds"].get(pid),
+                                    "cmp": _gen["cmp"].get(pid)})
     except Exception as err:
         print("Generate: could not save the image from the websocket: %s" % err)
         with _gen_lock:
@@ -5756,6 +5852,9 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "comfy-live-log": lambda b: ui_comfy_live_log(b["id"]),
     "gen-start": lambda b: ui_gen_start(b),
     "gen-stop": lambda b: ui_gen_stop(),
+    "gen-compare": lambda b: ui_gen_compare(b),
+    "gen-compare-reveal": lambda b: ui_gen_compare_reveal(),
+    "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
     "gen-import": lambda b: ui_gen_import(b),
     "models-seen": lambda b: ui_models_seen(b),
@@ -6628,6 +6727,21 @@ GEN_PAGE = r"""<!doctype html>
         <div class="muted">Seed -1 = a new random seed each time.</div>
       </section>
       <section class="card">
+        <details id="cmp-box" ontoggle="if(this.open) compareOpen()"><summary><b>Compare text encoders</b>
+          <span class="muted">(same prompt and settings, several seeds)</span></summary>
+          <div class="muted" style="margin:6px 0">Tick two or more. Everything else comes from this screen; every encoder
+            gets the same seeds (your seed and the next ones, or random ones with seed -1), one image each.</div>
+          <div id="cmp-list"></div>
+          <div class="row"><label>Seeds</label><select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
+            <option>2</option><option>3</option><option selected>4</option></select>
+            <label class="muted" style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="checkbox"
+              id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
+          <div class="muted" id="cmp-estimate"></div>
+          <div class="row" style="margin-top:6px"><span class="grow"></span>
+            <button class="primary" id="cmp-go" onclick="compareStart()">Compare</button></div>
+        </details>
+      </section>
+      <section class="card">
         <h2>Where your images go</h2>
         <div class="saveway" id="ws-save-row">
           <label><input type="radio" name="saveway" id="ws_save"><span><b>Straight to this PC.</b> Nothing is saved on the
@@ -6720,6 +6834,14 @@ GEN_PAGE = r"""<!doctype html>
         <div style="margin-top:6px; display:none" id="unwanted-link"><a href="#" class="muted" style="font-size:12px"
           onclick="showUnwanted(); return false">Unwanted image?</a></div>
         <div class="notice" id="notice-unwanted" style="display:none"></div>
+      </section>
+      <section class="card" id="cmp-card" style="display:none">
+        <div class="row"><b class="grow">Comparison</b><span class="muted" id="cmp-progress"></span></div>
+        <div id="cmp-grid" style="overflow-x:auto"></div>
+        <div class="muted" id="cmp-key" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:8px"><span class="grow"></span>
+          <button onclick="compareReveal()" id="cmp-reveal">Show which is which</button>
+          <button onclick="compareSave()" id="cmp-save" title="One image of the grid, with the letters and seeds only: no names, no settings">Save as one image</button></div>
       </section>
     </div>
   </div>
@@ -7415,6 +7537,91 @@ async function saveFolder() {
   } catch (e) {}
 }
 async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
+// Compare text encoders (0.87.0): the same prompt and settings, the same seeds, one image per encoder and seed
+let cmpShown = "", cmpLast = null;
+function compareOpen() {
+  const tes = (opts && opts.text_encoders) || [], was = new Set([...document.querySelectorAll("#cmp-list input:checked")].map(i => i.value));
+  document.getElementById("cmp-list").innerHTML = tes.length ? tes.map(t => '<label style="display:flex; gap:6px; align-items:center">' +
+    '<input type="checkbox" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") + ' onchange="compareEstimate()">' + esc(t) + "</label>").join("")
+    : '<span class="muted">No text encoders on the instance yet.</span>';
+  compareEstimate();
+}
+async function compareEstimate() {
+  const n = document.querySelectorAll("#cmp-list input:checked").length * Number(document.getElementById("cmp-seeds").value);
+  const el = document.getElementById("cmp-estimate");
+  if (!n) { el.textContent = ""; return; }
+  let r = {};
+  try { r = await act("gen-compare-estimate"); } catch (e) {}
+  let t = n + " image" + (n === 1 ? "" : "s");
+  if (r.seconds) {
+    const sec = n * r.seconds;
+    t += ", about " + (sec < 90 ? Math.round(sec) + " s" : Math.round(sec / 60) + " min") +
+         (r.price ? " and about $" + (sec / 3600 * r.price).toFixed(2) : "") + " (a guess from your last image, " + r.seconds +
+         " s" + (r.price ? ", at $" + r.price + "/h" : "") + "; loading each encoder once comes on top).";
+  } else t += ". Time and cost: a guess is possible after one image.";
+  el.textContent = t;
+}
+async function compareStart() {
+  const encoders = [...document.querySelectorAll("#cmp-list input:checked")].map(i => i.value);
+  try {
+    await act("gen-compare", { settings: settings(), encoders, seeds: Number(document.getElementById("cmp-seeds").value),
+                              blind: document.getElementById("cmp-blind").checked });
+  } catch (e) { return; }
+  document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
+  document.getElementById("status").textContent = "Sent to ComfyUI…";
+  poll();
+}
+async function compareReveal() { try { await act("gen-compare-reveal"); cmpShown = ""; poll(); } catch (e) {} }
+function compareCells(st) {
+  const c = st.compare, done = {};
+  st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[r.cmp.seed + "/" + r.cmp.letter] = r; });
+  return done;
+}
+function renderCompare(st) {
+  const card = document.getElementById("cmp-card"), c = st.compare;
+  document.getElementById("cmp-go").disabled = st.running || !st.tunnel_ready;
+  if (!c) { card.style.display = "none"; return; }
+  const done = compareCells(st), key = c.run + ":" + Object.keys(done).length + ":" + (c.names ? 1 : 0);
+  cmpLast = { c, done };
+  if (key === cmpShown) return;
+  cmpShown = key;
+  card.style.display = "block";
+  const head = l => esc(l) + (c.names ? '<div class="muted" style="font-weight:normal; font-size:12px">' + esc(c.names[l]) + "</div>" : "");
+  document.getElementById("cmp-grid").innerHTML = '<table style="border-collapse:collapse"><tr><th></th>' +
+    c.letters.map(l => '<th style="padding:4px; text-align:center">' + head(l) + "</th>").join("") + "</tr>" +
+    c.seeds.map(sd => '<tr><td class="muted" style="font-size:12px; padding-right:6px">seed<br>' + esc(sd) + "</td>" +
+      c.letters.map(l => { const r = done[sd + "/" + l];
+        return '<td style="padding:3px">' + (r ? '<img data-k="' + esc(sd + "/" + l) + '" style="width:140px; cursor:zoom-in; border-radius:6px" src="/api/gen/image?path=' +
+          encodeURIComponent(r.path) + '">' : '<div class="muted" style="width:140px; text-align:center">…</div>') + "</td>"; }).join("") +
+      "</tr>").join("") + "</table>";
+  document.querySelectorAll("#cmp-grid img").forEach(img => img.onclick = () => show(done[img.dataset.k]));
+  const n = Object.keys(done).length;
+  document.getElementById("cmp-progress").textContent = n + " of " + c.total + " done";
+  document.getElementById("cmp-reveal").style.display = c.names ? "none" : "";
+  document.getElementById("cmp-key").textContent = c.names ? "" : "Blind: the letters are in a random order. Choose first, then press " +
+    "\u201cShow which is which\u201d. \u201cSave as one image\u201d keeps it blind; the images in your folder carry their settings.";
+}
+async function compareSave() {
+  if (!cmpLast) return;
+  const { c, done } = cmpLast, cell = 320, pad = 8, top = c.names ? 46 : 30, left = 92;
+  const imgs = {};
+  await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
+    i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = "/api/gen/image?path=" + encodeURIComponent(r.path); })));
+  const any = Object.values(imgs)[0], h = any ? Math.round(cell * any.naturalHeight / any.naturalWidth) : cell;
+  const cv = document.createElement("canvas");
+  cv.width = left + c.letters.length * (cell + pad); cv.height = top + c.seeds.length * (h + pad);
+  const g = cv.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#111111"; g.font = "bold 20px sans-serif"; g.textAlign = "center";
+  c.letters.forEach((l, j) => { const x = left + j * (cell + pad) + cell / 2;
+    g.fillText(l, x, 22); if (c.names) { g.font = "13px sans-serif"; g.fillText(c.names[l].slice(0, 44), x, 40); g.font = "bold 20px sans-serif"; } });
+  g.textAlign = "left"; g.font = "13px sans-serif";
+  c.seeds.forEach((sd, i) => { const y = top + i * (h + pad);
+    g.fillText("seed", 6, y + 18); g.fillText(String(sd), 6, y + 34);
+    c.letters.forEach((l, j) => { const im = imgs[sd + "/" + l]; if (im) g.drawImage(im, left + j * (cell + pad), y, cell, h); }); });
+  cv.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, "image/png");
+}
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {
   selected = r;
@@ -7459,6 +7666,7 @@ async function poll() {
     if (st.results.length && noticesSeen.indexOf("unwanted") < 0) showUnwanted();
     seenResults = resultCount;
   }
+  renderCompare(st);
   const pct = st.max ? Math.round(100 * st.value / st.max) : 0;
   document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";
   document.getElementById("status").innerHTML = st.error ? '<span class="bad">' + esc(st.error) + "</span>"
