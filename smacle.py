@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.83.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.84.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2430,6 +2430,78 @@ SETTING_WORDS = re.compile(r"\b(cfg|steps?|weights?|strength|trigger\w*|sampler|
                            r"\d{3,4} ?[x\u00d7] ?\d{3,4})\b", re.I)
 _notes_cache = {}
 
+# One model page, several base models (0.84.0, the author, 3 December 2026). A page with versions for, say,
+# Illustrious and Anima often has a block of settings for each ("# Illustrious" ... "### ANIMA" ..., or "(Pony)" ...
+# "(Illustrious)" ...). The maker's notes then show the general lines and the block for the chosen version's base
+# model, and say which part they leave out. Community short forms count as well (SOURCE_REFERENCES 63), but only for
+# base models that the model's own versions have on Civitai: "ANM" is Anima on a page with an Anima version, and
+# nothing at all on "Dot ANM" (Dot Anime), whose versions are all Illustrious. A suggestion, not a rule: the whole
+# description stays on the model page, and a page without such blocks is shown as before.
+BASE_WORDS = {
+    "illustrious": ("illustrious", "ilxl", "ill", "il"),
+    "noobai": ("noobai", "noob", "noobv", "nai"),
+    "pony": ("pony", "pdxl"),
+    "anima": ("anima", "anm"),
+    "sdxl": ("sdxl",),
+    "sd15": ("sd 1.5", "sd1.5", "sd15"),
+    "zimage": ("z-image turbo", "z image turbo", "zimage turbo", "zit"),
+    "flux": ("flux",),
+    "qwen": ("qwen-image", "qwen image"),
+}
+_MARKER_FILL = {"version", "versions", "ver", "settings", "setting", "recommended", "recommend", "recommendation",
+                "recommendations", "for", "model", "models", "checkpoint", "the", "use", "with", "xl", "base", "params",
+                "parameters", "config", "generation", "edition", "only", "and", "or", "&", "/", "+"}
+
+
+def base_family(base):
+    """Civitai's base model ("Illustrious", "SDXL 1.0", "ZImageTurbo", ...) as one of BASE_WORDS' keys, or None."""
+    b = re.sub(r"[\s_-]+", "", (base or "").lower())
+    for key, start in (("illustrious", "illustrious"), ("noobai", "noobai"), ("pony", "pony"), ("anima", "anima"),
+                       ("sd15", "sd1."), ("zimage", "zimage"), ("flux", "flux"), ("qwen", "qwen")):
+        if b.startswith(start):
+            return key
+    return "sdxl" if b.startswith("sdxl") else None
+
+
+def _named_bases(line, present):
+    """Which of the present base families this line names, as whole words."""
+    low = line.lower()
+    return {f for f in present for w in BASE_WORDS[f]
+            if re.search(r"(?<![a-z0-9.])%s(?![a-z0-9])" % re.escape(w), low)}
+
+
+def _is_marker(line, named):
+    """A short line that only names base models (a heading such as "# Illustrious", "(Pony):", "ANIMA settings")."""
+    if not named or len(line) > 48:
+        return False
+    rest = line.lower()
+    for f in named:
+        for w in sorted(BASE_WORDS[f], key=len, reverse=True):
+            rest = re.sub(r"(?<![a-z0-9.])%s(?![a-z0-9])" % re.escape(w), " ", rest)
+    words = re.sub(r"[#*()\[\]:|,.!=~\-\u2013\u2014\u2022>]+", " ", rest).split()
+    return all(w in _MARKER_FILL or re.fullmatch(r"v?\d+(\.\d+)*[a-z]?|\d+(\.\d+)?b", w) for w in words)
+
+
+def _for_base(text, present, mine):
+    """The text without the blocks meant for the page's other base models; and which families were left out."""
+    if mine not in present or len(present) < 2:
+        return text, set()
+    kept, gone, section = [], set(), None
+    for line in (text or "").splitlines():
+        named = _named_bases(line, present)
+        if _is_marker(line.strip(), named):
+            section = next(iter(named)) if len(named) == 1 else None
+            continue
+        inline = re.match(r"\W*([^:\-\u2013]{1,24}?)\s*(:|\s[-\u2013]\s)", line)
+        owner = _named_bases(inline.group(1), present) if inline else set()
+        owner = next(iter(owner)) if len(owner) == 1 and _is_marker(inline.group(1), owner) else section
+        if owner and owner != mine:
+            if line.strip():
+                gone.add(owner)
+            continue
+        kept.append(line)
+    return "\n".join(kept), gone
+
 
 def _settings_lines(text):
     """The lines of a maker's text that are about settings. A line that stops before its value ("The recommended
@@ -2575,13 +2647,22 @@ def ui_maker_notes(body):
     model = json.loads(raw)
     version = next((v for v in model.get("modelVersions") or [] if v.get("id") == version_id), None) or {}
     texts = [("This version", _html_text(version.get("description"))), ("The model", _html_text(model.get("description")))]
-    lines = []
+    # 0.84.0: on a page with versions for several base models, only the block for this version's base model
+    named = {}
+    for v in model.get("modelVersions") or []:
+        named.setdefault(base_family(v.get("baseModel")), v.get("baseModel"))
+    named.pop(None, None)
+    lines, left_out = [], set()
     for _label, text in texts:
+        text, gone = _for_base(text, set(named), base_family(version.get("baseModel")))
+        left_out |= gone
         for line in _settings_lines(text):
             if line not in lines:
                 lines.append(line)
+    only = ("Only the settings for %s; the page also has a part for %s." % (
+        version.get("baseModel"), " and ".join(sorted(named[f] for f in left_out)))) if left_out else ""
     notes = {"name": "%s - %s" % (model.get("name") or "?", version.get("name") or ""), "page": page,
-             "lines": lines[:20], "examples": _example_settings(version.get("images")),
+             "lines": lines[:20], "only": only, "examples": _example_settings(version.get("images")),
              "texts": [[label, text[:6000]] for label, text in texts if text]}
     _notes_cache[version_id] = notes
     return notes
@@ -7121,6 +7202,7 @@ async function showNotes(loraPage) {
   box.innerHTML =
     '<div class="muted" style="margin-bottom:4px">From <a href="' + esc(n.page) + '" target="_blank">' + esc(n.name) + " &#8599;</a>. Shown only; nothing is filled in.</div>" +
     (n.lines.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>About settings, in the maker\'s words</b>' +
+       (n.only ? '<div class="muted" style="font-size:12px; margin-top:2px">' + esc(n.only) + "</div>" : "") +
        n.lines.map(l => '<div style="font-size:13px; margin-top:3px">' + esc(l) + "</div>").join("") + "</div>"
      : '<div class="muted" style="border-top:1px solid var(--line); padding:6px 0">SMACLE found no settings in the maker\'s ' +
        'text. Have a look at the <a href="' + esc(n.page) + '" target="_blank">model page &#8599;</a> itself.</div>') +
@@ -8716,6 +8798,8 @@ def announce_notes(name):
         print("[SMACLE] Maker's notes for %s could not be read (%s)." % (name, err), flush=True)
         return
     print("[SMACLE] Maker's notes for %s (%s), shown only:" % (notes["name"], notes["page"]), flush=True)
+    if notes.get("only"):
+        print("[SMACLE]   (%s)" % notes["only"], flush=True)
     for line in notes["lines"] or ["(the description does not seem to mention settings)"]:
         print("[SMACLE]   " + line, flush=True)
     ex = notes["examples"]

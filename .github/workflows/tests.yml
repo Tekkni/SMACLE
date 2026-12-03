@@ -42,3 +42,5 @@ jobs:
         run: python tests/test_image_settings.py
       - name: Downloads (notes on the way, the optional fingerprint check afterwards)
         run: python tests/test_download_checks.py
+      - name: Maker's notes on a page with several base models
+        run: python tests/test_notes_bases.py

@@ -45,7 +45,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
 - Model, LoRAs (with sliders for slider LoRAs), sampler, size (with a **Scale** to make it bigger in the same ratio),
   **Hires fix** (one or two passes that enlarge the image and paint it again), seed and batch, and **Upscale with** an
   upscale model.
-- **Maker's notes**: what the maker wrote on the model's Civitai page, read-only, and **Use these settings** for the
+- **Maker's notes**: what the maker wrote on the model's Civitai page, read-only (on a page with versions for several
+  base models, only the block for your version's base model, and it says so), and **Use these settings** for the
   values of the maker's example images.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
   from SMACLE's own images, ComfyUI's, Stability Matrix's, A1111's, Forge's and Civitai's. Read on your PC only; a box

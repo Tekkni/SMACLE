@@ -220,6 +220,15 @@ Read in the public repositories for SMACLE 0.82.0, not run.
 | 61 | ComfyUI's VAE decode falls back to tiled decoding by itself when memory runs out ("Ran out of memory when regular VAE decoding, retrying with tiled VAE decoding"). | ComfyUI `comfy/sd.py` 1403-1410 |
 | 62 | `ImageScale` takes `image`, `upscale_method` (nearest-exact, bilinear, area, bicubic, lanczos), `width`, `height` and `crop` (disabled, center); `VAEEncode` takes `pixels` and `vae`. | ComfyUI `nodes.py` 1892-1901, 385-388 |
 
+## Short forms of base models on Civitai (model pages; read 3 December 2026)
+
+Seen on the pages named, for SMACLE 0.84.0 (maker's notes on a page with versions for several base models). Usage by
+makers, not a standard: where a page does not spell a short form out, that is said.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 63 | "ILL" and "ANM" pair Illustrious and Anima in titles ("Vetehine ┃ Moonlace ILL & ANM", version "v.0.1 3.8B ANM" with base model Anima; the description has a "# Illustrious" block and a "### ANIMA" block with different settings). Not spelled out on the page. "IL" for Illustrious: Nova Anime XL's version "IL v19.0" (base model Illustrious), whose description also has separate "(Pony)" and "(Illustrious)" settings. "ANM" also means *Anime*: "Dot ANM - Dot Anime", base model Illustrious (July 2025). "NAI-XL" is NoobAI-XL's own short name ("NoobAI-XL (NAI-XL)"), while "NAI" also stands for NovelAI (pixlstash). "ZIT" for Z-Image Turbo ("Z image turbo (ZIT)"). From pixlstash's list of labels: ILXL Illustrious, PDXL Pony V6, QIE Qwen-Image-Edit, SD15, SDXL; ZIB and F1D / F1S named there without being spelled out (not used by SMACLE). No fixed short form found for Animagine. | civitai.com models 2220234, 2170933, 376130, 1805420, 833294, 2523771, 2874772; github.com/Pikselkroken/pixlstash issue 1951 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

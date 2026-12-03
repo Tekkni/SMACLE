@@ -5,6 +5,23 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.84.0 - 3 December 2026
+- **Maker's notes on a page with versions for several base models** (the author: "ILL == Illustrious, ANM == Anima";
+  a suggestion, not a rule). Many makers put one block of settings per base model on a page, for instance an
+  Illustrious block with CFG 6-7 and clip skip 2 and an Anima block with CFG 4-6. The notes mixed both. They now
+  show the general lines (those before the first block) and the block for the base model of the chosen version, with
+  one line saying what was left out ("Only the settings for Anima; the page also has a part for Illustrious."), in
+  SMACLE Generate and in the launcher's console. A block starts at a short line that only names a base model ("#
+  Illustrious", "(Pony):", "ANIMA settings", "ILL"), or is one line that starts with one ("ANM: CFG 4.5"). The
+  community's short forms count (ILL / IL / ILXL, ANM, NAI / Noob, PDXL, ZIT, SD15, SDXL; SOURCE_REFERENCES 63),
+  but only for base models the page's own versions have on Civitai: on "Dot ANM" (Dot Anime), whose versions are
+  all Illustrious, "ANM" means nothing and the page is shown as before. A page without such blocks, or a version
+  with a base model SMACLE does not sort, is shown as before. The whole description stays on the model page.
+- Tested: 13 new checks in `tests/test_notes_bases.py` (442 in all), with made-up pages after real ones (Moonlace:
+  an Illustrious and an ANIMA block; Nova Anime XL: general lines, then "(Pony):" and "(Illustrious):"). 0.83.0
+  showed the Anima version of the Moonlace-like page all seven lines of both blocks; 0.84.0 shows its three.
+- Not tested: against Civitai's real answers (Civitai refuses requests from the assistant's machine).
+
 ## 0.83.0 - 3 December 2026
 The author, 3 December 2026, during a download from Civitai: "a short pause, then it went on, quickly up to speed
 again". Whether that was a part picked up again or 0.82.2's fall-back to one go could not be told afterwards: neither

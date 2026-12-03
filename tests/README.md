@@ -16,6 +16,7 @@ python tests/test_model_sets.py
 python tests/test_logs.py
 python tests/test_image_settings.py
 python tests/test_download_checks.py
+python tests/test_notes_bases.py
 ```
 
 Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new
