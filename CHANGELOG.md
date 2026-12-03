@@ -5,6 +5,35 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.88.0 - 3 December 2026
+The author asked what the community expects of such a test, and chose four of the answers (sources in
+docs/SOURCE_REFERENCES.md 67-71):
+- **Prompts as rows.** Besides the prompt on the screen (a tick box, on by default), a comparison takes SMACLE's
+  test prompts and your own (one per line, as in A1111's "Prompts from file or textbox"), up to 6 prompts and at most
+  64 images in all. Every prompt gets the same seeds, as A1111's X/Y/Z plot does unless asked otherwise; the
+  negative prompt above goes with every prompt. Your own prompts are not saved and are named only by number in the
+  grid, the status and the sheet (rule 5); the log counts prompts, nothing more.
+- **Six test prompts that ship with SMACLE**, each for one thing a text encoder must understand, after the
+  categories of T2I-CompBench and GenEval: Colours (two people with swapped colours), Counting, Left and right, Two
+  figures (one does something for the other), Tags only, and Long sentences (with a sign to read). Written for anime
+  models such as Anima, as its model card advises (quality tags first, at least two sentences of plain language),
+  safe for work. They go in only when ticked, and the card shows each in full. Under the grid, and on the sheet,
+  the test prompts used are written out.
+- **Blind picks.** On the comparison's screen you click the best image in each row (⤢ opens it full size), as
+  people do in Hugging Face's PartiPrompts comparisons; the screen counts the picks per letter. After "Show which is
+  which" the picks are fixed and the tally gets the names. The sheet leaves the picks off, so whoever looks at it
+  later is not steered.
+- **A tip in the card**: take the text encoder the model was made with along, as a reference; encoders of one kind
+  often differ only a little (the maker of one called his changes "very subtle").
+- Tested: 16 new checks in `tests/test_compare.py` (505 in all), with a made-up ComfyUI: the order of the jobs
+  (encoder, prompt, seed), the prompts and negative prompt in each job, row names, the legend, own prompts in neither
+  the status nor the log, every limit, and picking (change, take back, fixed after showing, none when not blind).
+  In a headless browser against a made-up comparison of 4 encoders x 5 prompts x 2 seeds: the card (test prompts,
+  the count and its limit), picking and the tally before and after showing, the legend, phone width, and the sheet
+  (3666 x 12594 pixels; each image in its own row and column, checked by the text drawn on it).
+- Not tested: on a real instance, and on Windows. Whether the test prompts tell encoders apart is for the author to
+  see.
+
 ## 0.87.2 - 3 December 2026
 - **Done, busy or stopped, plainly** (the author: "I can't see whether it is done"). The comparison's screen says
   "Done: all 16 images are in." in green, "13 of 16 done · making the rest…" while it runs, or "Stopped at 13 of 16"

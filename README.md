@@ -49,9 +49,10 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
 - **Maker's notes**: what the maker wrote on the model's Civitai page, read-only (on a page with versions for several
   base models, only the block for your version's base model, and it says so), and **Use these settings** for the
   values of the maker's example images.
-- **Compare text encoders**: the same prompt and settings with two to six text encoders, over up to four seeds, in
-  one grid on a screen of its own; blind by default (A, B, C… in a random order until you ask), and saved as one
-  image without names.
+- **Compare text encoders**: the same settings with two to six text encoders, over up to six prompts (yours, six
+  ready-made test prompts, each for one thing an encoder must understand, and your own) and up to four seeds, in one
+  grid on a screen of its own; blind by default (A, B, C… in a random order until you ask), with a pick per row and
+  their tally, and saved as one full-size sheet without names.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
   from SMACLE's own images, ComfyUI's, Stability Matrix's, A1111's, Forge's and Civitai's. Read on your PC only; a box
   says what was filled in and what was not (a model that is not on the instance, for example).
@@ -112,7 +113,7 @@ it; SMACLE only follows its folders. Tested by the author on real instances from
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
-| Compare text encoders in Generate (0.87.0) | partly: seen running on a real instance (3 Dec, 0.87.0); the grid did not fit next to the image, so it has its own screen since 0.87.1, not yet seen there |
+| Compare text encoders in Generate (0.87.0) | partly: seen running on a real instance (3 Dec, 0.87.0); the grid did not fit next to the image, so it has its own screen since 0.87.1; prompts as rows, test prompts and picks (0.88.0) not yet seen there |
 | ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | not yet: the install tested against a local copy, the workflow in the tests |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |

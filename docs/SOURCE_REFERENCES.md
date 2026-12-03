@@ -239,6 +239,19 @@ Read in the public repositories for SMACLE 0.85.0, not run on an instance.
 | 65 | ComfyUI-GGUF adds `.gguf` to the text encoder folders ("clip_gguf" on `text_encoders` and `clip`) and a `CLIPLoaderGGUF` whose `clip_name` lists the ordinary text encoders and the `.gguf` ones, and whose `type` is CLIPLoader's own list. It reads GGUF text encoders of the architectures t5, llama, qwen2vl, qwen3, qwen3vl and gemma3; for qwen3 it maps the names to ComfyUI's and loads no tokenizer from the file. Requirements: `gguf>=0.13.0`, sentencepiece, protobuf. Licence Apache-2.0. | ComfyUI-GGUF `nodes.py` 27-33, 202-220, 321-323; `loader.py` 13, 470-505; `requirements.txt` |
 | 66 | ComfyUI's `CLIPLoader` has no "anima" type (its list: stable_diffusion, stable_cascade, sd3, stable_audio, mochi, ltxv, pixart, cosmos, lumina2, wan, ...). A Qwen3 0.6B text encoder is recognised by its weights and always loaded as Anima's (`comfy.text_encoders.anima.te`, `AnimaTokenizer`), whatever the type; ComfyUI's log then says "Requested to load AnimaTEModel_" (seen 3 December 2026). | ComfyUI `nodes.py` 1021, `comfy/sd.py` 1769, 1873, 2156-2158 |
 
+## What a fair comparison has (read 3 December 2026, for SMACLE 0.88.0)
+
+Read in the sources named, not run. AUTOMATIC1111's web UI is not one of SMACLE's partners; it is named here as the
+best-known example of how people compare images.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 67 | Anima's model card: tag order "[quality/meta/year/safety tags] [1girl/1boy/1other etc] [character] [series] [artist] [general tags]"; tags lowercase with spaces; plain language and tags can be mixed; for plain language "at least 2 sentences" ("Extremely short prompts can give unexpected results"); suggested start of a prompt "masterpiece, best quality, score_7, safe, ". | huggingface.co/circlestone-labs/Anima (model card) |
+| 68 | AUTOMATIC1111's X/Y/Z plot keeps the seeds fixed unless "Keep -1 for seeds" is ticked, draws a legend by default, and has "Prompt S/R" as an axis; its "Prompts from file or textbox" takes one prompt per line. | stable-diffusion-webui commit 82a973c, `scripts/xyz_grid.py` 247, 444-449; `scripts/prompts_from_file.py` 131 |
+| 69 | Diffusers' guide to evaluating models fixes the seed so that every checkpoint starts from the same noise, and compares models by showing people several images per prompt (PartiPrompts) and letting them pick the one that fits best ("For 10 parti prompts, 4 generated images are shown and the user selects the image that suits the prompt best"). | huggingface.co/docs/diffusers/main/en/conceptual/evaluation |
+| 70 | What benchmarks of prompt following test: T2I-CompBench colour, shape and texture binding, spatial and non-spatial relationships, complex compositions; GenEval object co-occurrence, position, count and colour. | arXiv 2307.06350 and 2310.11513 (abstracts on huggingface.co/papers) |
+| 71 | On Anima's own page, the maker of an abliterated Qwen3 0.6B encoder called its changes to the images "very subtle"; a reply argued the model expects embeddings from the encoder it was trained with. | huggingface.co/circlestone-labs/Anima/discussions/183 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

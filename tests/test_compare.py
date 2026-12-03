@@ -57,8 +57,8 @@ check(sent[-1]["11"]["class_type"] == "CLIPLoaderGGUF" and sent[0]["11"]["class_
       "a .gguf encoder in the comparison is loaded with its own loader")
 check(sm.load_settings()["generate"] == {"text_encoder": "mine.safetensors"},
       "the screen's saved settings are not changed by a comparison")
-check(not any("a secret prompt text" in s for s in said) and any("comparing 3 text encoders over 4 seed(s)" in s and "blind" in s
-                                                                  for s in said), "the log names the comparison, never the prompt")
+check(not any("a secret prompt text" in s for s in said) and any("comparing 3 text encoders over 1 prompt(s) and 4 seed(s)" in s
+                                                                  and "blind" in s for s in said), "the log names the comparison, never the prompt")
 
 st = sm.ui_gen_status()["compare"]
 tags = {pid: t for pid, t in sm._gen["cmp"].items() if t["run"] == r["run"]}
@@ -116,7 +116,94 @@ with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
 srv.shutdown()
 check("SMACLE comparison" in page and sm.UI_TOKEN in page and sm.VERSION in page and "__" not in page.replace("__proto__", ""),
       "the screen is served at /compare, with its placeholders filled in")
+# 0.88.0 (the author chose these after asking what the community expects): prompts as rows, SMACLE's test prompts,
+# blind picks per row, and a tip to take the model's own encoder along as a reference
+check(len(sm.COMPARE_TESTS) == 6 and len(dict(sm.COMPARE_TESTS)) == 6
+      and all(t.startswith("masterpiece, best quality, safe, ") for _n, t in sm.COMPARE_TESTS),
+      "six test prompts with names of their own, each starting as Anima's model card advises, safe for work")
+sent.clear()
+said.clear()
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+try:
+    r = sm.ui_gen_compare({"settings": O, "encoders": TES[:2], "seeds": 2, "tests": ["Colours", "Counting"],
+                           "own": "my own secret line\n\n  another own line  "})
+finally:
+    builtins.print = orig
+tests = dict(sm.COMPARE_TESTS)
+want = ["a secret prompt text", tests["Colours"], tests["Counting"], "my own secret line", "another own line"]
+got = [(g["11"]["inputs"]["clip_name"], g["3"]["inputs"]["text"], g["6"]["inputs"]["seed"]) for g in sent]
+check(r["queued"] == 20 and got == [(te, p, s) for te in TES[:2] for p in want for s in (1000, 1001)],
+      "2 encoders x 5 prompts x 2 seeds: each encoder once, then prompt by prompt, every prompt with the same seeds")
+check(all(g["4"]["inputs"]["text"] == "blurry" for g in sent), "the negative prompt above goes with every prompt")
+st = sm.ui_gen_status()["compare"]
+check([x["label"] for x in st["rows"]][::2] == ["Your prompt", "Colours", "Counting", "Own prompt 1", "Own prompt 2"]
+      and [x["seed"] for x in st["rows"]][:2] == [1000, 1001] and st["total"] == 20,
+      "a row per prompt and seed, named by test prompt or only by number")
+check(st["legend"] == {"Colours": tests["Colours"], "Counting": tests["Counting"]},
+      "under the grid: the test prompts used, written out")
+import json as _json
+check(not any(x in _json.dumps(sm.ui_gen_status()) for x in ("a secret prompt text", "my own secret line"))
+      and not any("secret" in s for s in said), "a user's own prompts are in neither the status nor the log")
+tags = [t for t in sm._gen["cmp"].values() if t["run"] == r["run"]]
+check({t["row"] for t in tags} == {x["key"] for x in st["rows"]}, "every image carries the row it belongs to")
+
+
+def why(body):
+    try:
+        sm.ui_gen_compare(dict({"settings": O, "encoders": TES[:2], "seeds": 1}, **body))
+        return ""
+    except sm.UiError as err:
+        return str(err)
+
+
+sent.clear()
+check("at most 6 prompts" in why({"own": ["x%d" % i for i in range(6)]})
+      and "at most 64" in why({"encoders": TES + ["d", "e", "f"], "seeds": 4, "tests": ["Colours", "Counting"]})
+      and "prompt above is empty" in why({"settings": dict(O, positive="  ")})
+      and "Unknown test prompt" in why({"tests": ["Nope"]})
+      and "at least one prompt" in why({"screen": False}) and not sent,
+      "too many prompts or images, an empty prompt above, an unknown test or no prompt at all: refused, nothing sent")
+
+# Blind picks: one winner per row, changeable until the names are shown, then fixed
+sm.ui_gen_compare({"settings": O, "encoders": TES, "seeds": 2})
+rows = [x["key"] for x in sm.ui_gen_status()["compare"]["rows"]]
+sm.ui_gen_compare_pick({"row": rows[0], "letter": "B"})
+sm.ui_gen_compare_pick({"row": rows[1], "letter": "A"})
+sm.ui_gen_compare_pick({"row": rows[1], "letter": "C"})
+check(sm.ui_gen_status()["compare"]["picks"] == {rows[0]: "B", rows[1]: "C"}, "a pick per row; picking again changes it")
+sm.ui_gen_compare_pick({"row": rows[0], "letter": None})
+check(sm.ui_gen_status()["compare"]["picks"] == {rows[1]: "C"}, "and a pick can be taken back")
+
+
+def pick_refused(body):
+    try:
+        sm.ui_gen_compare_pick(body)
+        return ""
+    except sm.UiError as err:
+        return str(err)
+
+
+check("Unknown row" in pick_refused({"row": "9/9", "letter": "A"}) and "Unknown letter" in pick_refused({"row": rows[0], "letter": "Z"}),
+      "a row or letter that is not there: refused")
+sm.ui_gen_compare_reveal()
+check("stay as they are" in pick_refused({"row": rows[0], "letter": "A"}) and sm.ui_gen_status()["compare"]["picks"] == {rows[1]: "C"},
+      "after Show which is which the picks are fixed: the tally stays a blind one")
+sm.ui_gen_compare({"settings": O, "encoders": TES[:2], "seeds": 1, "blind": False})
+check("not blind" in pick_refused({"row": "0/1000", "letter": "A"}), "a comparison that is not blind has nothing to pick blind")
+check('id="cmp-screen" checked' in G and 'id="cmp-tests"' in G and 'id="cmp-own"' in G and "comparePrompts()" in G
+      and "opts.compare_tests" in G and "Tip: tick the text encoder the model was made with" in G and "at most 64" in G,
+      "Generate's card: the prompt above, the test prompts, own prompts, the tip, and the limit before starting")
+check('"gen-compare-pick"' in C and "pick(" in C and "leaves your picks off" in C and 'id="legend"' in C and "Your blind picks" in C
+      and "c.rows.forEach" in C and "c.legend" in C and "gen-compare-pick" in sm.UI_ACTIONS,
+      "the comparison's screen: picks and their tally, the test prompts under the grid, and the sheet by rows")
+sm.comfy_request = lambda path, *a, **k: [] if path == "/embeddings" else {
+    k2: {"input": {"required": {"ckpt_name": [["m"]], "sampler_name": [["s"]], "scheduler": [["n"]]}}}
+    for k2 in ("CheckpointLoaderSimple", "KSampler") if path == "/object_info/" + k2}
+check(sm.ui_gen_options()["compare_tests"] == [list(x) for x in sm.COMPARE_TESTS], "the screen gets the test prompts with its options")
+sm.comfy_request = fake_comfy
+
 # 0.87.2 (the author: "I can't see whether it is done"): the screens tell busy, done and stopped apart
+sm.ui_gen_compare({"settings": O, "encoders": TES, "seeds": 4})
 run = sm._compare["run"]
 mine = [pid for pid, t in sm._gen["cmp"].items() if t["run"] == run]
 sm._gen["ours"] = mine[:3] + ["someone-else"]

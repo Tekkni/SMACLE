@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.87.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.88.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2347,6 +2347,7 @@ def ui_gen_options():
             "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
             "upscalers": _choices(info, "UpscaleModelLoader", "model_name"),
             "embeddings": embeddings, "settings": settings, "known": known_checkpoints(), "lora_info": known_loras(),
+            "compare_tests": [[name, text] for name, text in COMPARE_TESTS],
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
             "default_folder": str(default_pictures_folder())}
 
@@ -3070,7 +3071,62 @@ def ui_gen_start(o):
 # images themselves are saved as always, with the settings inside when that is ticked (so not blind).
 COMPARE_MAX_ENCODERS = 6
 COMPARE_MAX_SEEDS = 4
+# 0.88.0 (the author, 3 December 2026, after asking what the community expects of such a test): several prompts, each
+# a row with the same seeds (A1111's X/Y/Z plot keeps seeds fixed unless "Keep -1 for seeds" is ticked, and its
+# "Prompts from file or textbox" takes one prompt per line: scripts/xyz_grid.py 444-449 and scripts/prompts_from_file.py
+# 131 at 82a973c); a winner picked per row before the names are shown, as people pick the image that fits a prompt
+# best in Hugging Face's PartiPrompts comparisons (diffusers' "Evaluating Diffusion Models").
+COMPARE_MAX_PROMPTS = 6
+COMPARE_MAX_IMAGES = 64
+# Test prompts that ship with SMACLE (rule 5 allows default helper prompts; they go in only when ticked, and the card
+# shows each one in full). Each tests one thing a text encoder has to understand, after the categories of
+# T2I-CompBench (colour binding, spatial and non-spatial relationships, complex compositions) and GenEval (count,
+# position, colour). Written for anime models such as Anima: its model card starts a prompt with quality tags
+# ("masterpiece, best quality, ... safe"), takes Danbooru tags with spaces and plain sentences, mixed, and asks at
+# least two sentences for plain language (SOURCE_REFERENCES 67-70). All safe for work.
+COMPARE_TESTS = [
+    ("Colours", "masterpiece, best quality, safe, 1girl, 1boy. A girl with short red hair wears a blue dress. "
+                "Next to her stands a boy with blue hair in a red jacket."),
+    ("Counting", "masterpiece, best quality, safe, no humans. Three white cats sit side by side on a wooden bench in "
+                 "a sunny park. Each cat looks at the viewer."),
+    ("Left and right", "masterpiece, best quality, safe, no humans, still life. A red apple lies on the left side of "
+                       "a white table. A green pear lies on the right side."),
+    ("Two figures", "masterpiece, best quality, safe, 1boy. A tall knight in silver armour holds a large umbrella "
+                    "over a small orange fox. It is raining, and the fox stays dry."),
+    ("Tags only", "masterpiece, best quality, safe, 1girl, solo, long hair, silver hair, yellow eyes, black hoodie, "
+                  "sitting, holding cup, steam, window, rain, night, indoors, smile, upper body"),
+    ("Long sentences", "masterpiece, best quality, safe, scenery. A busy night market is lit by rows of paper "
+                       "lanterns. An old woman in a green apron grills fish at a small wooden stall, while a young "
+                       "boy in a yellow raincoat points up at the stars. Behind them, a black cat sleeps on a stack of "
+                       "wooden crates. A sign above the stall reads \"OPEN\"."),
+]
 _compare = {}
+
+
+def _compare_prompts(body, o):
+    """The comparison's prompts, in order: the screen's prompt, the ticked test prompts, then own ones (one per
+    line). Each has a label for the grid; a user's own prompt is only ever named by its number (rule 5)."""
+    rows = []
+    if body.get("screen", True):
+        if not (o.get("positive") or "").strip():
+            raise UiError("The prompt above is empty: type one, or untick it.")
+        rows.append(("Your prompt", o["positive"]))
+    tests = dict(COMPARE_TESTS)
+    for name in body.get("tests") or []:
+        if name not in tests:
+            raise UiError("Unknown test prompt: %s." % name)
+        if (name, tests[name]) not in rows:
+            rows.append((name, tests[name]))
+    own = body.get("own") or []
+    if isinstance(own, str):
+        own = own.splitlines()
+    own = [line.strip() for line in own if isinstance(line, str) and line.strip()]
+    rows += [("Own prompt %d" % (i + 1), line) for i, line in enumerate(own)]
+    if not rows:
+        raise UiError("Choose at least one prompt.")
+    if len(rows) > COMPARE_MAX_PROMPTS:
+        raise UiError("Compare with at most %d prompts at a time." % COMPARE_MAX_PROMPTS)
+    return rows
 
 
 def ui_gen_compare(body):
@@ -3091,11 +3147,20 @@ def ui_gen_compare(body):
         raise UiError("Choose 1 to %d seeds." % COMPARE_MAX_SEEDS)
     o.update(text_encoder=encoders[0], batch_size=1, batch_count=1)
     _check_gen_settings(o)
+    prompts = _compare_prompts(body, o)
+    total = len(encoders) * len(prompts) * count
+    if total > COMPARE_MAX_IMAGES:
+        raise UiError("That is %d images; one comparison makes at most %d. Choose fewer encoders, prompts or seeds."
+                      % (total, COMPARE_MAX_IMAGES))
     _keep_prompts_out_of_log(o)
+    for _label, text in prompts:
+        _keep_prompts_out_of_log({"positive": text})
     _ensure_ws()
     base = int(o.get("seed", -1))
     base = base if base >= 0 else secrets.randbelow(2 ** 48)
     seeds = [base + i for i in range(count)]
+    rows = [{"key": "%d/%d" % (pi, seed), "label": label, "seed": seed}
+            for pi, (label, _text) in enumerate(prompts) for seed in seeds]
     blind = bool(body.get("blind", True))
     order = list(encoders)
     if blind:
@@ -3105,15 +3170,19 @@ def ui_gen_compare(body):
     with _gen_lock:
         _gen.update(error=None, value=0, max=0)
         _compare.clear()
-        _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=count * len(encoders),
-                        names={letter: te for te, letter in letters.items()})
+        _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=rows, picks={},
+                        names={letter: te for te, letter in letters.items()},
+                        # the shipped test prompts used, to show under the grid; never a user's own prompt
+                        legend={label: text for label, text in prompts if (label, text) in COMPARE_TESTS})
     n = 0
     for te in encoders:               # one encoder after the other: each is loaded once, not once per image
-        for seed in seeds:
-            n += 1
-            _queue_job(dict(o, text_encoder=te), seed, n, cmp={"run": run, "seed": seed, "letter": letters[te]})
-    print("Generate: comparing %d text encoders over %d seed(s): %d job(s) sent to ComfyUI (model %s%s)."
-          % (len(encoders), count, n, o["model"], "; blind" if blind else ""))
+        for pi, (_label, text) in enumerate(prompts):
+            for seed in seeds:
+                n += 1
+                _queue_job(dict(o, text_encoder=te, positive=text), seed, n,
+                           cmp={"run": run, "seed": seed, "letter": letters[te], "row": "%d/%d" % (pi, seed)})
+    print("Generate: comparing %d text encoders over %d prompt(s) and %d seed(s): %d job(s) sent to ComfyUI (model %s%s)."
+          % (len(encoders), len(prompts), count, n, o["model"], "; blind" if blind else ""))
     return {"queued": n, "run": run}
 
 
@@ -3124,6 +3193,27 @@ def ui_gen_compare_reveal():
             raise UiError("There is no comparison to show.")
         _compare["revealed"] = True
         return {"names": dict(_compare["names"])}
+
+
+def ui_gen_compare_pick(body):
+    """The winner of one row, picked while the names are hidden (or none: letter null). Fixed once they are shown,
+    so the tally stays a blind one."""
+    with _gen_lock:
+        if not _compare:
+            raise UiError("There is no comparison to pick in.")
+        if _compare["revealed"]:
+            raise UiError("The names are shown now, so the picks stay as they are." if _compare["blind"]
+                          else "This comparison is not blind, so there is nothing to pick blind.")
+        row, letter = body.get("row"), body.get("letter")
+        if row not in {r["key"] for r in _compare["rows"]}:
+            raise UiError("Unknown row.")
+        if letter is None:
+            _compare["picks"].pop(row, None)
+        elif letter in _compare["names"]:
+            _compare["picks"][row] = letter
+        else:
+            raise UiError("Unknown letter.")
+        return {"picks": dict(_compare["picks"])}
 
 
 def ui_gen_compare_estimate():
@@ -3279,6 +3369,7 @@ def ui_gen_status():
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
                 "compare": ({"run": _compare["run"], "seeds": _compare["seeds"], "blind": _compare["blind"],
                              "total": _compare["total"], "letters": sorted(_compare["names"]),
+                             "rows": _compare["rows"], "picks": dict(_compare["picks"]), "legend": dict(_compare["legend"]),
                              # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
                              "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]),
                              "names": dict(_compare["names"]) if _compare["revealed"] else None} if _compare else None),
@@ -5856,6 +5947,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-stop": lambda b: ui_gen_stop(),
     "gen-compare": lambda b: ui_gen_compare(b),
     "gen-compare-reveal": lambda b: ui_gen_compare_reveal(),
+    "gen-compare-pick": ui_gen_compare_pick,
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
     "gen-import": lambda b: ui_gen_import(b),
@@ -6348,8 +6440,17 @@ COMPARE_PAGE = r"""<!doctype html>
   #grid th { padding:4px; text-align:center; font-size:18px; }
   #grid th .name { font-weight:normal; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   #grid td { padding:4px; vertical-align:top; }
-  #grid td.seed { color:var(--muted); font-size:12px; padding-right:8px; white-space:nowrap; }
+  #grid td.seed { color:var(--muted); font-size:12px; padding-right:8px; max-width:120px; }
+  #grid td.seed b { color:var(--ink); font-size:13px; }
   #grid img { display:block; width:100%; border-radius:6px; cursor:zoom-in; }
+  #grid .cell { position:relative; }
+  #grid .pickable img { cursor:pointer; }
+  #grid .full { position:absolute; top:6px; right:6px; background:rgba(0,0,0,.55); color:#fff; border-radius:5px;
+                padding:0 7px; text-decoration:none; font-size:15px; line-height:24px; }
+  #grid .picked img { outline:4px solid var(--accent); outline-offset:-4px; }
+  #grid .badge { position:absolute; left:6px; top:6px; background:var(--accent); color:#fff; border-radius:5px;
+                 padding:0 7px; font-size:12px; line-height:22px; }
+  #legend p { margin:4px 0; font-size:13px; }
   .wait { border:1px dashed var(--line); border-radius:6px; display:flex; align-items:center; justify-content:center;
           color:var(--muted); font-size:13px; aspect-ratio:var(--ratio, 2 / 3); }
   footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
@@ -6364,9 +6465,10 @@ COMPARE_PAGE = r"""<!doctype html>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
       <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button></div>
     <div class="muted" id="key" style="margin-top:6px"></div>
+    <div id="tally" style="margin-top:6px; font-size:14px"></div>
     <div class="muted" id="saved" style="margin-top:4px"></div>
   </div>
-  <div class="card"><div id="grid"></div></div>
+  <div class="card"><div id="grid"></div><div id="legend" class="muted"></div></div>
   <footer>__DISCLAIMER__</footer>
 </main>
 <script>
@@ -6385,33 +6487,60 @@ const act = (name, body) => call("/api/" + name, { method: "POST",
   headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
 let shown = "", last = null;
 function imgUrl(r) { return "/api/gen/image?path=" + encodeURIComponent(r.path); }
+const cellKey = (r) => (r.cmp.row || "0/" + r.cmp.seed) + "|" + r.cmp.letter;
 function draw(st) {
   const c = st.compare;
   if (!c) { document.getElementById("progress").textContent = "No comparison yet: start one in SMACLE Generate, under Compare " +
     "text encoders. (SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; return; }
   const done = {};
-  st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[r.cmp.seed + "/" + r.cmp.letter] = r; });
+  st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[cellKey(r)] = r; });
   last = { c, done };
-  const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 140) / c.letters.length) - 8));
+  const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 170) / c.letters.length) - 8));
   // 0.87.2 (the author: "I can't see whether it is done"): done, busy or stopped, also in the tab's title
   const state = n >= c.total ? "done" : c.waiting ? "busy" : "stopped";
-  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + width;
+  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks);
   if (key === shown) return;
   shown = key;
   const pr = document.getElementById("progress");
   pr.textContent = state === "done" ? "Done: all " + c.total + " images are in." : state === "busy" ? n + " of " + c.total +
     " done · making the rest…" : "Stopped at " + n + " of " + c.total + ": the rest was not made (stopped, or an error; SMACLE Generate says which).";
   pr.style.color = state === "done" ? "var(--ok)" : state === "stopped" ? "var(--warn)" : "";
-  document.title = (state === "done" ? "\u2713 " : state === "busy" ? "(" + n + "/" + c.total + ") " : "") + "SMACLE comparison";
+  document.title = (state === "done" ? "✓ " : state === "busy" ? "(" + n + "/" + c.total + ") " : "") + "SMACLE comparison";
   document.getElementById("reveal").style.display = c.names ? "none" : "";
   document.getElementById("save").style.display = n ? "" : "none";
-  document.getElementById("key").textContent = c.names ? "" : "Blind: the letters are in a random order. Choose first, then press " +
-    "“Show which is which”. “Save as one image” keeps it blind; the images in your folder carry their settings.";
+  // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
+  const picking = c.blind && !c.names;
+  document.getElementById("key").textContent = picking ? "Blind: the letters are in a random order. Click the best image in each " +
+    "row (⤢ opens it full size), then press “Show which is which”: from then on the picks stay as they are. “Save as one " +
+    "image” keeps it blind and leaves your picks off; the images in your folder carry their settings." : "";
+  const picks = c.picks || {}, tally = {};
+  c.letters.forEach(l => tally[l] = 0);
+  Object.values(picks).forEach(l => tally[l] = (tally[l] || 0) + 1);
+  const picked = Object.keys(picks).length;
+  document.getElementById("tally").innerHTML = !c.blind ? "" : !picked ? (picking ? "" : "No picks were made before the names were shown.") :
+    "<b>" + (c.names ? "Your blind picks" : "Your picks") + ":</b> " + c.letters.slice().sort((x, y) => tally[y] - tally[x])
+      .map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + tally[l]).join(" &middot; ") +
+    ' <span class="muted">(' + picked + " of " + c.rows.length + " rows)</span>";
   const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
+  const cell = (row, l) => { const r = done[row.key + "|" + l];
+    if (!r) return '<td><div class="wait">…</div></td>';
+    const on = picks[row.key] === l, url = imgUrl(r);
+    if (!picking) return '<td><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
+      '<a href="' + url + '" target="_blank" title="Full size"><img src="' + url + '" onload="ratio(this)"></a></div></td>';
+    return '<td><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
+      '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(\'' + esc(row.key) + "','" + esc(l) + '\')">' +
+      '<a class="full" href="' + url + '" target="_blank" title="Full size">⤢</a></div></td>'; };
   document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px">' + head(l) + "</th>").join("") + "</tr>" +
-    c.seeds.map(sd => '<tr><td class="seed">seed<br>' + esc(sd) + "</td>" + c.letters.map(l => { const r = done[sd + "/" + l];
-      return "<td>" + (r ? '<a href="' + imgUrl(r) + '" target="_blank" title="Full size"><img src="' + imgUrl(r) + '" onload="ratio(this)"></a>'
-                         : '<div class="wait">…</div>') + "</td>"; }).join("") + "</tr>").join("") + "</table>";
+    c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + "</td>" +
+      c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
+  document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
+}
+async function pick(row, letter) {
+  const c = last && last.c;
+  if (!c) return;
+  try { await act("gen-compare-pick", { row, letter: (c.picks || {})[row] === letter ? null : letter }); shown = "";
+        draw(await call("/api/gen/status")); }
+  catch (e) { document.getElementById("saved").textContent = e.message; }
 }
 // A place still waiting has the shape of the images that are there already
 function ratio(img) { document.documentElement.style.setProperty("--ratio", img.naturalWidth + " / " + img.naturalHeight); }
@@ -6434,23 +6563,38 @@ async function saveGrid() {
       i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
     const any = Object.values(imgs)[0];
     if (!any) { note.textContent = "No image could be read."; return; }
-    const cols = c.letters.length, rows = c.seeds.length;
+    const cols = c.letters.length, rows = c.rows.length;
     const scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * rows * any.naturalWidth * any.naturalHeight)));
     const cw = Math.round(any.naturalWidth * scale), ch = Math.round(any.naturalHeight * scale);
     const u = Math.max(1, cw / 400);                     // letters and labels grow with the images
-    const pad = Math.round(8 * u), left = Math.round(92 * u), top = Math.round((c.names ? 46 : 30) * u);
+    const pad = Math.round(8 * u), left = Math.round(130 * u), top = Math.round((c.names ? 46 : 30) * u);
     const cv = document.createElement("canvas");
-    cv.width = left + cols * (cw + pad); cv.height = top + rows * (ch + pad);
-    const g = cv.getContext("2d");
+    cv.width = left + cols * (cw + pad);
+    let g = cv.getContext("2d");
+    const wrap = (text, max) => { const out = []; let line = "";
+      String(text).split(" ").forEach(w => { const t = line ? line + " " + w : w;
+        if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; });
+      if (line) out.push(line); return out; };
+    g.font = Math.round(13 * u) + "px sans-serif";
+    const legend = [];
+    Object.entries(c.legend || {}).forEach(([l, t]) => legend.push(...wrap(l + ": " + t, cv.width - Math.round(24 * u))));
+    const legendTop = top + rows * (ch + pad) + Math.round(8 * u), lh = Math.round(19 * u);
+    cv.height = legendTop + (legend.length ? legend.length * lh + Math.round(12 * u) : 0);
+    g = cv.getContext("2d");
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
     g.fillStyle = "#111111"; g.textAlign = "center"; g.imageSmoothingQuality = "high";
     c.letters.forEach((l, j) => { const x = left + j * (cw + pad) + cw / 2;
       g.font = "bold " + Math.round(20 * u) + "px sans-serif"; g.fillText(l, x, Math.round(22 * u));
       if (c.names) { g.font = Math.round(13 * u) + "px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, Math.round(40 * u)); } });
     g.textAlign = "left"; g.font = Math.round(13 * u) + "px sans-serif";
-    c.seeds.forEach((sd, i) => { const y = top + i * (ch + pad);
-      g.fillText("seed", Math.round(6 * u), y + Math.round(18 * u)); g.fillText(String(sd), Math.round(6 * u), y + Math.round(34 * u));
-      c.letters.forEach((l, j) => { const im = imgs[sd + "/" + l]; if (im) g.drawImage(im, left + j * (cw + pad), y, cw, ch); }); });
+    c.rows.forEach((row, i) => { const y = top + i * (ch + pad);
+      g.font = "bold " + Math.round(13 * u) + "px sans-serif";
+      const label = wrap(row.label, left - Math.round(12 * u));
+      label.forEach((t, k) => g.fillText(t, Math.round(6 * u), y + Math.round((18 + 17 * k) * u)));
+      g.font = Math.round(13 * u) + "px sans-serif";
+      g.fillText("seed " + row.seed, Math.round(6 * u), y + Math.round((18 + 17 * label.length) * u));
+      c.letters.forEach((l, j) => { const im = imgs[row.key + "|" + l]; if (im) g.drawImage(im, left + j * (cw + pad), y, cw, ch); }); });
+    legend.forEach((t, k) => g.fillText(t, Math.round(12 * u), legendTop + Math.round(14 * u) + k * lh));
     const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click();
@@ -6881,10 +7025,25 @@ GEN_PAGE = r"""<!doctype html>
       </section>
       <section class="card">
         <details id="cmp-box" ontoggle="if(this.open) compareOpen()"><summary><b>Compare text encoders</b>
-          <span class="muted">(same prompt and settings, several seeds)</span></summary>
+          <span class="muted">(same settings and seeds, one or more prompts)</span></summary>
           <div class="muted" style="margin:6px 0">Tick two or more. Everything else comes from this screen; every encoder
-            gets the same seeds (your seed and the next ones, or random ones with seed -1), one image each.</div>
+            gets the same prompts and the same seeds (your seed and the next ones, or random ones with seed -1), one
+            image each.</div>
           <div id="cmp-list"></div>
+          <div class="muted" style="margin:6px 0 10px">Tip: tick the text encoder the model was made with as well, as
+            a reference. Encoders of one kind often differ only a little; several prompts and seeds show it better than
+            one image.</div>
+          <div><b style="font-size:13px">Prompts</b> <span class="muted">(each a row per seed in the grid; up to 6)</span></div>
+          <label style="display:flex; gap:6px; align-items:center; margin:4px 0"><input type="checkbox"
+            id="cmp-screen" checked onchange="compareEstimate()"> The prompt above</label>
+          <details id="cmp-tests-box" style="margin:4px 0"><summary class="muted">Test prompts from SMACLE: each tests one
+            thing an encoder has to understand</summary>
+            <div id="cmp-tests"></div>
+            <div class="muted" style="margin-top:4px">Written for anime models such as Anima (tags and sentences). The
+              negative prompt above goes with every prompt.</div></details>
+          <label class="muted" for="cmp-own" style="display:block; margin-top:4px">Own prompts, one per line (optional;
+            not saved)</label>
+          <textarea id="cmp-own" rows="2" oninput="compareEstimate()"></textarea>
           <div class="row"><label>Seeds</label><select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
             <option>2</option><option>3</option><option selected>4</option></select>
             <label class="muted" style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="checkbox"
@@ -7689,15 +7848,33 @@ function compareOpen() {
   document.getElementById("cmp-list").innerHTML = tes.length ? tes.map(t => '<label style="display:flex; gap:6px; align-items:center">' +
     '<input type="checkbox" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") + ' onchange="compareEstimate()">' + esc(t) + "</label>").join("")
     : '<span class="muted">No text encoders on the instance yet.</span>';
+  const box = document.getElementById("cmp-tests");
+  if (!box.children.length)
+    box.innerHTML = ((opts && opts.compare_tests) || []).map(([name, text]) => '<label style="display:flex; gap:6px; align-items:flex-start; ' +
+      'margin:4px 0"><input type="checkbox" style="flex:none; margin-top:3px" value="' + esc(name) + '" onchange="compareEstimate()"><span><b>' + esc(name) +
+      '</b> <span class="muted">' + esc(text) + "</span></span></label>").join("");
   compareEstimate();
 }
+function comparePrompts() {
+  return { screen: document.getElementById("cmp-screen").checked,
+           tests: [...document.querySelectorAll("#cmp-tests input:checked")].map(i => i.value),
+           own: document.getElementById("cmp-own").value.split("\n").map(l => l.trim()).filter(Boolean) };
+}
 async function compareEstimate() {
-  const n = document.querySelectorAll("#cmp-list input:checked").length * Number(document.getElementById("cmp-seeds").value);
-  const el = document.getElementById("cmp-estimate");
-  if (!n) { el.textContent = ""; return; }
+  const p = comparePrompts(), prompts = (p.screen ? 1 : 0) + p.tests.length + p.own.length;
+  const enc = document.querySelectorAll("#cmp-list input:checked").length, seeds = Number(document.getElementById("cmp-seeds").value);
+  const n = enc * prompts * seeds, el = document.getElementById("cmp-estimate"), go = document.getElementById("cmp-go");
+  el.style.color = ""; go.dataset.tooMany = "";
+  if (prompts > 6 || n > 64) {
+    el.style.color = "var(--warn)"; go.dataset.tooMany = "1"; go.disabled = true;
+    el.textContent = prompts > 6 ? prompts + " prompts; one comparison takes at most 6." : enc + " encoders × " + prompts + " prompt(s) × " +
+      seeds + " seed(s) = " + n + " images; one comparison makes at most 64. Choose fewer seeds, prompts or encoders.";
+    return;
+  }
+  if (!n) { el.textContent = enc && !prompts ? "Choose at least one prompt." : ""; return; }
   let r = {};
   try { r = await act("gen-compare-estimate"); } catch (e) {}
-  let t = n + " image" + (n === 1 ? "" : "s");
+  let t = enc + " × " + prompts + " × " + seeds + " = " + n + " image" + (n === 1 ? "" : "s");
   if (r.seconds) {
     const sec = n * r.seconds;
     t += ", about " + (sec < 90 ? Math.round(sec) + " s" : Math.round(sec / 60) + " min") +
@@ -7710,15 +7887,15 @@ async function compareStart() {
   const encoders = [...document.querySelectorAll("#cmp-list input:checked")].map(i => i.value);
   const tab = window.open("/compare", "smacle-compare");     // opened now, while the click still counts as yours
   try {
-    await act("gen-compare", { settings: settings(), encoders, seeds: Number(document.getElementById("cmp-seeds").value),
-                              blind: document.getElementById("cmp-blind").checked });
+    await act("gen-compare", Object.assign({ settings: settings(), encoders, seeds: Number(document.getElementById("cmp-seeds").value),
+                              blind: document.getElementById("cmp-blind").checked }, comparePrompts()));
   } catch (e) { if (tab) tab.close(); return; }
   document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
   document.getElementById("status").textContent = "Sent to ComfyUI…";
   poll();
 }
 function renderCompare(st) {
-  document.getElementById("cmp-go").disabled = st.running || !st.tunnel_ready;
+  document.getElementById("cmp-go").disabled = st.running || !st.tunnel_ready || !!document.getElementById("cmp-go").dataset.tooMany;
   const c = st.compare, el = document.getElementById("cmp-status");
   if (!c) { el.innerHTML = ""; return; }
   const n = st.results.filter(r => r.cmp && r.cmp.run === c.run).length;
