@@ -45,6 +45,7 @@ second = git("rev-parse", "HEAD", cwd=origin)
 git("config", "uploadpack.allowReachableSHA1InWant", "true", cwd=origin)
 comfy = work / "ComfyUI"
 (comfy / "custom_nodes").mkdir(parents=True)
+sm.GGUF_LOG = str(work / "smacle-gguf.log")    # /workspace exists on the instance, not on a test machine
 
 
 def install_part(commit):
@@ -61,7 +62,7 @@ def install_part(commit):
 node = comfy / "custom_nodes" / "ComfyUI-GGUF"
 out = install_part(first)
 check("GGUFINSTALLED" in out and "NEW=1" in out and git("rev-parse", "HEAD", cwd=node) == first,
-      "missing: fetched at exactly SMACLE's commit, and ComfyUI restarts once to load it")
+      "missing: fetched at exactly SMACLE's commit, and ComfyUI restarts once to load it: %r" % out)
 out = install_part(first)
 check("GGUF" not in out.replace("NEW=", "") and "NEW=0" in out, "already there at that commit: nothing happens")
 out = install_part(second)
