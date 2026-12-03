@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.87.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.87.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6016,6 +6016,9 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/tekk":
             return self._send(200, TEKK_PAGE.replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML),
                               "text/html")
+        if self.path == "/compare":
+            return self._send(200, COMPARE_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
         if self.path == "/generate":
             return self._send(200, GEN_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
                               .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML), "text/html")
@@ -6311,6 +6314,130 @@ setInterval(() => refreshAll(false), 3000);
 </html>
 """
 
+
+# The comparison's own screen (0.87.1, the author: in Generate's right-hand column the grid did not fit). Opened by
+# itself in a tab of its own when a comparison starts, and from a link in Generate's Compare card.
+COMPARE_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE comparison</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1800px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:22px; margin:4px 0 2px; }
+  .sub { color:var(--muted); margin:0 0 14px; font-size:13px; }
+  a { color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 220px; }
+  .muted { color:var(--muted); font-size:13px; }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:4px 10px; cursor:pointer; }
+  #grid { overflow-x:auto; }
+  #grid table { border-collapse:collapse; margin:0 auto; }
+  #grid th { padding:4px; text-align:center; font-size:18px; }
+  #grid th .name { font-weight:normal; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  #grid td { padding:4px; vertical-align:top; }
+  #grid td.seed { color:var(--muted); font-size:12px; padding-right:8px; white-space:nowrap; }
+  #grid img { display:block; width:100%; border-radius:6px; cursor:zoom-in; }
+  .wait { border:1px dashed var(--line); border-radius:6px; display:flex; align-items:center; justify-content:center;
+          color:var(--muted); font-size:13px; aspect-ratio:var(--ratio, 2 / 3); }
+  footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE comparison</h1>
+  <p class="sub">version __VERSION__ &middot; <a href="/generate">SMACLE Generate</a> &middot; <a href="/">Main SMACLE screen</a></p>
+  <div class="card">
+    <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
+      <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
+      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid, with the letters and seeds only: no names, no settings">Save as one image</button></div>
+    <div class="muted" id="key" style="margin-top:6px"></div>
+  </div>
+  <div class="card"><div id="grid"></div></div>
+  <footer>__DISCLAIMER__</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const SESSION = "__SESSION__";
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+async function call(path, opts) {
+  const r = await fetch(path, opts);
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+const act = (name, body) => call("/api/" + name, { method: "POST",
+  headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+let shown = "", last = null;
+function imgUrl(r) { return "/api/gen/image?path=" + encodeURIComponent(r.path); }
+function draw(st) {
+  const c = st.compare;
+  if (!c) { document.getElementById("progress").textContent = "No comparison yet: start one in SMACLE Generate, under Compare text encoders."; return; }
+  const done = {};
+  st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[r.cmp.seed + "/" + r.cmp.letter] = r; });
+  last = { c, done };
+  const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 140) / c.letters.length) - 8));
+  const key = c.run + ":" + n + ":" + (c.names ? 1 : 0) + ":" + width;
+  if (key === shown) return;
+  shown = key;
+  document.getElementById("progress").textContent = n + " of " + c.total + " done" + (n < c.total && st.running ? " · making the rest…" : "");
+  document.getElementById("reveal").style.display = c.names ? "none" : "";
+  document.getElementById("save").style.display = n ? "" : "none";
+  document.getElementById("key").textContent = c.names ? "" : "Blind: the letters are in a random order. Choose first, then press " +
+    "“Show which is which”. “Save as one image” keeps it blind; the images in your folder carry their settings.";
+  const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
+  document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px">' + head(l) + "</th>").join("") + "</tr>" +
+    c.seeds.map(sd => '<tr><td class="seed">seed<br>' + esc(sd) + "</td>" + c.letters.map(l => { const r = done[sd + "/" + l];
+      return "<td>" + (r ? '<a href="' + imgUrl(r) + '" target="_blank" title="Full size"><img src="' + imgUrl(r) + '" onload="ratio(this)"></a>'
+                         : '<div class="wait">…</div>') + "</td>"; }).join("") + "</tr>").join("") + "</table>";
+}
+// A place still waiting has the shape of the images that are there already
+function ratio(img) { document.documentElement.style.setProperty("--ratio", img.naturalWidth + " / " + img.naturalHeight); }
+async function poll() {
+  try { draw(await call("/api/gen/status")); } catch (e) { document.getElementById("progress").textContent = e.message; }
+  setTimeout(poll, document.hidden ? 6000 : 2000);
+}
+window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
+async function reveal() { try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
+async function saveGrid() {
+  if (!last) return;
+  const { c, done } = last, cell = 384, pad = 8, top = c.names ? 46 : 30, left = 92;
+  const imgs = {};
+  await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
+    i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
+  const any = Object.values(imgs)[0], h = any ? Math.round(cell * any.naturalHeight / any.naturalWidth) : cell;
+  const cv = document.createElement("canvas");
+  cv.width = left + c.letters.length * (cell + pad); cv.height = top + c.seeds.length * (h + pad);
+  const g = cv.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#111111"; g.textAlign = "center";
+  c.letters.forEach((l, j) => { const x = left + j * (cell + pad) + cell / 2;
+    g.font = "bold 20px sans-serif"; g.fillText(l, x, 22);
+    if (c.names) { g.font = "13px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, 40); } });
+  g.textAlign = "left"; g.font = "13px sans-serif";
+  c.seeds.forEach((sd, i) => { const y = top + i * (h + pad);
+    g.fillText("seed", 6, y + 18); g.fillText(String(sd), 6, y + 34);
+    c.letters.forEach((l, j) => { const im = imgs[sd + "/" + l]; if (im) g.drawImage(im, left + j * (cell + pad), y, cell, h); }); });
+  cv.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, "image/png");
+}
+poll();
+</script>
+</body>
+</html>
+"""
 
 TEKK_PAGE = r"""<!doctype html>
 <html lang="en">
@@ -6737,9 +6864,10 @@ GEN_PAGE = r"""<!doctype html>
             <label class="muted" style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="checkbox"
               id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
           <div class="muted" id="cmp-estimate"></div>
-          <div class="row" style="margin-top:6px"><span class="grow"></span>
+          <div class="row" style="margin-top:6px"><span class="grow muted">The result opens in a screen of its own.</span>
             <button class="primary" id="cmp-go" onclick="compareStart()">Compare</button></div>
         </details>
+        <div class="muted" id="cmp-status" style="margin-top:4px"></div>
       </section>
       <section class="card">
         <h2>Where your images go</h2>
@@ -6834,14 +6962,6 @@ GEN_PAGE = r"""<!doctype html>
         <div style="margin-top:6px; display:none" id="unwanted-link"><a href="#" class="muted" style="font-size:12px"
           onclick="showUnwanted(); return false">Unwanted image?</a></div>
         <div class="notice" id="notice-unwanted" style="display:none"></div>
-      </section>
-      <section class="card" id="cmp-card" style="display:none">
-        <div class="row"><b class="grow">Comparison</b><span class="muted" id="cmp-progress"></span></div>
-        <div id="cmp-grid" style="overflow-x:auto"></div>
-        <div class="muted" id="cmp-key" style="margin-top:6px"></div>
-        <div class="row" style="margin-top:8px"><span class="grow"></span>
-          <button onclick="compareReveal()" id="cmp-reveal">Show which is which</button>
-          <button onclick="compareSave()" id="cmp-save" title="One image of the grid, with the letters and seeds only: no names, no settings">Save as one image</button></div>
       </section>
     </div>
   </div>
@@ -7538,7 +7658,6 @@ async function saveFolder() {
 }
 async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
 // Compare text encoders (0.87.0): the same prompt and settings, the same seeds, one image per encoder and seed
-let cmpShown = "", cmpLast = null;
 function compareOpen() {
   const tes = (opts && opts.text_encoders) || [], was = new Set([...document.querySelectorAll("#cmp-list input:checked")].map(i => i.value));
   document.getElementById("cmp-list").innerHTML = tes.length ? tes.map(t => '<label style="display:flex; gap:6px; align-items:center">' +
@@ -7563,64 +7682,21 @@ async function compareEstimate() {
 }
 async function compareStart() {
   const encoders = [...document.querySelectorAll("#cmp-list input:checked")].map(i => i.value);
+  const tab = window.open("/compare", "smacle-compare");     // opened now, while the click still counts as yours
   try {
     await act("gen-compare", { settings: settings(), encoders, seeds: Number(document.getElementById("cmp-seeds").value),
                               blind: document.getElementById("cmp-blind").checked });
-  } catch (e) { return; }
+  } catch (e) { if (tab) tab.close(); return; }
   document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
   document.getElementById("status").textContent = "Sent to ComfyUI…";
   poll();
 }
-async function compareReveal() { try { await act("gen-compare-reveal"); cmpShown = ""; poll(); } catch (e) {} }
-function compareCells(st) {
-  const c = st.compare, done = {};
-  st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[r.cmp.seed + "/" + r.cmp.letter] = r; });
-  return done;
-}
 function renderCompare(st) {
-  const card = document.getElementById("cmp-card"), c = st.compare;
   document.getElementById("cmp-go").disabled = st.running || !st.tunnel_ready;
-  if (!c) { card.style.display = "none"; return; }
-  const done = compareCells(st), key = c.run + ":" + Object.keys(done).length + ":" + (c.names ? 1 : 0);
-  cmpLast = { c, done };
-  if (key === cmpShown) return;
-  cmpShown = key;
-  card.style.display = "block";
-  const head = l => esc(l) + (c.names ? '<div class="muted" style="font-weight:normal; font-size:12px">' + esc(c.names[l]) + "</div>" : "");
-  document.getElementById("cmp-grid").innerHTML = '<table style="border-collapse:collapse"><tr><th></th>' +
-    c.letters.map(l => '<th style="padding:4px; text-align:center">' + head(l) + "</th>").join("") + "</tr>" +
-    c.seeds.map(sd => '<tr><td class="muted" style="font-size:12px; padding-right:6px">seed<br>' + esc(sd) + "</td>" +
-      c.letters.map(l => { const r = done[sd + "/" + l];
-        return '<td style="padding:3px">' + (r ? '<img data-k="' + esc(sd + "/" + l) + '" style="width:140px; cursor:zoom-in; border-radius:6px" src="/api/gen/image?path=' +
-          encodeURIComponent(r.path) + '">' : '<div class="muted" style="width:140px; text-align:center">…</div>') + "</td>"; }).join("") +
-      "</tr>").join("") + "</table>";
-  document.querySelectorAll("#cmp-grid img").forEach(img => img.onclick = () => show(done[img.dataset.k]));
-  const n = Object.keys(done).length;
-  document.getElementById("cmp-progress").textContent = n + " of " + c.total + " done";
-  document.getElementById("cmp-reveal").style.display = c.names ? "none" : "";
-  document.getElementById("cmp-key").textContent = c.names ? "" : "Blind: the letters are in a random order. Choose first, then press " +
-    "\u201cShow which is which\u201d. \u201cSave as one image\u201d keeps it blind; the images in your folder carry their settings.";
-}
-async function compareSave() {
-  if (!cmpLast) return;
-  const { c, done } = cmpLast, cell = 320, pad = 8, top = c.names ? 46 : 30, left = 92;
-  const imgs = {};
-  await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
-    i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = "/api/gen/image?path=" + encodeURIComponent(r.path); })));
-  const any = Object.values(imgs)[0], h = any ? Math.round(cell * any.naturalHeight / any.naturalWidth) : cell;
-  const cv = document.createElement("canvas");
-  cv.width = left + c.letters.length * (cell + pad); cv.height = top + c.seeds.length * (h + pad);
-  const g = cv.getContext("2d");
-  g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
-  g.fillStyle = "#111111"; g.font = "bold 20px sans-serif"; g.textAlign = "center";
-  c.letters.forEach((l, j) => { const x = left + j * (cell + pad) + cell / 2;
-    g.fillText(l, x, 22); if (c.names) { g.font = "13px sans-serif"; g.fillText(c.names[l].slice(0, 44), x, 40); g.font = "bold 20px sans-serif"; } });
-  g.textAlign = "left"; g.font = "13px sans-serif";
-  c.seeds.forEach((sd, i) => { const y = top + i * (h + pad);
-    g.fillText("seed", 6, y + 18); g.fillText(String(sd), 6, y + 34);
-    c.letters.forEach((l, j) => { const im = imgs[sd + "/" + l]; if (im) g.drawImage(im, left + j * (cell + pad), y, cell, h); }); });
-  cv.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b);
-    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, "image/png");
+  const c = st.compare, el = document.getElementById("cmp-status");
+  if (!c) { el.innerHTML = ""; return; }
+  const n = st.results.filter(r => r.cmp && r.cmp.run === c.run).length;
+  el.innerHTML = n + " of " + c.total + " done &middot; " + '<a href="/compare" target="smacle-compare">Open the comparison</a>';
 }
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {

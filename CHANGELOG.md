@@ -5,6 +5,21 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.87.1 - 3 December 2026
+- **The comparison has a screen of its own** (the author, 3 December 2026, after the first comparison on a real
+  instance: in SMACLE Generate's right-hand column the grid ran over the row of images and the bottom of the page;
+  "maybe a pop-up, or a screen of its own"). Pressing Compare opens it in a tab of its own (`/compare`); the grid
+  uses the whole width there, with Show which is which and Save as one image as before. Click an image to see it full
+  size. Generate's Compare card keeps one line, "N of M done · Open the comparison", also when the card is folded.
+  A place still waiting has the shape of the images already there. Save as one image draws a cell 384 pixels wide
+  (was 320).
+- Tested: 3 new checks in `tests/test_compare.py` (485 in all), among them the page served at `/compare`. In a
+  headless browser against a made-up comparison (13 of 16 images): the screen at 1400 and 390 pixels wide without
+  sideways scrolling, Generate's line and link, Show which is which (names in the heads), and Save as one image
+  before and after (PNG without text chunks, with names only after showing them).
+- Not tested: on a real instance and on Windows; whether Windows' browser lets SMACLE open the tab by itself (if not,
+  the link in the card does it).
+
 ## 0.87.0 - 3 December 2026
 - **Compare text encoders** in SMACLE Generate (the author, 3 December 2026: four Qwen3 0.6B encoders for Anima,
   among them the .gguf one, "which is really least prudish?", to be judged blind). A folded card under Seed and

@@ -1,4 +1,4 @@
-"""Compare text encoders in SMACLE Generate (0.87.0): the same prompt and settings, the same seeds for every encoder,
+"""Compare text encoders in SMACLE Generate (0.87.0; its own screen since 0.87.1): the same prompt and settings, the same seeds for every encoder,
 one image each; blind by default (letters in a random order, names only when asked). ComfyUI is a fake here."""
 import builtins
 import itertools
@@ -96,7 +96,25 @@ check(sm.ui_gen_compare_estimate() == {"seconds": 35.1, "price": None}, "without
 G = sm.GEN_PAGE
 check('id="cmp-box"' in G and 'id="cmp-blind" checked' in G and "<option selected>4</option>" in G and "compareStart()" in G,
       "Generate has the comparison card: encoders to tick, 4 seeds and blind by default")
-check('id="cmp-card"' in G and "compareReveal()" in G and "compareSave()" in G and '"-blind"' in G
-      and "a guess from your last image" in G, "the grid with Show which is which, Save as one image, and the guess")
+check("a guess from your last image" in G, "the guess before a comparison")
+# 0.87.1 (the author): the grid has a screen of its own; in Generate's right-hand column it did not fit
+check('id="cmp-card"' not in G and 'window.open("/compare", "smacle-compare")' in G
+      and '<a href="/compare" target="smacle-compare">Open the comparison</a>' in G and 'id="cmp-status"' in G,
+      "Generate opens the comparison's own screen when it starts, and keeps a line with progress and a link")
+C = sm.COMPARE_PAGE
+check("reveal()" in C and '"gen-compare-reveal"' in C and "saveGrid()" in C and '"-blind"' in C and "No comparison yet" in C
+      and "__DISCLAIMER__" in C and "__TOKEN__" in C and "document.hidden" in C,
+      "the comparison's screen: the grid, Show which is which, Save as one image (blind unless shown), the disclaimer")
+import http.server
+import threading
+import urllib.request
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), sm.UiHandler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+        "http://127.0.0.1:%d/compare" % srv.server_port, timeout=5) as resp:
+    page = resp.read().decode()
+srv.shutdown()
+check("SMACLE comparison" in page and sm.UI_TOKEN in page and sm.VERSION in page and "__" not in page.replace("__proto__", ""),
+      "the screen is served at /compare, with its placeholders filled in")
 check(all(k in sm.UI_ACTIONS for k in ("gen-compare", "gen-compare-reveal", "gen-compare-estimate")), "the actions exist")
 finish()
