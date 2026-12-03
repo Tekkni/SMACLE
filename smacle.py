@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.85.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.86.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1176,6 +1176,52 @@ GGUF_COMMIT = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
 GGUF_LOG = "/workspace/smacle-gguf.log"
 
 
+GGUF_API = "https://api.github.com/repos/city96/ComfyUI-GGUF/commits/main"
+_gguf_latest = {"sha": None}
+
+
+def gguf_commit():
+    """The ComfyUI-GGUF commit SMACLE installs: its own pin, unless the user chose a newer one on purpose (0.86.0)."""
+    chosen = load_settings().get("gguf_commit")
+    return chosen if isinstance(chosen, str) and re.fullmatch(r"[0-9a-f]{40}", chosen) else GGUF_COMMIT
+
+
+def _github_newest(api, label):
+    """GitHub's newest commit of a node pack (no token; GitHub's public API): sha, date and first line."""
+    req = urllib.request.Request(api, headers={"Accept": "application/vnd.github+json", "User-Agent": "SMACLE"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception as err:
+        raise UiError("GitHub could not be asked about %s just now (%s)." % (label, err))
+    sha = str(data.get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise UiError("GitHub gave an answer SMACLE does not understand.")
+    commit = data.get("commit") or {}
+    return sha, ((commit.get("committer") or {}).get("date") or "")[:10], \
+        (commit.get("message") or "").splitlines()[0][:160] if commit.get("message") else ""
+
+
+def ui_gguf_latest():
+    """Ask GitHub for ComfyUI-GGUF's newest commit. Only shown; nothing is installed (0.86.0, the author)."""
+    sha, date, message = _github_newest(GGUF_API, "ComfyUI-GGUF")
+    _gguf_latest["sha"] = sha
+    return {"pinned": GGUF_COMMIT, "using": gguf_commit(), "latest": sha, "date": date, "message": message,
+            "page": GGUF_URL + "/commits/main"}
+
+
+def ui_gguf_use(body):
+    """Use the newest commit (only the one GitHub just named), or go back to SMACLE's own."""
+    if body.get("newest"):
+        if not _gguf_latest["sha"]:
+            raise UiError("Look for a newer version first.")
+        set_settings(gguf_commit=_gguf_latest["sha"])
+        return ("SMACLE now uses ComfyUI-GGUF's newest version (not tried by SMACLE). It is put on the instance the "
+                "next time ComfyUI starts; use \"Restart ComfyUI\".")
+    set_settings(gguf_commit=None)
+    return "SMACLE uses its own version of ComfyUI-GGUF (12 January 2026) again, from the next start of ComfyUI."
+
+
 def gguf_wanted():
     """Install ComfyUI-GGUF on the instance when it is missing? Off unless the user switches it on."""
     return bool(load_settings().get("gguf", False))
@@ -1312,7 +1358,7 @@ def vast_prepare_script():
              '  R4L_NEW=1; echo R4LSWITCHED',
              'fi',
              # 0.85.0: ComfyUI-GGUF the same way (R4L_NEW: a pack was just installed, so ComfyUI restarts once when idle)
-             "GG=%d; GG_SHA=%s" % (1 if gguf_wanted() else 0, GGUF_COMMIT),
+             "GG=%d; GG_SHA=%s" % (1 if gguf_wanted() else 0, gguf_commit()),
              'if [ "$GG" = 1 ] && [ ! -d "$C/custom_nodes/ComfyUI-GGUF" ]; then',
              '  if %s >> %s 2>&1 && /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/ComfyUI-GGUF/requirements.txt" >> %s 2>&1; then'
              % (node_fetch('"$C/custom_nodes/ComfyUI-GGUF"', GGUF_URL, "GG_SHA"), GGUF_LOG, GGUF_LOG),
@@ -1345,7 +1391,7 @@ def _vast_prepare_report(instance_id, out):
     if "GGUFINSTALLED" in out:
         print("ComfyUI-GGUF installed on instance %s." % instance_id)
     if "GGUFSWITCHED" in out:
-        print("ComfyUI-GGUF on instance %s moved to SMACLE's version (%s)." % (instance_id, GGUF_COMMIT[:7]))
+        print("ComfyUI-GGUF on instance %s moved to the chosen version (%s)." % (instance_id, gguf_commit()[:7]))
     if "GGUFFAILED" in out:
         print("ComfyUI-GGUF could not be installed on instance %s (see %s there); ComfyUI runs without it."
               % (instance_id, GGUF_LOG))
@@ -5743,6 +5789,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "identify-lora": lambda b: ui_identify_lora(b),
     "res4lyf": lambda b: ui_save_res4lyf(b),
     "gguf": lambda b: ui_save_gguf(b),
+    "gguf-latest": lambda b: ui_gguf_latest(),
+    "gguf-use": lambda b: ui_gguf_use(b),
     "auto-identify": lambda b: ui_save_auto_identify(b),
     "check-downloads": lambda b: ui_save_check_downloads(b),
     "remove-samples": lambda b: ui_save_remove_samples(b),
@@ -7705,6 +7753,8 @@ UI_PAGE = r"""<!doctype html>
       12 January 2026), never a newer one by itself. With it, SMACLE Generate lists .gguf text encoders too and loads
       them with its "CLIPLoader (GGUF)". Stability Matrix's Inference does not use it. Switching it off does not remove
       it from an instance.</p>
+    <div class="row" style="margin:8px 0 0"><button onclick="ggufLatest()">Look for a newer ComfyUI-GGUF</button>
+      <span id="gguf-latest" class="muted" style="flex:1 1 300px"></span></div>
     <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="samples-off"
       style="margin-top:3px" onchange="act('remove-samples',{enabled:this.checked})"><span>Remove the template's sample
       models (<b>SDXL Turbo</b> and <b>SD 1.5</b>) from an instance when SMACLE starts ComfyUI there</span></label>
@@ -7972,6 +8022,28 @@ async function r4lLatest() {
          '<button onclick="if(confirm(\'Use RES4LYF\\\'s newest version instead?\\n\\nIt is code by other people that SMACLE has not checked; ' +
          'it may not work with your ComfyUI. You can go back to the checked version here at any time.\')) ' +
          'act(\'res4lyf-use\',{newest:true}).then(r4lLatest)">Use the newest instead</button>';
+  el.innerHTML = h;
+}
+// 0.86.0: the same for ComfyUI-GGUF; its own version is the newest on GitHub when it was chosen (12 January 2026)
+async function ggufLatest() {
+  const el = document.getElementById("gguf-latest");
+  el.textContent = "Asking GitHub…";
+  let r;
+  try { r = await act("gguf-latest"); } catch (e) { el.textContent = ""; return; }
+  const short = x => x.slice(0, 7);
+  let h = "Newest on GitHub: <b>" + short(r.latest) + "</b>" + (r.date ? " (" + esc(r.date) + ")" : "") +
+          (r.message ? ", \u201c" + esc(r.message) + "\u201d" : "") +
+          ' <a href="' + esc(r.page) + '" target="_blank" rel="noopener">changes &#8599;</a>. ';
+  if (r.using !== r.pinned)
+    h += "SMACLE uses a newer version you chose (" + short(r.using) + "). " +
+         '<button onclick="act(\'gguf-use\',{newest:false}).then(ggufLatest)">Back to SMACLE\'s version</button>';
+  else if (r.latest === r.pinned)
+    h += "That is the version SMACLE installs: nothing newer.";
+  else
+    h += "SMACLE installs its own version (" + short(r.pinned) + ") and never updates by itself. " +
+         '<button onclick="if(confirm(\'Use ComfyUI-GGUF\\\'s newest version instead?\\n\\nIt is code by other people that SMACLE has not tried; ' +
+         'it may not work with your ComfyUI. You can go back to SMACLE\\\'s version here at any time.\')) ' +
+         'act(\'gguf-use\',{newest:true}).then(ggufLatest)">Use the newest instead</button>';
   el.innerHTML = h;
 }
 async function attachKey(id) {

@@ -5,6 +5,18 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.86.0 - 3 December 2026
+- **Look for a newer ComfyUI-GGUF** (the author: "an update check would not be out of place"), a button under its tick
+  box, as with RES4LYF: it asks GitHub for the newest commit and only shows it. Nothing newer means "That is the
+  version SMACLE installs". When there is a newer one, "Use the newest instead" (after a question) makes SMACLE
+  install that one from the next start of ComfyUI, and "Back to SMACLE's version" undoes it. A setting that is not
+  a plain commit id is ignored. On 3 December 2026 SMACLE's pin (6ea2651, 12 January 2026) was GitHub's newest
+  (`git ls-remote`).
+- Tested: 7 new checks in `tests/test_gguf.py` (465 in all), GitHub's answer made up. In a headless browser the button
+  showed a plain message when GitHub could not be asked (the assistant's machine may not reach GitHub's API); the
+  real answer was not seen.
+- Not tested: the button against GitHub itself, and on Windows.
+
 ## 0.85.0 - 3 December 2026
 - **ComfyUI-GGUF as an opt-in** (the author: a Qwen3 0.6B text encoder for Anima that he wants exists only as
   .gguf; ComfyUI itself reads no .gguf, SOURCE_REFERENCES 64-65). A tick box in the main screen's ComfyUI extras,

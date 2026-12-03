@@ -109,7 +109,7 @@ it; SMACLE only follows its folders. Tested by the author on real instances from
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
-| ComfyUI-GGUF (opt-in, one fixed version), .gguf text encoders in Generate (0.85.0) | not yet: the install tested against a local copy, the workflow in the tests |
+| ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | not yet: the install tested against a local copy, the workflow in the tests |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |

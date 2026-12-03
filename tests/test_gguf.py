@@ -10,6 +10,7 @@ from _helpers import check, finish, fresh_home, load
 
 fresh_home()
 sm = load()
+PIN = sm.GGUF_COMMIT
 
 # 1. Off by default; switched on and off from the main screen
 check(sm.gguf_wanted() is False and "GG=0;" in sm.vast_prepare_script(), "ComfyUI-GGUF is off unless switched on")
@@ -121,4 +122,28 @@ check(e["category"] == "TextEncoders" and e["filename"] == "Qwen3-0.6B-heretic-G
       "a Qwen3 .gguf from Hugging Face is taken for a text encoder: %r" % e["category"])
 e = sm.resolve_model("https://huggingface.co/x/y/resolve/main/flux1-dev-Q8_0.gguf")
 check(e["category"] == "StableDiffusion", "other files are guessed as before")
+
+# 5. 0.86.0 (the author): look for a newer ComfyUI-GGUF, use it only on purpose, and go back (as with RES4LYF)
+sm.GGUF_COMMIT = PIN
+sm.save_settings({"gguf": True})
+check(sm.gguf_commit() == PIN, "SMACLE's own pin is used unless the user chose otherwise")
+try:
+    sm.ui_gguf_use({"newest": True}); refused = False
+except sm.UiError:
+    refused = True
+check(refused and sm.gguf_commit() == PIN, "the newest can only be chosen after GitHub named it")
+sm._github_newest = lambda api, label: ("b" * 40, "2026-12-01", "A newer one")
+r = sm.ui_gguf_latest()
+check(r["latest"] == "b" * 40 and r["pinned"] == PIN and r["using"] == PIN and r["page"].endswith("/commits/main"),
+      "GitHub's newest is only shown: nothing changes by looking")
+sm.ui_gguf_use({"newest": True})
+check(sm.gguf_commit() == "b" * 40 and "GG_SHA=" + "b" * 40 in sm.vast_prepare_script(),
+      "after choosing, the newest commit goes into the script for the instance")
+sm.ui_gguf_use({"newest": False})
+check(sm.gguf_commit() == PIN, "going back to SMACLE's version works")
+sm.save_settings({"gguf_commit": "x; rm -rf /"})
+check(sm.gguf_commit() == PIN, "anything but a plain commit id in the settings is ignored")
+check("ggufLatest()" in sm.UI_PAGE and 'id="gguf-latest"' in sm.UI_PAGE and "gguf-latest" in sm.UI_ACTIONS
+      and "gguf-use" in sm.UI_ACTIONS and sm.GGUF_API.endswith("/city96/ComfyUI-GGUF/commits/main"),
+      "the main screen has the button, next to the tick box")
 finish()
