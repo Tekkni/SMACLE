@@ -41,8 +41,9 @@ Version numbers: MAJOR.MINOR.PATCH
   source, not taken from a real image), A1111 text and an x3 one. In a headless browser against SMACLE's screen with
   made-up lists: the card switches between off, 1 and 2 passes, shows the sizes (in red over 4096) and "same (25)",
   sends both passes, and an imported two-pass image fills it; at 400 pixels wide it fits, and in dark mode too.
-- Not tested: a real instance, so no image has been made with it yet; whether a pass's model upscale and bilinear
-  scale look as good as Inference's (the same nodes, by its source).
+- Seen working by the author on a real instance (3 December 2026): hires fix with 1 pass and with 2 passes.
+- Not tested: whether a pass's model upscale and bilinear scale look as good as Inference's (the same nodes, by its
+  source).
 
 ## 0.81.1 - 2 December 2026
 Two of the five points from an outside review of 2 December 2026 (docs/DEVELOPER_BRIEF.md, A5 (c) and (d)): the two

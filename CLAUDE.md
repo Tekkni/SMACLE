@@ -278,7 +278,8 @@ a prompt (rule 5). Also parked deep: several instances at once (one tunnel and
 one SMACLE Generate tab per instance); today there is one tunnel at a time, and every Generate tab works on that
 instance (the author, 17 Nov: not expected soon, if ever). Upscaling: SMACLE Generate enlarges the finished image with an upscale model
 (0.62.0); hires fix, one or two passes, is in since 0.82.0 (the author, 2 Dec: "tiled VAE is clearly not needed";
-steps and CFG taken over from above unless a pass has its own; starts off every time). Upscaling an image
+steps and CFG taken over from above unless a pass has its own; starts off every time; seen working by the author on
+a real instance on 3 Dec, 1 and 2 passes). Upscaling an image
 afterwards is parked. Some techniques simply have
 to happen on the rented machine itself (an image must be there to work on); for those, "as few copies as possible,
 nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with Stability Matrix
