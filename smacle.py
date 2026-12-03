@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.87.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.87.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3279,6 +3279,8 @@ def ui_gen_status():
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
                 "compare": ({"run": _compare["run"], "seeds": _compare["seeds"], "blind": _compare["blind"],
                              "total": _compare["total"], "letters": sorted(_compare["names"]),
+                             # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
+                             "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]),
                              "names": dict(_compare["names"]) if _compare["revealed"] else None} if _compare else None),
                 "notices_seen": [n for n in load_settings().get("notices_seen", []) if n in NOTICES]}
 
@@ -6360,8 +6362,9 @@ COMPARE_PAGE = r"""<!doctype html>
   <div class="card">
     <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
-      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid, with the letters and seeds only: no names, no settings">Save as one image</button></div>
+      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button></div>
     <div class="muted" id="key" style="margin-top:6px"></div>
+    <div class="muted" id="saved" style="margin-top:4px"></div>
   </div>
   <div class="card"><div id="grid"></div></div>
   <footer>__DISCLAIMER__</footer>
@@ -6384,15 +6387,22 @@ let shown = "", last = null;
 function imgUrl(r) { return "/api/gen/image?path=" + encodeURIComponent(r.path); }
 function draw(st) {
   const c = st.compare;
-  if (!c) { document.getElementById("progress").textContent = "No comparison yet: start one in SMACLE Generate, under Compare text encoders."; return; }
+  if (!c) { document.getElementById("progress").textContent = "No comparison yet: start one in SMACLE Generate, under Compare " +
+    "text encoders. (SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; return; }
   const done = {};
   st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[r.cmp.seed + "/" + r.cmp.letter] = r; });
   last = { c, done };
   const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 140) / c.letters.length) - 8));
-  const key = c.run + ":" + n + ":" + (c.names ? 1 : 0) + ":" + width;
+  // 0.87.2 (the author: "I can't see whether it is done"): done, busy or stopped, also in the tab's title
+  const state = n >= c.total ? "done" : c.waiting ? "busy" : "stopped";
+  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + width;
   if (key === shown) return;
   shown = key;
-  document.getElementById("progress").textContent = n + " of " + c.total + " done" + (n < c.total && st.running ? " · making the rest…" : "");
+  const pr = document.getElementById("progress");
+  pr.textContent = state === "done" ? "Done: all " + c.total + " images are in." : state === "busy" ? n + " of " + c.total +
+    " done · making the rest…" : "Stopped at " + n + " of " + c.total + ": the rest was not made (stopped, or an error; SMACLE Generate says which).";
+  pr.style.color = state === "done" ? "var(--ok)" : state === "stopped" ? "var(--warn)" : "";
+  document.title = (state === "done" ? "\u2713 " : state === "busy" ? "(" + n + "/" + c.total + ") " : "") + "SMACLE comparison";
   document.getElementById("reveal").style.display = c.names ? "none" : "";
   document.getElementById("save").style.display = n ? "" : "none";
   document.getElementById("key").textContent = c.names ? "" : "Blind: the letters are in a random order. Choose first, then press " +
@@ -6411,27 +6421,43 @@ async function poll() {
 }
 window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
 async function reveal() { try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
+// 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
+const SHEET_MAX = 50e6;     // pixels; 16 images of 832 x 1216 are 16 million
+let saving = false;
 async function saveGrid() {
-  if (!last) return;
-  const { c, done } = last, cell = 384, pad = 8, top = c.names ? 46 : 30, left = 92;
-  const imgs = {};
-  await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
-    i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
-  const any = Object.values(imgs)[0], h = any ? Math.round(cell * any.naturalHeight / any.naturalWidth) : cell;
-  const cv = document.createElement("canvas");
-  cv.width = left + c.letters.length * (cell + pad); cv.height = top + c.seeds.length * (h + pad);
-  const g = cv.getContext("2d");
-  g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
-  g.fillStyle = "#111111"; g.textAlign = "center";
-  c.letters.forEach((l, j) => { const x = left + j * (cell + pad) + cell / 2;
-    g.font = "bold 20px sans-serif"; g.fillText(l, x, 22);
-    if (c.names) { g.font = "13px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, 40); } });
-  g.textAlign = "left"; g.font = "13px sans-serif";
-  c.seeds.forEach((sd, i) => { const y = top + i * (h + pad);
-    g.fillText("seed", 6, y + 18); g.fillText(String(sd), 6, y + 34);
-    c.letters.forEach((l, j) => { const im = imgs[sd + "/" + l]; if (im) g.drawImage(im, left + j * (cell + pad), y, cell, h); }); });
-  cv.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b);
-    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, "image/png");
+  if (!last || saving) return;
+  const btn = document.getElementById("save"), note = document.getElementById("saved");
+  saving = true; btn.disabled = true; btn.textContent = "Making the image…"; note.textContent = "";
+  try {
+    const { c, done } = last, imgs = {};
+    await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
+      i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
+    const any = Object.values(imgs)[0];
+    if (!any) { note.textContent = "No image could be read."; return; }
+    const cols = c.letters.length, rows = c.seeds.length;
+    const scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * rows * any.naturalWidth * any.naturalHeight)));
+    const cw = Math.round(any.naturalWidth * scale), ch = Math.round(any.naturalHeight * scale);
+    const u = Math.max(1, cw / 400);                     // letters and labels grow with the images
+    const pad = Math.round(8 * u), left = Math.round(92 * u), top = Math.round((c.names ? 46 : 30) * u);
+    const cv = document.createElement("canvas");
+    cv.width = left + cols * (cw + pad); cv.height = top + rows * (ch + pad);
+    const g = cv.getContext("2d");
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = "#111111"; g.textAlign = "center"; g.imageSmoothingQuality = "high";
+    c.letters.forEach((l, j) => { const x = left + j * (cw + pad) + cw / 2;
+      g.font = "bold " + Math.round(20 * u) + "px sans-serif"; g.fillText(l, x, Math.round(22 * u));
+      if (c.names) { g.font = Math.round(13 * u) + "px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, Math.round(40 * u)); } });
+    g.textAlign = "left"; g.font = Math.round(13 * u) + "px sans-serif";
+    c.seeds.forEach((sd, i) => { const y = top + i * (ch + pad);
+      g.fillText("seed", Math.round(6 * u), y + Math.round(18 * u)); g.fillText(String(sd), Math.round(6 * u), y + Math.round(34 * u));
+      c.letters.forEach((l, j) => { const im = imgs[sd + "/" + l]; if (im) g.drawImage(im, left + j * (cw + pad), y, cw, ch); }); });
+    const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    note.textContent = "Saved, " + cv.width + " x " + cv.height + " pixels, about " + Math.max(1, Math.round(blob.size / 1e6)) + " MB" +
+      (scale < 1 ? ": made smaller (" + Math.round(scale * 100) + "% of the images' own size) to keep the file manageable." : ", at the images' own size.");
+  } finally { saving = false; btn.disabled = false; btn.textContent = "Save as one image"; }
 }
 poll();
 </script>
@@ -7696,7 +7722,8 @@ function renderCompare(st) {
   const c = st.compare, el = document.getElementById("cmp-status");
   if (!c) { el.innerHTML = ""; return; }
   const n = st.results.filter(r => r.cmp && r.cmp.run === c.run).length;
-  el.innerHTML = n + " of " + c.total + " done &middot; " + '<a href="/compare" target="smacle-compare">Open the comparison</a>';
+  el.innerHTML = (n >= c.total ? "All " + c.total + " done &#10003;" : c.waiting ? n + " of " + c.total + " done" : "Stopped at " + n +
+    " of " + c.total) + " &middot; " + '<a href="/compare" target="smacle-compare">Open the comparison</a>';
 }
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {

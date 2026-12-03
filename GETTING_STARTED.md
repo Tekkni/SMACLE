@@ -49,7 +49,7 @@ instances with their cost per hour; **Start** and **Stop** are there too.
 4. Which text encoder suits your model best? Open **Compare text encoders** (under Seed and batch), tick two or more
    and press **Compare**: every encoder makes the same image with the same seeds, side by side in a screen of its
    own that opens by itself (or use **Open the comparison** in the card). It is blind until
-   you press **Show which is which**, and **Save as one image** keeps it blind, to judge it fairly or to show
+   you press **Show which is which**, and **Save as one image** (one sheet at full size) keeps it blind, to judge it fairly or to show
    someone. The card says first how many images it makes and roughly what that costs.
 5. To make an image again, or start from someone else's: drop the PNG anywhere on SMACLE Generate, or press
    **Settings from an image** at the top (next to "ComfyUI log"). Its prompt, model, sampler, size, seed and the rest

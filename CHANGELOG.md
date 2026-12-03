@@ -5,6 +5,22 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.87.2 - 3 December 2026
+- **Done, busy or stopped, plainly** (the author: "I can't see whether it is done"). The comparison's screen says
+  "Done: all 16 images are in." in green, "13 of 16 done · making the rest…" while it runs, or "Stopped at 13 of 16"
+  in amber when its jobs ended early; the tab's title says it too ("(13/16)", "✓"), so it shows from another tab.
+  Generate's line in the Compare card says the same. The status counts only the comparison's own unfinished jobs
+  (`waiting`), not other images Generate makes meanwhile. Without a comparison the screen says that SMACLE forgets
+  one when it is restarted (the images stay in the folder).
+- **Save as one image is a contact sheet at the images' own size** (the author: "a much higher resolution, to look
+  more critically"). Letters and labels grow with the images; only a sheet over 50 million pixels is made smaller,
+  and the screen then says by how much. Done in the browser, as before: Python's standard library cannot read PNG
+  images, and SMACLE uses nothing else.
+- Tested: 4 new checks in `tests/test_compare.py` (489 in all). In a headless browser against made-up comparisons:
+  the three states on both screens and in the title; a sheet of 16 images of 832 x 1216 saved at 3587 x 4994 pixels
+  (busy made-up images: about 32 MB, 1.6 seconds).
+- Not tested: on a real instance and on Windows.
+
 ## 0.87.1 - 3 December 2026
 - **The comparison has a screen of its own** (the author, 3 December 2026, after the first comparison on a real
   instance: in SMACLE Generate's right-hand column the grid ran over the row of images and the bottom of the page;

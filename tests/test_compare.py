@@ -116,5 +116,17 @@ with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
 srv.shutdown()
 check("SMACLE comparison" in page and sm.UI_TOKEN in page and sm.VERSION in page and "__" not in page.replace("__proto__", ""),
       "the screen is served at /compare, with its placeholders filled in")
+# 0.87.2 (the author: "I can't see whether it is done"): the screens tell busy, done and stopped apart
+run = sm._compare["run"]
+mine = [pid for pid, t in sm._gen["cmp"].items() if t["run"] == run]
+sm._gen["ours"] = mine[:3] + ["someone-else"]
+check(sm.ui_gen_status()["compare"]["waiting"] == 3, "the status says how many of the comparison's jobs are not finished")
+sm._gen["ours"] = ["someone-else"]
+check(sm.ui_gen_status()["compare"]["waiting"] == 0, "other jobs of Generate do not count")
+check('"Done: all "' in C and "making the rest" in C and '"Stopped at "' in C and "document.title" in C and "c.waiting" in C
+      and '"All " + c.total + " done &#10003;"' in G and '"Stopped at "' in G,
+      "the comparison's screen and Generate's line say done, busy or stopped; the tab's title too")
+check("SHEET_MAX = 50e6" in C and "any.naturalWidth" in C and "at the images' own size" in C and "Making the image" in C,
+      "Save as one image makes a contact sheet at the images' own size, smaller only past 50 million pixels")
 check(all(k in sm.UI_ACTIONS for k in ("gen-compare", "gen-compare-reveal", "gen-compare-estimate")), "the actions exist")
 finish()
