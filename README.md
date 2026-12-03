@@ -30,8 +30,10 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   stops an idle instance after a time you choose (only while SMACLE runs; a generation or a download counts as work).
 - **Models**: paste a Civitai or Hugging Face link and the model joins your list; tick models and download them into
   ComfyUI's own folders, with progress and speed. The list shows what is on the instance and what is not
-  (**Show**, **Sort**, and a search box), and how much room is left. Before a download SMACLE compares Civitai's fingerprint of the file
-  with what is already there, so the same file is never downloaded twice. Checkpoints SMACLE does not know are
+  (**Show**, **From**, **Sort**, and a search box), where each model comes from, and how much room is left. Before a
+  download SMACLE compares Civitai's fingerprint of the file with what is already there, so the same file is never
+  downloaded twice; afterwards it can check the downloaded file against that fingerprint too (opt-in). A download
+  that pauses and picks up again, or goes on in one go, says so in the log. Checkpoints SMACLE does not know are
   identified at Civitai by their fingerprint (can be switched off). **Sets**: save a selection under a name and tick
   it again with one click; one **default set** is ticked by itself on a new instance (downloading stays your click).
 - **ComfyUI extras**: RES4LYF's samplers and schedulers (opt-in, one fixed version), the attention to use, and
@@ -100,6 +102,7 @@ it; SMACLE only follows its folders. Tested by the author on real instances from
 | Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
+| Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | not yet: tested with whole downloads from a local web server only |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |

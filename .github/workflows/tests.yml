@@ -40,3 +40,5 @@ jobs:
         run: python tests/test_logs.py
       - name: Settings in and out of images (SMACLE Generate, Stability Matrix's Inference)
         run: python tests/test_image_settings.py
+      - name: Downloads (notes on the way, the optional fingerprint check afterwards)
+        run: python tests/test_download_checks.py

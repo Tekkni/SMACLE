@@ -53,6 +53,14 @@ Models: paste a Civitai or Hugging Face link in the model list on the main scree
 instance**. SMACLE puts each file in the right one of ComfyUI's own `models` folders.
 
 Under each model's size a small label says where it comes from: Civitai, Hugging Face, or the website of another link.
+With **From** above the list you see only the models from one of them; Select all and Deselect all then work on
+those.
+
+Want to be sure a download from Civitai arrived undamaged? Tick "After a download from Civitai, check the file against
+Civitai's fingerprint" at the top of the Models card. The instance then reads the file once more after each download
+(it takes a little longer, which is why it is off by default); a damaged file is removed and the list says so.
+A download that pauses for a moment and picks up again, or has to start again in one go, says so in SMACLE's log
+(**Open the logs**, under **Advanced**).
 
 A long list? Type a word of a model's name, file name, base model, type or site in **Find in your list** above it; only
 the models that contain it stay in view, and Select all and Deselect all then work on those.

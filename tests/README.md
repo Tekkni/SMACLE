@@ -15,13 +15,15 @@ python tests/test_forget.py
 python tests/test_model_sets.py
 python tests/test_logs.py
 python tests/test_image_settings.py
+python tests/test_download_checks.py
 ```
 
 Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new
 temporary folder (real settings, keys and tokens are never touched), simulates the instance (its commands run
 in a local bash, or are answered by a fake), prints `PASS` / `FAIL` per check and exits with 1 when one fails.
 No network, no Vast.ai account, no GPU. `test_core.py` needs `setsid` and `pkill` (Linux), for the checks that
-download processes are stopped without the stopping shell killing itself.
+download processes are stopped without the stopping shell killing itself. `test_download_checks.py` runs whole
+downloads from a local web server with the real downloader, started with `setsid` as on the instance (Linux).
 
 GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
 

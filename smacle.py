@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.82.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.83.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -4717,7 +4717,8 @@ def ui_models_state():
                 elif job.get("quiet_since"):
                     note = ("No answer from the instance for %d s; the download itself goes on there."
                             % (time.time() - job["quiet_since"]))
-            rows.append(dict(m, status=status, page=model_page(m), alts=(job or {}).get("alts"), stopping=bool(job and job.get("cancel")), speed=(job or {}).get("speed"), done=job["done"] if job else 0,
+            rows.append(dict(m, status=status, page=model_page(m), alts=(job or {}).get("alts"), stopping=bool(job and job.get("cancel")),
+                             checking=bool(job and job.get("checking")), speed=(job or {}).get("speed"), done=job["done"] if job else 0,
                              note=note, retry_in=int(max(0, job["retry_at"] - time.time())) if job and job.get("retry_at") else None,
                              error=job.get("error") if job else None,
                              starting=int(time.time() - job["starting"]) if job and job.get("starting") and job["status"] == "queued" else None))
@@ -4773,8 +4774,9 @@ def _remove_token_headers():
 
 # A small downloader that runs on the instance: one file over several connections at once
 # (DL_CONNECTIONS). Python standard library only; falls back to one connection when the server
-# does not allow ranges. Writes its progress to <id>.prog.
-FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\nwhole = [not (total and n > 1)]\nif not whole[0]:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def fresh_url():\n        # Storage links from Civitai are signed and expire; ask the site for a new one.\n        try:\n            r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n            u = r.geturl(); r.close(); return u\n        except Exception:\n            return final\n    def part(a, b):\n        pos, last, where = a, None, final\n        for attempt in range(8):\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    if r.status != 206 or not r.headers.get("Content-Range", "").startswith("bytes %d-" % pos):\n                        whole[0] = True   # this server sends the whole file instead of a part: one download instead\n                        return\n                    f.seek(pos)\n                    while not whole[0]:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b or whole[0]:\n                    return\n            except Exception as e:\n                last = e\n            time.sleep(2)\n            where = fresh_url()\n        errors.append(str(last or "incomplete range"))\n    threads = [threading.Thread(target=part, args=(i * size, min(total, (i + 1) * size) - 1)) for i in range(n) if i * size < total]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    if not whole[0]:\n        stop[0] = True\n        if errors or os.path.getsize(out) != total:\n            print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nif whole[0]:\n    done[0] = 0\n    with urllib.request.urlopen(req(final), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
+# does not allow ranges. Writes its progress to <id>.prog, and since 0.83.0 what happened on the way (a part picked
+# up again, the fall-back to one go) to <id>.notes, which SMACLE copies into its log.
+FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\nnotes = os.path.splitext(prog)[0] + ".notes"\nnlock = threading.Lock()\ndef note(text):\n    # what happened on the way, for the log on your PC; never a link (storage links are signed)\n    with nlock, open(notes, "a") as f:\n        f.write(text + "\\n")\ndef why(e):\n    if isinstance(e, urllib.error.HTTPError):\n        return "the server answered %d" % e.code\n    if "timed out" in str(e):\n        return "no data for 30 s"\n    return "the connection broke (%s)" % type(e).__name__\ndef where_now():\n    return "%d%%" % (100 * done[0] // total) if total else "%.2f GB" % (done[0] / 1e9)\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\nwhole = [not (total and n > 1)]\nif not total:\n    note("the server does not offer the file in parts: downloading it in one go")\nif not whole[0]:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def fresh_url():\n        # Storage links from Civitai are signed and expire; ask the site for a new one.\n        try:\n            r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n            u = r.geturl(); r.close(); return u\n        except Exception:\n            return final\n    def part(k, a, b):\n        pos, last, where, again = a, None, final, 0\n        for attempt in range(8):\n            if attempt:\n                time.sleep(2)\n                where = fresh_url()\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    if r.status != 206 or not r.headers.get("Content-Range", "").startswith("bytes %d-" % pos):\n                        with lock:\n                            first = not whole[0]\n                            whole[0] = True   # this server sends the whole file instead of a part: one download instead\n                        if first:\n                            note("the server sent the whole file instead of a part: downloading it in one go instead, from the start")\n                        return\n                    f.seek(pos)\n                    while not whole[0]:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b or whole[0]:\n                    if again and not whole[0]:\n                        note("part %d of %d is complete, after picking it up again %d time(s)" % (k + 1, len(spans), again))\n                    return\n                last = "the server stopped sending"\n            except Exception as e:\n                last = why(e)\n            if attempt < 7:\n                again += 1\n                note("part %d of %d stopped (%s; the download stood at %s); picking it up again where it stopped"\n                     % (k + 1, len(spans), last, where_now()))\n        errors.append(last or "incomplete range")\n    spans = [(i * size, min(total, (i + 1) * size) - 1) for i in range(n) if i * size < total]\n    threads = [threading.Thread(target=part, args=(k, a, b)) for k, (a, b) in enumerate(spans)]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    if not whole[0]:\n        stop[0] = True\n        if errors or os.path.getsize(out) != total:\n            print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nif whole[0]:\n    done[0] = 0\n    with urllib.request.urlopen(req(final), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
 DL_CONNECTIONS = 4             # the tested setting: a Civitai download reached 17.6 MB/s; other values are untested
 
 
@@ -4969,6 +4971,59 @@ def _fingerprint_check(job, m, target, expected):
     return None
 
 
+# A fingerprint check after a download (0.83.0, the author, 3 December 2026: "opt-in, so it is as cheap as possible by
+# default"). The instance reads the whole file once more, at the lowest priority, and its SHA256 is compared with
+# Civitai's. A file that does not match is removed: it is damaged, and left there it would make the next download
+# refuse ("a different file with this name"). Hugging Face and other links give SMACLE no SHA256, so only Civitai.
+def check_downloads_wanted():
+    return bool(load_settings().get("check_downloads", False))
+
+
+def ui_save_check_downloads(body):
+    enabled = bool(body.get("enabled"))
+    set_settings(check_downloads=enabled)
+    return ("After each download from Civitai, the file is checked against Civitai's fingerprint." if enabled
+            else "Downloads are no longer checked against Civitai's fingerprint afterwards.")
+
+
+def _check_download(job, m, target):
+    """True when the file may stay (it matches, or could not be checked: then the log says so), False when it does not
+    match (then it is removed from the instance)."""
+    iid, q = job["instance"], shlex.quote
+    expected = job.get("expected")
+    if not expected:
+        print("Models: %s: Civitai gave no fingerprint for this file, so it was not checked." % m["filename"], flush=True)
+        return True
+    print("Models: checking %s on instance %s against Civitai's fingerprint." % (m["filename"], iid), flush=True)
+    job["checking"], began = True, time.time()
+    try:
+        code, out = _remote_try(iid, "printf 'SIZE%%s\\n' \"$(stat -Lc %%s %s)\"; I=; command -v ionice >/dev/null 2>&1 && "
+                                     'I="ionice -c3"; nice -n 19 $I sha256sum -- %s 2>/dev/null | cut -c1-64'
+                                     % (q(target), q(target)), timeout=900)
+    except NoAnswer:
+        out = ""
+    finally:
+        job["checking"] = False
+    digest = _last_line(out, lambda l: re.fullmatch(r"[0-9a-f]{64}", l) is not None)
+    size = _last_line(out, lambda l: l.startswith("SIZE") and l[4:].isdigit())[4:]
+    if len(digest) != 64 or not size:
+        print("Models: %s: its fingerprint could not be read on instance %s, so it was not checked." % (m["filename"], iid),
+              flush=True)
+        return True
+    if digest == expected:
+        _remember_fingerprint(iid, target, digest, int(size))
+        print("Models: %s matches Civitai's fingerprint (checked in %d s)." % (m["filename"], time.time() - began),
+              flush=True)
+        return True
+    try:
+        run_remote(iid, "rm -f -- %s" % q(target), timeout=60)
+    except (Exception, SystemExit):
+        pass
+    print("Models: %s does NOT match Civitai's fingerprint: the download is damaged. It was removed from instance %s."
+          % (m["filename"], iid), flush=True)
+    return False
+
+
 def _start_download(job, m):
     """One try at starting a download on the instance. Returns ("STARTED", target), ("ALREADY", target) or
     ("FAILED", what the instance said); raises NoAnswer when the instance does not answer (the caller waits and
@@ -4996,6 +5051,7 @@ def _start_download(job, m):
         expected = _expected_sha256(m)
     except (UiError, ValueError):
         expected = None                               # Civitai out of reach: the name decides, as before
+    job["expected"] = expected                         # 0.83.0: also for the check afterwards (when switched on)
     if expected:
         checked = _fingerprint_check(job, m, target, expected)
         if checked:
@@ -5009,9 +5065,9 @@ def _start_download(job, m):
     inner = ("%s{ %s; } > %s/%s.log 2>&1; c=$?; [ $c -eq 0 ] && mv -f %s %s; echo $c > %s/%s.exit"
              % (py, fetch, DL_DIR, jid, shlex.quote(part), shlex.quote(target), DL_DIR, jid))
     start = ("mkdir -p %s %s; cat > %s/fetch.py <<'SMACLE_FETCH_EOF'\n%sSMACLE_FETCH_EOF\n"
-             "if [ -s %s ]; then echo ALREADY; exit 0; fi; rm -f %s/%s.exit %s/%s.prog %s/%s.pid; "
+             "if [ -s %s ]; then echo ALREADY; exit 0; fi; rm -f %s/%s.exit %s/%s.prog %s/%s.pid %s/%s.notes; "
              % (shlex.quote(os.path.dirname(target)), DL_DIR, DL_DIR, FETCH_PY, shlex.quote(target), DL_DIR, jid,
-                DL_DIR, jid, DL_DIR, jid) +
+                DL_DIR, jid, DL_DIR, jid, DL_DIR, jid) +
              "setsid nohup bash -c %s > /dev/null 2>&1 < /dev/null & echo $! > %s/%s.pid; echo STARTED"
              % (shlex.quote(inner), DL_DIR, jid))
     job.setdefault("starting", time.time())
@@ -5088,6 +5144,7 @@ def _download_one(job, m):
     target = outcome[1]
     part = target + ".part"
     job["status"] = "downloading"
+    job["notes_seen"] = 0          # a fresh start has a fresh notes file (also when another version is tried after a refusal)
     print("Models: downloading %s to instance %s." % (m["filename"], iid))
     last_t, last_b = time.time(), 0
     while True:
@@ -5103,8 +5160,10 @@ def _download_one(job, m):
         try:
             code, out = _remote_try(iid, "if [ -f %s/%s.prog ]; then sed 's/^/PROG/' %s/%s.prog; echo; else stat -c SIZE%%s %s 2>/dev/null; fi; "
                                          "cat %s/%s.exit 2>/dev/null | sed 's/^/EXIT/'; "
+                                         "sed 's/^/NOTE/' %s/%s.notes 2>/dev/null; "
                                          "tail -c 300 %s/%s.log 2>/dev/null | sed 's/^/LOG/'"
-                                    % (DL_DIR, jid, DL_DIR, jid, shlex.quote(part), DL_DIR, jid, DL_DIR, jid), timeout=60)
+                                    % (DL_DIR, jid, DL_DIR, jid, shlex.quote(part), DL_DIR, jid, DL_DIR, jid, DL_DIR, jid),
+                                    timeout=60)
         except NoAnswer:
             # The download runs on the instance by itself; only the look at it failed. Say so, and look again.
             job["quiet_since"] = job.get("quiet_since") or time.time()
@@ -5113,6 +5172,12 @@ def _download_one(job, m):
             print("Models: instance %s answers again after %d s; %s kept going."
                   % (iid, time.time() - job["quiet_since"], m["filename"]))
             job["quiet_since"] = None
+        # 0.83.0 (the author, 3 December 2026: a pause during a download could not be traced afterwards): what the
+        # downloader noted on the way (a part picked up again, the fall-back to one go) goes to the log, once
+        notes = [l[4:].strip() for l in out.splitlines() if l.startswith("NOTE")]
+        for text in notes[job.get("notes_seen", 0):]:
+            print("[%s] Models: %s: %s." % (clock(), m["filename"], text), flush=True)
+        job["notes_seen"] = max(job.get("notes_seen", 0), len(notes))
         prog = [l[4:].split() for l in out.splitlines() if l.startswith("PROG")]
         size = [l[4:] for l in out.splitlines() if l.startswith("SIZE")]
         if prog and prog[0] and prog[0][0].isdigit():
@@ -5124,6 +5189,10 @@ def _download_one(job, m):
         last_t, last_b = now, job["done"]
         exit_ = [l[4:].strip() for l in out.splitlines() if l.startswith("EXIT")]
         if exit_:
+            if exit_[0] == "0" and check_downloads_wanted() and m.get("source") == "civitai" and not _check_download(job, m, target):
+                job.update(status="failed", error="The downloaded file does not match Civitai's fingerprint, so it is "
+                           "damaged. It was removed from the instance; download it again.")
+                return
             if exit_[0] == "0":
                 job.update(status="done", done=m["size"] or job["done"])
                 print("Models: %s is on instance %s." % (m["filename"], iid))
@@ -5260,9 +5329,9 @@ def ui_models_stop_all(body):
                 if job["status"] == "queued":
                     job["status"] = "cancelled"
     guarded(run_remote, iid, "pkill -f %s 2>/dev/null; pkill -f %s 2>/dev/null; sleep 1; "
-                             "find %s -name '*.part' -delete 2>/dev/null; rm -f %s/*.exit %s/*.prog %s/*.pid; true"
+                             "find %s -name '*.part' -delete 2>/dev/null; rm -f %s/*.exit %s/*.prog %s/*.pid %s/*.notes; true"
                              % (_not_self(DL_DIR + "/fetch.py"), _not_self("curl -L --fail -sS"),
-                                shlex.quote(MODELS_ROOT), DL_DIR, DL_DIR, DL_DIR))
+                                shlex.quote(MODELS_ROOT), DL_DIR, DL_DIR, DL_DIR, DL_DIR))
     print("Models: stopped all downloads on instance %s." % iid)
     return "All downloads on the instance are stopped and their partial files removed."
 
@@ -5533,6 +5602,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "identify-lora": lambda b: ui_identify_lora(b),
     "res4lyf": lambda b: ui_save_res4lyf(b),
     "auto-identify": lambda b: ui_save_auto_identify(b),
+    "check-downloads": lambda b: ui_save_check_downloads(b),
     "remove-samples": lambda b: ui_save_remove_samples(b),
     "res4lyf-latest": lambda b: ui_res4lyf_latest(),
     "res4lyf-use": lambda b: ui_res4lyf_use(b),
@@ -5633,6 +5703,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                 "fetch": ui_fetch_state(),
                 "res4lyf": res4lyf_wanted(),
                 "auto_identify": auto_identify_wanted(),
+                "check_downloads": check_downloads_wanted(),
                 "remove_samples": remove_samples_wanted(),
                 "identify_notice_seen": "identify" in load_settings().get("notices_seen", []),
                 "res4lyf_newest": res4lyf_commit() != RES4LYF_COMMIT,
@@ -7527,6 +7598,10 @@ UI_PAGE = r"""<!doctype html>
     <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="aid-on"
       style="margin-top:3px" onchange="act('auto-identify',{enabled:this.checked})"><span>Look up checkpoints SMACLE does
       not know at Civitai by themselves (by their fingerprint, once per file)</span></label>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="chk-dl"
+      style="margin-top:3px" onchange="act('check-downloads',{enabled:this.checked})"><span>After a download from Civitai,
+      check the file against Civitai's fingerprint. The instance reads the whole file once more, so it takes a little
+      longer; a damaged file is removed and you are told. Off by default.</span></label>
     <p class="muted" style="margin:0 0 8px">Paste the link of a model on Civitai or Hugging Face. SMACLE looks up its size first;
       you choose what goes to the instance. Your list stays on this PC, so a new instance gets your set back in one go.</p>
     <div class="row">
@@ -7546,6 +7621,13 @@ UI_PAGE = r"""<!doctype html>
             <option value="all">all</option>
             <option value="on">on the instance</option>
             <option value="off">not on the instance</option>
+          </select></label>
+        <label class="muted">From
+          <select id="m-from" style="width:auto" onchange="mFromSet(this.value)">
+            <option value="all">all sites</option>
+            <option value="civitai">Civitai</option>
+            <option value="hf">Hugging Face</option>
+            <option value="web">other links</option>
           </select></label>
         <label class="muted">Sort
           <select id="m-sort" style="width:auto" onchange="mSortSet(this.value)">
@@ -7916,6 +7998,7 @@ async function refresh() {
     renderAutoStop(state.auto_stop);
     { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
     { const so = document.getElementById("samples-off"); if (document.activeElement !== so) so.checked = state.remove_samples; }
+    { const c = document.getElementById("chk-dl"); if (document.activeElement !== c) c.checked = state.check_downloads; }
     { const a = document.getElementById("aid-on"); if (document.activeElement !== a) a.checked = state.auto_identify;
       document.getElementById("id-notice").style.display = state.identify_notice_seen ? "none" : "block"; }
     renderAttention();
@@ -8090,24 +8173,31 @@ function mEditSave(asNew) {
 }
 function mEditStop() { mEdit = null; document.getElementById("m-set-edit-name").value = ""; loadModels(); }
 function mSelectAll(on) {
-  // with a search on (0.79.0), Select all and Deselect all work on the models it shows
+  // with a search on (0.79.0) or a From filter (0.83.0), Select all and Deselect all work on the models shown
   const words = mWords(), all = ((mState && mState.models) || []).filter(m => mFound(m, words));
   if (mEdit) {
-    if (!words.length) mEdit.ids = new Set(on ? all.map(m => m.id) : []);
+    if (!mNarrowed()) mEdit.ids = new Set(on ? all.map(m => m.id) : []);
     else all.forEach(m => on ? mEdit.ids.add(m.id) : mEdit.ids.delete(m.id));
     loadModels(); return;
   }
   // with Show: all, also the models on the instance (their boxes can be ticked there); nothing is downloaded twice
   act("models-select-all", on ? { selected: true, ids: all
     .filter(m => mFilter === "all" || (m.status !== "present" && m.status !== "done")).map(m => m.id) }
-    : words.length ? { selected: false, ids: all.map(m => m.id) } : { selected: false }).then(loadModels);
+    : mNarrowed() ? { selected: false, ids: all.map(m => m.id) } : { selected: false }).then(loadModels);
 }
 // A search over the list (0.79.0, the author: with 2000 models you want to find one quickly). Every word must occur in
 // the name, the file name, the base model or the type; not remembered, so the list is whole again after a reload.
 let mSearch = "", mSearchT = null;
 function mSearchSet(v) { mSearch = v; clearTimeout(mSearchT); mSearchT = setTimeout(loadModels, 200); }
 function mWords() { return mSearch.toLowerCase().split(/\s+/).filter(Boolean); }
+// The From filter (0.83.0, the author): only the models from one site. Not remembered, like the search.
+let mFrom = "all";
+const M_FROM = { civitai: "Civitai", hf: "Hugging Face", web: "other links" };
+function mFromSet(v) { mFrom = v; loadModels(); }
+function mFromOk(m) { return mFrom === "all" || (mFrom === "web" ? m.source !== "civitai" && m.source !== "hf" : m.source === mFrom); }
+function mNarrowed() { return mWords().length > 0 || mFrom !== "all"; }
 function mFound(m, words) {
+  if (!mFromOk(m)) return false;
   if (!words.length) return true;
   const text = [m.name, m.filename, m.base, m.category, mSource(m)].filter(Boolean).join(" ").toLowerCase();
   return words.every(w => text.includes(w));
@@ -8173,7 +8263,8 @@ async function loadModels() {
     // while a set is changed (0.76.6): the whole list, the set's models first (as they were when changing began, so
     // nothing jumps while you click); the Show filter waits until Save or Cancel
     const view = mEdit ? "all" : mFilter;
-    const words = mWords(), found = words.length ? " matching \u201c" + esc(mSearch.trim()) + "\u201d" : "";
+    const words = mWords(), from = mFrom !== "all" ? " from " + M_FROM[mFrom] : "",
+          found = from + (words.length ? " matching \u201c" + esc(mSearch.trim()) + "\u201d" : "");
     const ordered = s.models.map((m, i) => [m, i]).sort((a, b) =>
         (mEdit ? mEdit.first.has(b[0].id) - mEdit.first.has(a[0].id) : 0) || how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
       .filter(m => view === "all" || (view === "on") === mHere(m))
@@ -8189,6 +8280,7 @@ async function loadModels() {
       const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
       const st = m.status === "present" ? '<span class="ok">on instance</span>'
         : m.stopping && (m.status === "downloading" || m.status === "queued") ? '<span class="muted">stopping…</span>'
+        : m.checking ? '<span class="muted" title="Comparing the file on the instance with Civitai\'s fingerprint">checking the file…</span>'
         : m.status === "downloading" ? '<span class="warn" style="white-space:nowrap">' + (m.size ? pct + "%" : gbs(m.done)) +
             (m.speed ? " &middot; " + (m.speed / 1048576).toFixed(1) + " MB/s" : "") + "</span>"
         : m.status === "queued" ? '<span class="muted">' + (m.retry_in != null ? "no answer, again in " + m.retry_in + " s"
@@ -8215,7 +8307,7 @@ async function loadModels() {
         '<span style="font-size:13px">' + st + "</span>" +
         '<span style="text-align:right">' + (m.status === "present" || m.status === "done"
           ? '<button style="white-space:nowrap" title="Delete this file from the instance" onclick="delRemote(\'' + m.id + '\')">Delete on instance</button>'
-          : (m.status === "downloading" || m.status === "queued") && !m.stopping
+          : (m.status === "downloading" || m.status === "queued") && !m.stopping && !m.checking
           ? '<button onclick="act(\'models-cancel\',{id:\'' + m.id + '\'}).then(loadModels)">Cancel</button>' : "") + "</span>" +
         '<button title="Remove from your list" onclick="removeModel(\'' + m.id + '\')">&times;</button>' +
         (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) +
@@ -8229,8 +8321,8 @@ async function loadModels() {
         "</div>";
     }).join("") +
     (!ordered.length ? '<div class="muted" style="padding:6px 0">' +
-        (words.length ? "No model" + (view === "on" ? " on the instance" : view === "off" ? " that is not on the instance" : " in your list") +
-          " matches \u201c" + esc(mSearch.trim()) + "\u201d."
+        (mNarrowed() ? "No model" + (view === "on" ? " on the instance" : view === "off" ? " that is not on the instance" : " in your list") +
+          from + (words.length ? " matches \u201c" + esc(mSearch.trim()) + "\u201d" : "") + "."
         : view === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
     (ordered.length > 10
       ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
@@ -8238,7 +8330,7 @@ async function loadModels() {
           (extra ? ", and the " + extra + " ticked further down." : ".")) +
         "</span>" +
         '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + ordered.length) + "</button></div>"
-      : ordered.length && words.length ? '<div class="muted" style="border-top:1px solid var(--line); padding-top:8px">' +
+      : ordered.length && mNarrowed() ? '<div class="muted" style="border-top:1px solid var(--line); padding-top:8px">' +
         ordered.length + (ordered.length === 1 ? " model" : " models") + found + ".</div>" : "");
   }
   const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
@@ -8268,6 +8360,7 @@ async function addModel() {
     await act("models-add", { link: box.value }); box.value = "";
     // the new model is always in sight (the author, 22 November 2026): no search, Show back to all
     mSearch = ""; document.getElementById("m-search").value = "";
+    mFrom = "all"; document.getElementById("m-from").value = "all";
     if (mFilter !== "all") { mFilterSet("all"); return; }
   } catch (e) {}
   loadModels();

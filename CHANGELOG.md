@@ -5,6 +5,39 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.83.0 - 3 December 2026
+The author, 3 December 2026, during a download from Civitai: "a short pause, then it went on, quickly up to speed
+again". Whether that was a part picked up again or 0.82.2's fall-back to one go could not be told afterwards: neither
+left a trace. His choice: both of the following, opt-in where possible so it costs as little as possible by default;
+and a filter on where models come from.
+- **Notes in the log while a download runs.** The downloader on the instance now writes down what happened on the
+  way, and SMACLE copies each note into its log (`terminal.txt`, and the logs page) once, with the time:
+  - a part that stopped, why ("no data for 30 s", "the server stopped sending", "the server answered 403"), and how
+    far the whole download was then; and, once that part is complete, how often it was picked up again;
+  - the fall-back of 0.82.2 ("the server sent the whole file instead of a part: downloading it in one go instead,
+    from the start"), and a server that offers no parts at all.
+
+  A note never holds a link: the storage links Civitai hands out are signed. These notes cost nothing extra: they
+  come with the look at the download that SMACLE already takes every 10 seconds. So they are always on.
+- **A fingerprint check after a download from Civitai, opt-in** (main screen, Models card: "After a download from
+  Civitai, check the file against Civitai's fingerprint"; off by default). After the download the instance reads the
+  file once more, at the lowest priority, and its SHA256 is compared with Civitai's. A match is written in the log
+  and remembered, so the check before a later download does not read the file again. A file that does not match is
+  damaged: it is removed from the instance (left there, it would make the next download refuse "a different file
+  with this name") and the row says "failed" with the reason. While the file is read the row says "checking the
+  file…", without a Cancel button. Hugging Face and other links give SMACLE no SHA256, so they are not checked; a
+  Civitai file without one is named in the log as not checked.
+- **From** next to **Show** above the model list: all sites, Civitai, Hugging Face or other links. Select all and
+  Deselect all then work on the models it shows, as with the search box. Not remembered, like the search; adding a
+  link sets it back to all sites, so the new model is in sight.
+- Tested: 23 new checks in `tests/test_download_checks.py` (429 in all), with whole downloads end to end: the real
+  downloader against a local web server that stops a part halfway, sends the whole file instead of a part, or
+  offers no parts, and a local bash as the instance. On 0.82.3 the stopped part was picked up as well and the file
+  came out whole, without a word in the log; the new checks failed there. In a headless browser against SMACLE's
+  screen with six made-up models: From on Hugging Face showed the two Hugging Face models, Deselect all then unticked
+  only those, and the tick box was off.
+- Not tested: on a real instance (how long reading a large file takes there is not known) and on Windows.
+
 ## 0.82.3 - 3 December 2026
 - **Where a model comes from, in the model list** (the author: during a download the list did not show whether a
   model came from Civitai or Hugging Face). Under each model's size a small label says "Civitai", "Hugging Face", or,
