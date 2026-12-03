@@ -4,6 +4,9 @@ From nothing to a first image. Windows 11 (Windows 10 was not tried; Linux: see 
 
 ## 1. What you need
 
+- **SMACLE itself.** On SMACLE's GitHub page, click **Releases** in the right-hand column, open the newest one and
+  click **Source code (zip)** under Assets. Unzip it into a folder of your own, for example in Documents. Not in
+  Program Files: SMACLE writes its log and a few small files next to itself.
 - **Python 3** from python.org. In the installer, tick "Add python.exe to PATH".
 - **OpenSSH Client**. Normally already part of Windows. If it is missing, SMACLE's screen says so in red and
   tells you where to add it (Settings > System > Optional features > "OpenSSH Client").
