@@ -5,6 +5,27 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.82.2 - 3 December 2026
+The last three points of the outside review of 2 December 2026 (docs/DEVELOPER_BRIEF.md, A5 (a), (b) and (e)), each
+first reproduced here, with a real OpenSSH 9.6 client and server and a local web server.
+- **A space in the Windows user name** (for example `C:\Users\First Last`) split the path of SMACLE's known-hosts file
+  in two. ssh then kept the instance's host key in a file named after the part before the space (`C:\Users\First`).
+  The path is now given to ssh in quotes. Reproduced: without quotes the key went to a file called `First`, with
+  quotes to the right file.
+- **Every tunnel listens on 127.0.0.1 only**, and reaches ComfyUI on the instance at 127.0.0.1: Open tunnel, package
+  mode and the command line. Until now the address to listen on was left to ssh. With `GatewayPorts yes` in the
+  user's own ssh settings, ssh then listened on every network interface, which made ComfyUI reachable from the local
+  network. Reproduced: the old form listened on `0.0.0.0`, the new one on `127.0.0.1`. Stability Matrix connects to
+  the address in the ready line, `127.0.0.1` (ComfyUI.cs 662-669 at 3e85ca6); SMACLE's own checks on the instance
+  have always used `127.0.0.1:18188`.
+- **A download in parts from a server that sends the whole file instead of a part**: until now every part downloaded
+  the whole file and the download failed at the end ("size mismatch"), after costing several times the file's size.
+  Now the first part notices it (no "206 Partial Content"), the other parts stop, and the file is downloaded once,
+  in one go. Reproduced: the old script ended in "size mismatch", the new one has the whole file.
+- Tested: 4 new checks (403 in all), each first seen failing on 0.82.1. The real OpenSSH runs were done once in the
+  assistant's session; the checks themselves look at the command SMACLE builds.
+- Not tested: Windows' own OpenSSH with the quotes and 127.0.0.1, and a download on a real instance.
+
 ## 0.82.1 - 2 December 2026
 - **Fixed: from the 61st image in one session, the row under the image stood still** (found by the author: "the
   newest image cannot be opened and the row no longer refreshes; max 60?"). The screen gets the last 60 images and

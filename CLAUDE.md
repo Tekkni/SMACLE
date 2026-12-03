@@ -91,7 +91,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 1 December 2026
 
-SMACLE 0.82.1 (the row under the image follows past 60 images; hires fix in SMACLE Generate, off / 1 / 2 passes, as Inference builds it; on Linux and macOS `~/.smacle` and its secret files for their owner only, ended ssh processes waited for; settings from an image in SMACLE Generate, and SMACLE's images readable by Inference; a Scale under Size in SMACLE Generate, x1 to x2, the ratio kept; a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
+SMACLE 0.82.2 (the known-hosts path in quotes, every tunnel on 127.0.0.1 only, a download in parts that falls back to one go; the row under the image follows past 60 images; hires fix in SMACLE Generate, off / 1 / 2 passes, as Inference builds it; on Linux and macOS `~/.smacle` and its secret files for their owner only, ended ssh processes waited for; settings from an image in SMACLE Generate, and SMACLE's images readable by Inference; a Scale under Size in SMACLE Generate, x1 to x2, the ratio kept; a search box over the model list, cleared when a link is added, which also sets Show to all; CLIP Vision as a type in the model list; in the launcher's console every line marked `>> [SMACLE]` or `<< [instance]`, explained in the banner; a logs page with every log on one page, opened from a new Advanced card in the main screen; sets of models in the main screen's model list, with the models on the instance and changeable afterwards, one of them the default set, ticked by itself on a new instance; Generate removes its own finished jobs from ComfyUI's job history; a tick box keeps the prompt out of the settings file; a new instance switches the model list's Show filter to "not on the instance" once), SMACLE for Stability Matrix 0.16.1 (it writes `.cm-info.json` next to DiffusionModels stand-ins, so the "Auto" workflow of Inference knows the base model) (`--smacle-no-mirror` launch argument switches the mirror off per launch).
 
 History: until 0.64.0 most features were first verified on the Stability Matrix image (last on 10 Nov); that route is
 gone. What counts now is the template:
@@ -180,9 +180,9 @@ Before a public release (the author, 21 Nov 2026), in this order:
 - Done in 0.68.1 / 0.14.1 (22 Nov): a new security read-through of everything since the review of 10 Nov (0.46.0),
   five findings and two hardenings fixed, and the 0.46.0 fixes as automated checks (`tests/test_security.py`);
   details in docs/DEVELOPER_BRIEF.md, "Security".
-- Open (2 Dec): five points from an outside review (docs/DEVELOPER_BRIEF.md, A5). Done in 0.81.1: file permissions
-  on Linux/macOS, waiting for ended ssh processes. Waiting for a real instance: known_hosts path with a space,
-  `127.0.0.1` in `-L`, HTTP 206 in downloads (they change how SMACLE connects or downloads). And
+- Five points from an outside review of 2 Dec (docs/DEVELOPER_BRIEF.md, A5), all done: file permissions on
+  Linux/macOS and waiting for ended ssh processes (0.81.1); known_hosts path in quotes, `127.0.0.1` on both sides of
+  every `-L`, and a download that falls back to one go when a server ignores parts (0.82.2). Open:
   its suggestions for the package (self-sufficient package mode, `SMACLE_HOME`, a `package` subcommand), not decided.
   The number format of Stability Matrix's `parameters` text (SOURCE_REFERENCES 55) is now B14 in the brief.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
@@ -287,7 +287,7 @@ too).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py` and `test_image_settings.py`, 399 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py` and `test_image_settings.py`, 403 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).

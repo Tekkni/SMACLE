@@ -330,4 +330,26 @@ with contextlib.redirect_stdout(io.StringIO()):
     sm.main(["smacle", "--help"])
 check(mode(folder) == 0o700, "every start of SMACLE closes the folder too (installations made before 0.81.1): %o"
       % mode(folder))
+
+# 0.82.2 (an outside review, 2 December 2026, A5 (a) and (b)), reproduced first with a real OpenSSH 9.6 client and
+# server: (a) a space in the path of the known-hosts file split it in two, so ssh kept the instance's host key in a
+# file named after the part before the space ("C:\\Users\\First"); quoted, it is one path. (b) "-L port:localhost:port"
+# left the address to listen on to ssh, which listens on every network interface when the user's own ssh settings
+# say GatewayPorts yes (ComfyUI open to the whole network); 127.0.0.1 on both sides keeps it on this PC.
+sm._SRC = open(sm.__file__, encoding="utf-8").read()
+real_which, real_get, real_addr = sm.shutil.which, sm.get_instances, sm.ssh_address
+sm.shutil.which = lambda name: "/usr/bin/" + name
+sm.get_instances = lambda: [{"id": 7}]
+sm.ssh_address = lambda inst: ("203.0.113.9", 40022)
+sm.SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
+sm.SSH_KEY.write_text("not a real key")
+options, target = sm.ssh_target("7")
+tunnel = sm.package_tunnel_command("7", 8189)
+sm.shutil.which, sm.get_instances, sm.ssh_address = real_which, real_get, real_addr
+known = [options[i + 1] for i, o in enumerate(options) if o == "-o" and options[i + 1].startswith("UserKnownHostsFile=")]
+check(known == ['UserKnownHostsFile="%s"' % (sm.SSH_KEY.parent / "known_hosts_7")],
+      "the known-hosts file is passed to ssh in quotes, so a space in the user name does not split it: %r" % known)
+check(tunnel[tunnel.index("-L") + 1] == "127.0.0.1:8189:127.0.0.1:%d" % sm.COMFY_REMOTE_PORT
+      and sm.__dict__["_SRC"].count('"127.0.0.1:%d:127.0.0.1:%d"') == 3 and ":localhost:%d" not in sm.__dict__["_SRC"],
+      "every tunnel (package mode, Open tunnel, the command line) listens on 127.0.0.1 and reaches ComfyUI at 127.0.0.1")
 finish()

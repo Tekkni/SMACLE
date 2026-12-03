@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.82.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.82.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -460,7 +460,9 @@ def ssh_target(instance_id):
     options = [
         "-i", str(SSH_KEY), "-p", str(port),
         "-o", "StrictHostKeyChecking=accept-new",     # trust a new host on first use
-        "-o", "UserKnownHostsFile=%s" % known_hosts,
+        # 0.82.2: in quotes, or ssh splits a path with a space (a user name like "First Last") into two files
+        # (an outside review, 2 December 2026; seen with OpenSSH 9.6)
+        "-o", 'UserKnownHostsFile="%s"' % known_hosts,
         "-o", "ServerAliveInterval=30",               # keep the connection alive
     ]
     return options, "root@%s" % host
@@ -486,7 +488,7 @@ def cmd_tunnel(instance_id, local_port=COMFY_PORT):
     print()
     cmd = ["ssh"] + options + [
         "-N",                                         # tunnel only, no remote shell
-        "-L", "%d:localhost:%d" % (local_port, COMFY_REMOTE_PORT),
+        "-L", "127.0.0.1:%d:127.0.0.1:%d" % (local_port, COMFY_REMOTE_PORT),
         "-o", "ExitOnForwardFailure=yes",             # stop if the local port is taken
         target,
     ]
@@ -1706,7 +1708,8 @@ def ui_open_tunnel(instance_id):
     if time.time() - began > 10:
         print("[%s] Tunnel: instance %s took %d s to answer over SSH." % (clock(), instance_id, time.time() - began))
     options, target = guarded(ssh_target, instance_id)
-    cmd = ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (TUNNEL_PORT, COMFY_REMOTE_PORT),
+    # 0.82.2: 127.0.0.1 on both sides: never wider than this PC, even with GatewayPorts in the user's ssh settings
+    cmd = ["ssh"] + options + ["-N", "-L", "127.0.0.1:%d:127.0.0.1:%d" % (TUNNEL_PORT, COMFY_REMOTE_PORT),
                                "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
                                # quiet: otherwise every knock while ComfyUI is still starting
                                # prints "channel open failed: Connection refused"
@@ -4771,7 +4774,7 @@ def _remove_token_headers():
 # A small downloader that runs on the instance: one file over several connections at once
 # (DL_CONNECTIONS). Python standard library only; falls back to one connection when the server
 # does not allow ranges. Writes its progress to <id>.prog.
-FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\nif total and n > 1:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def fresh_url():\n        # Storage links from Civitai are signed and expire; ask the site for a new one.\n        try:\n            r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n            u = r.geturl(); r.close(); return u\n        except Exception:\n            return final\n    def part(a, b):\n        pos, last, where = a, None, final\n        for attempt in range(8):\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    f.seek(pos)\n                    while True:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b:\n                    return\n            except Exception as e:\n                last = e\n            time.sleep(2)\n            where = fresh_url()\n        errors.append(str(last or "incomplete range"))\n    threads = [threading.Thread(target=part, args=(i * size, min(total, (i + 1) * size) - 1)) for i in range(n) if i * size < total]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    stop[0] = True\n    if errors or os.path.getsize(out) != total:\n        print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nelse:\n    with urllib.request.urlopen(req(final), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
+FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\nwhole = [not (total and n > 1)]\nif not whole[0]:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def fresh_url():\n        # Storage links from Civitai are signed and expire; ask the site for a new one.\n        try:\n            r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n            u = r.geturl(); r.close(); return u\n        except Exception:\n            return final\n    def part(a, b):\n        pos, last, where = a, None, final\n        for attempt in range(8):\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    if r.status != 206 or not r.headers.get("Content-Range", "").startswith("bytes %d-" % pos):\n                        whole[0] = True   # this server sends the whole file instead of a part: one download instead\n                        return\n                    f.seek(pos)\n                    while not whole[0]:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b or whole[0]:\n                    return\n            except Exception as e:\n                last = e\n            time.sleep(2)\n            where = fresh_url()\n        errors.append(str(last or "incomplete range"))\n    threads = [threading.Thread(target=part, args=(i * size, min(total, (i + 1) * size) - 1)) for i in range(n) if i * size < total]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    if not whole[0]:\n        stop[0] = True\n        if errors or os.path.getsize(out) != total:\n            print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nif whole[0]:\n    done[0] = 0\n    with urllib.request.urlopen(req(final), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
 DL_CONNECTIONS = 4             # the tested setting: a Civitai download reached 17.6 MB/s; other values are untested
 
 
@@ -8588,7 +8591,7 @@ def cost_ticker(instance_id):
 
 def package_tunnel_command(instance_id, port):
     options, target = ssh_target(instance_id)
-    return ["ssh"] + options + ["-N", "-L", "%d:localhost:%d" % (port, COMFY_REMOTE_PORT),
+    return ["ssh"] + options + ["-N", "-L", "127.0.0.1:%d:127.0.0.1:%d" % (port, COMFY_REMOTE_PORT),
                                 "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes",
                                 # quiet: otherwise every knock while ComfyUI is still starting
                                 # prints "channel N: open failed: connect failed: Connection refused"

@@ -58,7 +58,7 @@ calls.clear()
 sm.ui_open_tunnel("1")
 sm.ui_close_tunnel()
 sm.ui_open_tunnel("1")
-check("8189:localhost:18188" in seen["cmd"] and [c for c in calls if "tail -n 80" not in c] == [sm.TEMPLATE_PROBE],
+check("127.0.0.1:8189:127.0.0.1:18188" in seen["cmd"] and [c for c in calls if "tail -n 80" not in c] == [sm.TEMPLATE_PROBE],
       "the tunnel goes to 18188, after one look that this is the template (once per instance)")
 print("     ", sm.ui_comfy_restart("1"))
 check(any("supervisorctl restart comfyui" in c for c in calls), "restart via the template's supervisor")

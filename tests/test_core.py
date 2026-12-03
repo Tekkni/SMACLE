@@ -206,5 +206,60 @@ sm.call = lambda *a, **k: {}
 sm.ui_destroy("7", "7")
 check(closed == ["comfy"], "delete closes the tunnel: %r" % closed)
 
+# --- 0.82.2 (an outside review, 2 December 2026, A5 (e)): a download in parts, from a server that sends the whole file
+# instead of a part. Until then every part fetched the whole file and the download failed at the end ("size
+# mismatch"); now SMACLE notices at the first part and downloads the file in one go.
+import http.server
+import re
+import sys
+BODY = os.urandom(3 << 20)
+
+
+class Files(http.server.BaseHTTPRequestHandler):
+    parts = True
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        m = re.match(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+        if m and (Files.parts or m.group(1, 2) == ("0", "0")):    # the size question is always answered
+            a, b = int(m.group(1)), min(int(m.group(2)), len(BODY) - 1)
+            data = BODY[a:b + 1]
+            self.send_response(206)
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, len(BODY)))
+        else:
+            data = BODY
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Files)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def fetch(parts):
+    Files.parts = parts
+    out, prog = WORK / ("dl_%s" % parts), WORK / ("prog_%s" % parts)
+    url = "http://127.0.0.1:%d/model.safetensors" % server.server_port
+    r = subprocess.run([sys.executable, "-c", sm.FETCH_PY, url, str(out), "", "4", str(prog)],
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode, (r.stdout + r.stderr).strip(), out.read_bytes() if out.exists() else b"", prog.read_text()
+
+
+code, said, data, prog = fetch(True)
+check(code == 0 and data == BODY and prog == "%d %d" % (len(BODY), len(BODY)),
+      "a download in 4 parts from a server that sends parts: the file is whole (%r, %r)" % (code, said))
+code, said, data, prog = fetch(False)
+check(code == 0 and data == BODY and prog == "%d %d" % (len(BODY), len(BODY)),
+      "from a server that sends the whole file instead of a part: one download instead, the file whole, the "
+      "progress counted once (%r, %r, %r)" % (code, said, prog))
+server.shutdown()
+
 shutil.rmtree(HOME, ignore_errors=True)
 finish()
