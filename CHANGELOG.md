@@ -35,8 +35,10 @@ Version numbers: MAJOR.MINOR.PATCH
   bash against a local git repository with two commits (installed at the pin, nothing when already there, moved to
   a new pin, nothing left after a failed fetch), Generate's list with and without the pack, the workflow, the import,
   and the guess for Hugging Face links.
-- Not tested: on a real instance (whether the pack installs and loads on Vast.ai's template, and whether that .gguf
-  works as Anima's text encoder) and on Windows.
+- Seen by the author on 3 December 2026 on a real instance of Vast.ai's template: ComfyUI-GGUF installed and loaded
+  (ComfyUI's log: "ComfyUI-GGUF: Allowing full torch compile"), and SMACLE Generate listed the downloaded
+  `Qwen3-0.6B-heretic-Genesis-F16.gguf` among the text encoders.
+- Not tested: an image made with a .gguf text encoder.
 
 ## 0.84.0 - 3 December 2026
 - **Maker's notes on a page with versions for several base models** (the author: "ILL == Illustrious, ANM == Anima";
