@@ -78,7 +78,9 @@ ComfyUI, while in fact a tunnel to the instance opens.
 1. Put (portable) Stability Matrix in a sub-folder of this folder, for example `SM\`, and install the ComfyUI
    package in it once. It is never really run locally, so the GPU of your PC does not matter.
 2. In `SM\Data\Packages\ComfyUI\`: rename `main.py` to `main_comfyui.py`, then copy `smacle_sm_main.py` there
-   and rename the copy to `main.py`. (To undo: delete it and rename `main_comfyui.py` back.)
+   and rename the copy to `main.py`. (To undo: delete it and rename `main_comfyui.py` back.) Updating the ComfyUI
+   package in Stability Matrix puts ComfyUI's own `main.py` back (seen on 3 December 2026): then do this step
+   again, after deleting the old `main_comfyui.py`. Until then, Launch starts a real ComfyUI on your own PC.
 3. Start SMACLE once first (step 2 above), so the API key and SSH key exist, and have an instance running.
    SMACLE's own tunnel does not need to be open.
 4. In Stability Matrix press Launch on the ComfyUI package. The console shows what happens; when it prints
@@ -119,6 +121,9 @@ Stability Matrix installation you keep for this.
 - A download says "no answer, again in 30 s", or "No answer from the instance for … s": the rented machine did not
   answer over SSH for a moment. SMACLE keeps trying by itself; a download that already runs goes on there
   meanwhile. Only after ten minutes without any answer does it give up, and then says so.
+- Launch in Stability Matrix starts ComfyUI's own start-up on your PC (no lines marked `>> [SMACLE]` in the
+  console): the ComfyUI package was updated and its `main.py` is ComfyUI's again. Do step 2 of the Stability Matrix
+  part again.
 - Inference gives no image any more after a few runs that failed ("did not receive output images", or a
   "Global interrupt" line in the console before each job): close Stability Matrix entirely and start it again.
   Stopping and launching the package is not enough (seen on 29 November 2026).
