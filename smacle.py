@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.82.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.82.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -7425,6 +7425,7 @@ UI_PAGE = r"""<!doctype html>
   #models input[type=checkbox] { width:20px; height:20px; margin:2px 4px 0 0; flex:0 0 auto; vertical-align:middle; }
   #models .m-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-size:14px; }
   #models .m-file { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  #models .m-src { display:inline-block; margin-top:3px; font-size:11px; padding:0 5px; border:1px solid var(--line); border-radius:99px; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -7535,7 +7536,7 @@ UI_PAGE = r"""<!doctype html>
     <details id="m-details" style="margin-top:10px">
       <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
       <div class="row" style="margin:8px 0 0">
-        <input id="m-search" class="grow" type="search" placeholder="Find in your list: name, file name, base model or type"
+        <input id="m-search" class="grow" type="search" placeholder="Find in your list: name, file name, base model, type or site"
           title="Shows only the models that contain all these words; Select all and Deselect all then work on those" oninput="mSearchSet(this.value)"></div>
       <div class="row" style="margin:8px 0 0">
         <button title="Ticks every model that is not on the instance yet (with Show: all, also the ones that are; nothing is downloaded twice)" onclick="mSelectAll(true)">Select all</button>
@@ -8108,12 +8109,19 @@ function mSearchSet(v) { mSearch = v; clearTimeout(mSearchT); mSearchT = setTime
 function mWords() { return mSearch.toLowerCase().split(/\s+/).filter(Boolean); }
 function mFound(m, words) {
   if (!words.length) return true;
-  const text = [m.name, m.filename, m.base, m.category].filter(Boolean).join(" ").toLowerCase();
+  const text = [m.name, m.filename, m.base, m.category, mSource(m)].filter(Boolean).join(" ").toLowerCase();
   return words.every(w => text.includes(w));
 }
 function mSetSave() {
   const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
   act("models-set-save", { name }).then(() => { box.value = ""; mSetChosen = name; loadModels(); }).catch(() => {});
+}
+// Where a model comes from, as a small label under its size (0.82.3): the site, or the host of any other link
+// (shortened; whole when full is true).
+function mSource(m, full) {
+  if (m.source === "civitai") return "Civitai";
+  if (m.source === "hf") return "Hugging Face";
+  try { const host = new URL(m.url).hostname.replace(/^www\./, ""); return full ? host : shortText(host, 13); } catch (e) { return ""; }
 }
 // Long names in the model list (0.76.5): cut at a word where possible; a file name keeps its start and its end.
 function shortText(t, max) {
@@ -8188,7 +8196,7 @@ async function loadModels() {
         : m.status === "failed" ? '<span class="bad" title="' + esc(m.error || "") + '">failed</span>'
         : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
       // a grid, so every column has a fixed place and nothing wraps onto its own line
-      return '<div style="display:grid; grid-template-columns:26px minmax(0,1fr) 70px 122px 105px 150px 34px; gap:6px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
+      return '<div style="display:grid; grid-template-columns:26px minmax(0,1fr) 86px 122px 105px 150px 34px; gap:5px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
         (mEdit ? '<input type="checkbox" ' + (mEdit.ids.has(m.id) ? "checked" : "") + ' title="Part of the set you are changing" onchange="mEditToggle(\'' + m.id + '\', this.checked)">'
           : mHere(m) && mFilter !== "all" ? '<input type="checkbox" disabled' + (m.selected ? " checked" : "") + ' title="Already on the instance: nothing to download. ' +
             'A grey tick: it is in your selection for a next instance. To tick it or not: Show all, or Change this set.">'
@@ -8198,8 +8206,10 @@ async function loadModels() {
           : '<span class="m-name" title="' + esc(m.name) + '"><b>' + esc(shortText(m.name, 60)) + '</b></span>') +
           '<span class="muted m-file" title="' + esc(m.filename) + '">' + esc(shortFile(m.filename, 32)) + "</span></span>" +
         // the size in a column of its own (0.73.1, the author: it has to stand out more)
-        '<span title="File size" style="text-align:right; white-space:nowrap; font-weight:600; font-variant-numeric:tabular-nums">' +
+        // under it, where the model comes from (0.82.3; there, so the file name keeps its full width)
+        '<span style="text-align:right; white-space:nowrap"><span title="File size" style="font-weight:600; font-variant-numeric:tabular-nums">' +
           (m.size ? gbs(m.size) : '<span class="muted">?</span>') + "</span>" +
+          (mSource(m) ? '<br><span class="m-src" title="Downloaded from ' + esc(mSource(m, true)) + '">' + esc(mSource(m)) + "</span>" : "") + "</span>" +
         '<select style="width:100%" onchange="act(\'models-update\',{id:\'' + m.id + '\',category:this.value}).then(loadModels)">' +
           s.categories.map(c => '<option' + (c === m.category ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
         '<span style="font-size:13px">' + st + "</span>" +

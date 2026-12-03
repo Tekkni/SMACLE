@@ -168,4 +168,14 @@ check('id="m-search"' in sm.UI_PAGE and "function mFound(" in sm.UI_PAGE and ".f
       "the main screen has a search box over the model list, and Select all / Deselect all follow it")
 check("mSearch = \"\"; document.getElementById(\"m-search\").value = \"\"" in sm.UI_PAGE and 'mFilterSet("all")' in sm.UI_PAGE,
       "adding a link clears the search and sets Show to all, so the new model is always in sight")
+# 0.82.3 (the author, 3 December 2026: the list did not show where a model comes from): a small label under the size,
+# "Civitai", "Hugging Face" or the host of any other link, also found by the search box. Under the size, so the file
+# name keeps its width (on the file name's line it pushed the end of long names out of view).
+rows = sm.ui_models_state()["models"]
+check(len(rows) == 3 and all("source" in r and "url" in r for r in rows), "every row sent to the screen says where the model comes from")
+check('if (m.source === "civitai") return "Civitai";' in sm.UI_PAGE and 'if (m.source === "hf") return "Hugging Face";' in sm.UI_PAGE
+      and "new URL(m.url).hostname" in sm.UI_PAGE and '\'<br><span class="m-src" title="Downloaded from \'' in sm.UI_PAGE
+      and "m.base, m.category, mSource(m)]" in sm.UI_PAGE and "m-src" not in sm.GEN_PAGE,
+      "each row shows a small source label under its size, and the search box finds it")
+check("esc(mSource(m))" in sm.UI_PAGE and "esc(mSource(m, true))" in sm.UI_PAGE, "the label is escaped (a link's host is the user's text)")
 finish()

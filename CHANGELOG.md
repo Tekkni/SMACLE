@@ -5,6 +5,20 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.82.3 - 3 December 2026
+- **Where a model comes from, in the model list** (the author: during a download the list did not show whether a
+  model came from Civitai or Hugging Face). Under each model's size a small label says "Civitai", "Hugging Face", or,
+  for any other link, its website (shortened, whole when you point at it). The search box above the list finds it
+  too ("hugging" shows the Hugging Face models). A first try put the label before the file name; at the main
+  screen's full width that pushed the end of long file names out of view, so it went under the size instead. To
+  make room, the size column is 16 pixels wider and the gaps between columns a pixel narrower. File names keep their
+  width (241 pixels instead of 251), enough for a 32-character name in capitals.
+- Tested: 3 new checks (406 in all). In a headless browser against SMACLE's screen with six made-up models (Civitai,
+  Hugging Face, two other websites), light and dark: every label fits its column and no file name is cut off.
+  At phone width the model list was already wider than the screen before this change (576 pixels at 390); it is
+  now 586.
+- Not tested: on a real instance and on Windows.
+
 ## 0.82.2 - 3 December 2026
 The last three points of the outside review of 2 December 2026 (docs/DEVELOPER_BRIEF.md, A5 (a), (b) and (e)), each
 first reproduced here, with a real OpenSSH 9.6 client and server and a local web server.
