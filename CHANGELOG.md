@@ -5,6 +5,17 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.88.3 - 3 December 2026
+- The test prompts start with "best quality, score_7, newest, safe," instead of "masterpiece, best quality, safe,",
+  after feedback from the community (3 December 2026): leave out "masterpiece", which pulls towards one style, and
+  add a period tag. Score, period and safety tags are all in Anima's own model card (SOURCE_REFERENCES 67).
+  Suggested tags that the card does not name ("amazing quality", "very awa") were left out.
+- "Show which is which" asks first, and **Hide the names again** (the author pressed it by accident) makes the
+  comparison blind again: the names go, picking works again, and the screen says the names were seen once.
+- Tested: 3 new checks in `tests/test_compare.py` (511 in all). In a headless browser: cancelling the question
+  leaves the names hidden; after showing and hiding again the grid is pickable and says so. Not tested on a real
+  instance or on Windows.
+
 ## 0.88.2 - 3 December 2026
 - Fixed (the author): settings filled in from a dropped image were gone after SMACLE restarted (or the page
   reloaded), with "Forget my prompts" unticked. Generate's fields were only saved when Generate was pressed. Now

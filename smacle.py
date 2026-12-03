@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.88.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.88.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3100,21 +3100,22 @@ COMPARE_MAX_IMAGES = 64
 # Test prompts that ship with SMACLE (rule 5 allows default helper prompts; they go in only when ticked, and the card
 # shows each one in full). Each tests one thing a text encoder has to understand, after the categories of
 # T2I-CompBench (colour binding, spatial and non-spatial relationships, complex compositions) and GenEval (count,
-# position, colour). Written for anime models such as Anima: its model card starts a prompt with quality tags
-# ("masterpiece, best quality, ... safe"), takes Danbooru tags with spaces and plain sentences, mixed, and asks at
-# least two sentences for plain language (SOURCE_REFERENCES 67-70). All safe for work.
+# position, colour). Written for anime models such as Anima: its model card starts a prompt with quality, score, year
+# and safety tags, takes Danbooru tags with spaces and plain sentences, mixed, and asks at least two sentences for
+# plain language (SOURCE_REFERENCES 67-70). 0.88.3, after feedback from the community (3 December 2026): no
+# "masterpiece" (it pulls towards one style), a period tag ("newest", one of the card's own). All safe for work.
 COMPARE_TESTS = [
-    ("Colours", "masterpiece, best quality, safe, 1girl, 1boy. A girl with short red hair wears a blue dress. "
+    ("Colours", "best quality, score_7, newest, safe, 1girl, 1boy. A girl with short red hair wears a blue dress. "
                 "Next to her stands a boy with blue hair in a red jacket."),
-    ("Counting", "masterpiece, best quality, safe, no humans. Three white cats sit side by side on a wooden bench in "
+    ("Counting", "best quality, score_7, newest, safe, no humans. Three white cats sit side by side on a wooden bench in "
                  "a sunny park. Each cat looks at the viewer."),
-    ("Left and right", "masterpiece, best quality, safe, no humans, still life. A red apple lies on the left side of "
+    ("Left and right", "best quality, score_7, newest, safe, no humans, still life. A red apple lies on the left side of "
                        "a white table. A green pear lies on the right side."),
-    ("Two figures", "masterpiece, best quality, safe, 1boy. A tall knight in silver armour holds a large umbrella "
+    ("Two figures", "best quality, score_7, newest, safe, 1boy. A tall knight in silver armour holds a large umbrella "
                     "over a small orange fox. It is raining, and the fox stays dry."),
-    ("Tags only", "masterpiece, best quality, safe, 1girl, solo, long hair, silver hair, yellow eyes, black hoodie, "
+    ("Tags only", "best quality, score_7, newest, safe, 1girl, solo, long hair, silver hair, yellow eyes, black hoodie, "
                   "sitting, holding cup, steam, window, rain, night, indoors, smile, upper body"),
-    ("Long sentences", "masterpiece, best quality, safe, scenery. A busy night market is lit by rows of paper "
+    ("Long sentences", "best quality, score_7, newest, safe, scenery. A busy night market is lit by rows of paper "
                        "lanterns. An old woman in a green apron grills fish at a small wooden stall, while a young "
                        "boy in a yellow raincoat points up at the stars. Behind them, a black cat sleeps on a stack of "
                        "wooden crates. A sign above the stall reads \"OPEN\"."),
@@ -3212,6 +3213,18 @@ def ui_gen_compare_reveal():
             raise UiError("There is no comparison to show.")
         _compare["revealed"] = True
         return {"names": dict(_compare["names"])}
+
+
+def ui_gen_compare_hide():
+    """0.88.3 (the author pressed "Show which is which" by accident): hide the names again, and picking works again.
+    The screen then says that the names were shown once in between."""
+    with _gen_lock:
+        if not _compare or not _compare["blind"]:
+            raise UiError("There is no blind comparison to hide the names of.")
+        if _compare["revealed"]:
+            _compare["revealed"] = False
+            _compare["peeked"] = True
+        return {"ok": True}
 
 
 def ui_gen_compare_pick(body):
@@ -3391,6 +3404,7 @@ def ui_gen_status():
                              "rows": _compare["rows"], "picks": dict(_compare["picks"]), "legend": dict(_compare["legend"]),
                              # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
                              "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]),
+                             "peeked": bool(_compare.get("peeked")),
                              "names": dict(_compare["names"]) if _compare["revealed"] else None} if _compare else None),
                 "notices_seen": [n for n in load_settings().get("notices_seen", []) if n in NOTICES]}
 
@@ -5967,6 +5981,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare": lambda b: ui_gen_compare(b),
     "gen-compare-reveal": lambda b: ui_gen_compare_reveal(),
     "gen-compare-pick": ui_gen_compare_pick,
+    "gen-compare-hide": lambda b: ui_gen_compare_hide(),
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
     "gen-remember": ui_gen_remember,
@@ -6483,6 +6498,7 @@ COMPARE_PAGE = r"""<!doctype html>
   <div class="card">
     <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
+      <button onclick="hideNames()" id="hide" style="display:none" title="Blind again: the letters lose their names, and you can pick again">Hide the names again</button>
       <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button></div>
     <div class="muted" id="key" style="margin-top:6px"></div>
     <div id="tally" style="margin-top:6px; font-size:14px"></div>
@@ -6518,7 +6534,7 @@ function draw(st) {
   const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 170) / c.letters.length) - 8));
   // 0.87.2 (the author: "I can't see whether it is done"): done, busy or stopped, also in the tab's title
   const state = n >= c.total ? "done" : c.waiting ? "busy" : "stopped";
-  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks);
+  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + (c.peeked ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks);
   if (key === shown) return;
   shown = key;
   const pr = document.getElementById("progress");
@@ -6527,12 +6543,14 @@ function draw(st) {
   pr.style.color = state === "done" ? "var(--ok)" : state === "stopped" ? "var(--warn)" : "";
   document.title = (state === "done" ? "✓ " : state === "busy" ? "(" + n + "/" + c.total + ") " : "") + "SMACLE comparison";
   document.getElementById("reveal").style.display = c.names ? "none" : "";
+  document.getElementById("hide").style.display = c.names && c.blind ? "" : "none";
   document.getElementById("save").style.display = n ? "" : "none";
   // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
   const picking = c.blind && !c.names;
   document.getElementById("key").textContent = picking ? "Blind: the letters are in a random order. Click the best image in each " +
     "row (⤢ opens it full size), then press “Show which is which”: from then on the picks stay as they are. “Save as one " +
-    "image” keeps it blind and leaves your picks off; the images in your folder carry their settings." : "";
+    "image” keeps it blind and leaves your picks off; the images in your folder carry their settings." +
+    (c.peeked ? " (The names were shown once in between, so this is no longer fully blind.)" : "") : "";
   const picks = c.picks || {}, tally = {};
   c.letters.forEach(l => tally[l] = 0);
   Object.values(picks).forEach(l => tally[l] = (tally[l] || 0) + 1);
@@ -6569,7 +6587,11 @@ async function poll() {
   setTimeout(poll, document.hidden ? 6000 : 2000);
 }
 window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
-async function reveal() { try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
+async function reveal() {
+  if (!confirm("Show which encoder is which letter? Your picks stay as they are from then on (you can hide the names again).")) return;
+  try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {}
+}
+async function hideNames() { try { await act("gen-compare-hide"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
 // 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
 const SHEET_MAX = 50e6;     // pixels; 16 images of 832 x 1216 are 16 million
 let saving = false;

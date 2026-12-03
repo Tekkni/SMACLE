@@ -119,8 +119,8 @@ check("SMACLE comparison" in page and sm.UI_TOKEN in page and sm.VERSION in page
 # 0.88.0 (the author chose these after asking what the community expects): prompts as rows, SMACLE's test prompts,
 # blind picks per row, and a tip to take the model's own encoder along as a reference
 check(len(sm.COMPARE_TESTS) == 6 and len(dict(sm.COMPARE_TESTS)) == 6
-      and all(t.startswith("masterpiece, best quality, safe, ") for _n, t in sm.COMPARE_TESTS),
-      "six test prompts with names of their own, each starting as Anima's model card advises, safe for work")
+      and all(t.startswith("best quality, score_7, newest, safe, ") and "masterpiece" not in t for _n, t in sm.COMPARE_TESTS),
+      "six test prompts with names of their own: quality, score, period and safety tags first, no masterpiece (0.88.3)")
 sent.clear()
 said.clear()
 builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
@@ -188,8 +188,20 @@ check("Unknown row" in pick_refused({"row": "9/9", "letter": "A"}) and "Unknown 
 sm.ui_gen_compare_reveal()
 check("stay as they are" in pick_refused({"row": rows[0], "letter": "A"}) and sm.ui_gen_status()["compare"]["picks"] == {rows[1]: "C"},
       "after Show which is which the picks are fixed: the tally stays a blind one")
+# 0.88.3 (the author pressed Show which is which by accident): the names can be hidden again, and picking works again
+sm.ui_gen_compare_hide()
+st = sm.ui_gen_status()["compare"]
+check(st["names"] is None and st["peeked"] and not pick_refused({"row": rows[0], "letter": "A"}),
+      "Hide the names again: blind again, picks can change, and the screen knows the names were seen once")
+check('id="hide"' in C and '"gen-compare-hide"' in C and "confirm(" in C and "no longer fully blind" in C
+      and "gen-compare-hide" in sm.UI_ACTIONS, "the screen asks before showing the names, and has a button to hide them again")
 sm.ui_gen_compare({"settings": O, "encoders": TES[:2], "seeds": 1, "blind": False})
 check("not blind" in pick_refused({"row": "0/1000", "letter": "A"}), "a comparison that is not blind has nothing to pick blind")
+try:
+    sm.ui_gen_compare_hide(); hide_refused = False
+except sm.UiError:
+    hide_refused = True
+check(hide_refused, "nor names to hide")
 check('id="cmp-screen" checked' in G and 'id="cmp-tests"' in G and 'id="cmp-own"' in G and "comparePrompts()" in G
       and "opts.compare_tests" in G and "Tip: tick the text encoder the model was made with" in G and "at most 64" in G,
       "Generate's card: the prompt above, the test prompts, own prompts, the tip, and the limit before starting")
