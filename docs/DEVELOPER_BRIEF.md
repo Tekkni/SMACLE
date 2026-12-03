@@ -264,7 +264,7 @@ notes, the Ko-fi link.
 5. **Five points from an outside review (2 December 2026)**; each gets a test that shows it before any fix. (c) and
    (d) are **done in 0.81.1**, (a), (b) and (e) **in 0.82.2** (each reproduced first: OpenSSH 9.6 client and server,
    a local web server). (a) A space in the Windows user name splits the `UserKnownHostsFile=` path in two (the reviewer saw it
-   with `ssh -G`; not seen here yet). (b) Spell out `127.0.0.1` on both sides of the tunnels' `-L`, so the local
+   with `ssh -G`; reproduced here with a real ssh and sshd before the fix). (b) Spell out `127.0.0.1` on both sides of the tunnels' `-L`, so the local
    side never binds wider and the remote side never tries `::1` first. (c) On Linux and macOS, `~/.smacle` as
    `0o700` and its key, token and lock files as `0o600`. (d) Wait for an ssh process after ending it (no zombies,
    no lingering handles). (e) A ranged download that gets `200` instead of `206` should stop at once instead of
@@ -275,6 +275,9 @@ notes, the Ko-fi link.
    subcommand. Not decided (the author's call); the launch contract stays as it is.
 
 Items 1 to 4 are done or dropped (20 November 2026); item 5's five points are done (0.81.1, 0.82.2); its suggestions for the package are not decided.
+On the author's Windows PC on 3 December 2026 (a real instance): (b) seen working, for SMACLE's own tunnel and for
+package mode from Stability Matrix; (a) and (e) were not put to the test there (that needs a user name with a space,
+and a server that ignores parts; Civitai and Hugging Face send parts), so they rest on the reproductions here.
 
 **B. Needs Stability Matrix first**
 1. The 5 GB free-space check for Git packages (SOURCE_REFERENCES 32): small, worth knowing for a package this size.
