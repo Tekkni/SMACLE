@@ -61,6 +61,12 @@ unnecessary). Do not build anything for it or assume it.
 - An assistant that copies files to the author's PC through the desktop app's bridge checks each copy afterwards
   (md5 of the file on the PC against its own): on 17 November 2026 the bridge reported "written" twice while the old
   file stayed, and the author tested an old version without knowing it. A fresh source file name per copy avoided it.
+- An assistant linked to the author's PC may look at SMACLE's own screens there (127.0.0.1:8190 and its pages) in the
+  desktop app's browser pane, to check what the screen shows instead of asking him for screenshots (the author,
+  3 December 2026: explicitly allowed, because it is quicker and so cheaper). Looking only: reading, scrolling,
+  opening a folded section. Say in the chat when it looks. Nothing that costs money or changes anything (Generate,
+  Download, Start, Stop, Delete, a tick box or setting) without his word for that action. Stability Matrix is a
+  desktop program, not a page: what it does, he still checks.
 - Reproduce a bug with a test before fixing it, and run the test again after.
 - A test that needs a temporary setting (a launch argument such as `--smacle-no-mirror` or `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
