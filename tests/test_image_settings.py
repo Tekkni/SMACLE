@@ -379,4 +379,18 @@ check('document.addEventListener("drop"' in page and 'url.pathname !== "/api/gen
 check("btoa(s)" in page and "arrayBuffer()" in page and "readAsDataURL" not in page,
       "the screen sends only the text chunks it read, never the picture")
 check(".warn { color:var(--warn); }" in page, "warnings in SMACLE Generate have their colour")
+# 0.88.2 (the author: a dropped image filled the fields, but after a restart they were gone): kept at once
+sm.save_settings({"generate": {"steps": 25, "positive": "old"}})
+sm.ui_gen_remember({"positive": "a fox in the snow", "steps": "33", "loras": "not a list", "cfg": {"x": 1}, "unknown": 1,
+                    "forget_prompt": False})
+g = sm.load_settings()["generate"]
+check(g["positive"] == "a fox in the snow" and g["steps"] == "33" and g["loras"] == [] and g["cfg"] == sm.GEN_DEFAULTS["cfg"]
+      and "unknown" not in g, "the fields are kept without generating; odd values and unknown keys are left out")
+sm.ui_gen_remember({"positive": "private", "negative": "also private", "forget_prompt": True})
+g = sm.load_settings()["generate"]
+check(g["positive"] == sm.GEN_DEFAULTS["positive"] and g["negative"] == sm.GEN_DEFAULTS["negative"],
+      "with \"Forget my prompts\" ticked the prompts are not kept, as with Generate")
+G = sm.GEN_PAGE
+check("gen-remember" in sm.UI_ACTIONS and G.count("rememberFields();") == 2 and "if (filled.length) rememberFields();" in G,
+      "the screen keeps the fields after an image filled them and after Use these settings")
 finish()

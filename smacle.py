@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.88.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.88.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2997,6 +2997,25 @@ def _gen_to_keep(gen):
     if gen.get("forget_prompt"):
         gen["positive"], gen["negative"] = GEN_DEFAULTS["positive"], GEN_DEFAULTS["negative"]
     return gen
+
+
+def ui_gen_remember(o):
+    """0.88.2 (the author: settings from a dropped image were gone after a restart): keep Generate's fields as they
+    are now, without generating. Until then only Generate saved them. The prompts follow "forget_prompt" as always."""
+    with changing_settings() as settings:
+        gen = dict(GEN_DEFAULTS, **settings.get("generate", {}))
+        for key, default in GEN_DEFAULTS.items():
+            if key not in o:
+                continue
+            value = o[key]
+            if isinstance(default, list):
+                ok = isinstance(value, list) and len(value) <= 20 and all(isinstance(x, (dict, str)) for x in value)
+            else:
+                ok = isinstance(value, (str, int, float, bool)) and len(str(value)) <= 20000
+            if ok:
+                gen[key] = value
+        settings["generate"] = _gen_to_keep(gen)
+    return {"ok": True}
 
 
 def ui_gen_saveway(b):
@@ -5950,6 +5969,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare-pick": ui_gen_compare_pick,
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
+    "gen-remember": ui_gen_remember,
     "gen-import": lambda b: ui_gen_import(b),
     "models-seen": lambda b: ui_models_seen(b),
     "models-set-save": lambda b: ui_models_set_save(b),
@@ -7627,6 +7647,8 @@ async function identify() {
   } catch (e) {}
   modelInfo();
 }
+// 0.88.2: fields filled in for you (from an image, or "Use these settings") are kept at once, not only at Generate
+function rememberFields() { act("gen-remember", settings()).catch(() => {}); }
 // A7: on the user's click only. Takes the example images' most common values; prompts are never touched.
 function useExampleSettings(u) {
   const names = { sampler: "sampler", scheduler: "scheduler", steps: "steps", cfg: "CFG", clip_skip: "CLIP skip",
@@ -7642,6 +7664,7 @@ function useExampleSettings(u) {
   });
   // the examples' own size is the size they were made at: the scale goes back to 1 (0.80.0)
   if (filled.includes("width") || filled.includes("height")) { document.getElementById("scale").value = 1; scaleText(); }
+  if (filled.length) rememberFields();
   say(filled.length ? "Filled in: " + filled.join(", ") + "." + (kept.length ? " Kept yours: " + kept.join(", ") +
       " (not in the examples, or not available here)." : "") : "None of the example values fit this screen; nothing was changed.",
       filled.length ? "ok" : "bad");
@@ -7691,6 +7714,7 @@ function applyImport(r, name) {
   if (r.loras) { hideLoraNotes(); document.getElementById("loras").innerHTML = ""; r.loras.forEach(l => addLora(l.name, l.weight)); }
   if ("hires_passes" in f) setHires(f.hires_passes, f.hires);
   teTypeRow(); modelInfo(); batchNotice();
+  rememberFields();
   const box = document.getElementById("import-box");
   box.innerHTML = '<button style="float:right" title="Close" onclick="this.parentNode.style.display=\'none\'">&times;</button>' +
     "<b>Settings from the image</b>" + (name ? ' <span class="muted">' + esc(name) + "</span>" : "") +

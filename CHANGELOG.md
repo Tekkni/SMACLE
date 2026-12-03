@@ -5,6 +5,16 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.88.2 - 3 December 2026
+- Fixed (the author): settings filled in from a dropped image were gone after SMACLE restarted (or the page
+  reloaded), with "Forget my prompts" unticked. Generate's fields were only saved when Generate was pressed. Now
+  the fields are kept at once when an image fills them, and after "Use these settings" (new action `gen-remember`,
+  through `changing_settings()`; odd values and unknown keys are left out). With "Forget my prompts" ticked the
+  prompts are still not kept, as before.
+- Tested: reproduced first in a headless browser against a made-up ComfyUI (a PNG with A1111 settings filled the
+  prompt and steps; after a reload they were back to the defaults), then the same with the fix (kept). 3 new checks
+  in `tests/test_image_settings.py` (508 in all). Not tested on a real instance or on Windows.
+
 ## 0.88.1 - 3 December 2026
 - Wording (the author: "there is nothing above"): in the Compare card the tick box is now "Your prompt from the
   Prompt box", and the notes speak of the negative prompt "from the Prompt box"; the Prompt box is in the other
