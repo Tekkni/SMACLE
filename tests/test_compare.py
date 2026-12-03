@@ -159,7 +159,7 @@ def why(body):
 sent.clear()
 check("at most 6 prompts" in why({"own": ["x%d" % i for i in range(6)]})
       and "at most 64" in why({"encoders": TES + ["d", "e", "f"], "seeds": 4, "tests": ["Colours", "Counting"]})
-      and "prompt above is empty" in why({"settings": dict(O, positive="  ")})
+      and "Prompt box is empty" in why({"settings": dict(O, positive="  ")})
       and "Unknown test prompt" in why({"tests": ["Nope"]})
       and "at least one prompt" in why({"screen": False}) and not sent,
       "too many prompts or images, an empty prompt above, an unknown test or no prompt at all: refused, nothing sent")

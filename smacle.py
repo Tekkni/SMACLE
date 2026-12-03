@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.88.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.88.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3109,7 +3109,7 @@ def _compare_prompts(body, o):
     rows = []
     if body.get("screen", True):
         if not (o.get("positive") or "").strip():
-            raise UiError("The prompt above is empty: type one, or untick it.")
+            raise UiError("The Prompt box is empty: type a prompt there, or untick \"Your prompt from the Prompt box\".")
         rows.append(("Your prompt", o["positive"]))
     tests = dict(COMPARE_TESTS)
     for name in body.get("tests") or []:
@@ -7035,12 +7035,12 @@ GEN_PAGE = r"""<!doctype html>
             one image.</div>
           <div><b style="font-size:13px">Prompts</b> <span class="muted">(each a row per seed in the grid; up to 6)</span></div>
           <label style="display:flex; gap:6px; align-items:center; margin:4px 0"><input type="checkbox"
-            id="cmp-screen" checked onchange="compareEstimate()"> The prompt above</label>
+            id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
           <details id="cmp-tests-box" style="margin:4px 0"><summary class="muted">Test prompts from SMACLE: each tests one
             thing an encoder has to understand</summary>
             <div id="cmp-tests"></div>
             <div class="muted" style="margin-top:4px">Written for anime models such as Anima (tags and sentences). The
-              negative prompt above goes with every prompt.</div></details>
+              negative prompt from the Prompt box goes with every prompt.</div></details>
           <label class="muted" for="cmp-own" style="display:block; margin-top:4px">Own prompts, one per line (optional;
             not saved)</label>
           <textarea id="cmp-own" rows="2" oninput="compareEstimate()"></textarea>

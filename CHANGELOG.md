@@ -5,6 +5,12 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.88.1 - 3 December 2026
+- Wording (the author: "there is nothing above"): in the Compare card the tick box is now "Your prompt from the
+  Prompt box", and the notes speak of the negative prompt "from the Prompt box"; the Prompt box is in the other
+  column, or further down at phone width. Same in the message when that box is empty.
+- Tested: the 505 checks (one adjusted to the new message). Not tested on a real instance.
+
 ## 0.88.0 - 3 December 2026
 The author asked what the community expects of such a test, and chose four of the answers (sources in
 docs/SOURCE_REFERENCES.md 67-71):
