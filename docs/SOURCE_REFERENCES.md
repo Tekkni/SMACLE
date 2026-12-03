@@ -237,6 +237,7 @@ Read in the public repositories for SMACLE 0.85.0, not run on an instance.
 | --- | --- | --- |
 | 64 | ComfyUI itself reads no `.gguf` model files: its model folders take `.ckpt`, `.pt`, `.pt2`, `.bin`, `.pth`, `.safetensors`, `.pkl` and `.sft`. Its start-up even advises, for people who use GGUF, "using native ComfyUI model formats instead". | ComfyUI `folder_paths.py` 10, `main.py` 683-689 |
 | 65 | ComfyUI-GGUF adds `.gguf` to the text encoder folders ("clip_gguf" on `text_encoders` and `clip`) and a `CLIPLoaderGGUF` whose `clip_name` lists the ordinary text encoders and the `.gguf` ones, and whose `type` is CLIPLoader's own list. It reads GGUF text encoders of the architectures t5, llama, qwen2vl, qwen3, qwen3vl and gemma3; for qwen3 it maps the names to ComfyUI's and loads no tokenizer from the file. Requirements: `gguf>=0.13.0`, sentencepiece, protobuf. Licence Apache-2.0. | ComfyUI-GGUF `nodes.py` 27-33, 202-220, 321-323; `loader.py` 13, 470-505; `requirements.txt` |
+| 66 | ComfyUI's `CLIPLoader` has no "anima" type (its list: stable_diffusion, stable_cascade, sd3, stable_audio, mochi, ltxv, pixart, cosmos, lumina2, wan, ...). A Qwen3 0.6B text encoder is recognised by its weights and always loaded as Anima's (`comfy.text_encoders.anima.te`, `AnimaTokenizer`), whatever the type; ComfyUI's log then says "Requested to load AnimaTEModel_" (seen 3 December 2026). | ComfyUI `nodes.py` 1021, `comfy/sd.py` 1769, 1873, 2156-2158 |
 
 ## Not re-checked on 11 November
 

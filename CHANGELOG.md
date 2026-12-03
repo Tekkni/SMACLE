@@ -25,7 +25,8 @@ Version numbers: MAJOR.MINOR.PATCH
   as with RES4LYF. A later SMACLE with another pin moves an existing copy to it; a commit that cannot be fetched
   leaves nothing behind. The log says what happened (`/workspace/smacle-gguf.log` on the instance).
 - SMACLE Generate then lists the instance's .gguf text encoders next to the others and loads such a one with
-  `CLIPLoaderGGUF`, with the same type (Anima, for instance). "Settings from an image" reads such a workflow back.
+  `CLIPLoaderGGUF`, with the encoder type Generate already chooses. For Anima that is "cosmos": ComfyUI's loader has
+  no "anima" type and loads a Qwen3 0.6B encoder as Anima's by its weights (SOURCE_REFERENCES 66). "Settings from an image" reads such a workflow back.
   Stability Matrix's Inference does not use it.
 - A link from Hugging Face whose file name says text encoder (qwen3, umt5, t5xxl, text_encoder) gets the type
   TextEncoders by itself. Before, a .gguf text encoder landed among the checkpoints and stayed there, because only a
@@ -38,7 +39,9 @@ Version numbers: MAJOR.MINOR.PATCH
 - Seen by the author on 3 December 2026 on a real instance of Vast.ai's template: ComfyUI-GGUF installed and loaded
   (ComfyUI's log: "ComfyUI-GGUF: Allowing full torch compile"), and SMACLE Generate listed the downloaded
   `Qwen3-0.6B-heretic-Genesis-F16.gguf` among the text encoders.
-- Not tested: an image made with a .gguf text encoder.
+- Seen by the author the same evening: an image in SMACLE Generate with an Anima checkpoint, that .gguf text encoder
+  (encoder type cosmos) and a separate VAE, in 35 s. ComfyUI's log: "gguf qtypes: F32 (113), F16 (197)",
+  "Dequantizing token_embd.weight", "Requested to load AnimaTEModel_".
 
 ## 0.84.0 - 3 December 2026
 - **Maker's notes on a page with versions for several base models** (the author: "ILL == Illustrious, ANM == Anima";

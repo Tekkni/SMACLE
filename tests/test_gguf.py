@@ -87,10 +87,10 @@ check(any("ComfyUI-GGUF installed on instance 7" in s for s in said)
 lists = {"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["anima.safetensors"]]}}},
          "KSampler": {"input": {"required": {"sampler_name": [["er_sde"]], "scheduler": [["normal"]]}}},
          "CLIPLoader": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors"]],
-                                               "type": [["stable_diffusion", "anima"]]}}}}
+                                               "type": [["stable_diffusion", "cosmos"]]}}}}
 gguf = {"CLIPLoaderGGUF": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors",
                                                                   "Qwen3-0.6B-heretic-Genesis-F16.gguf"]],
-                                                  "type": [["stable_diffusion", "anima"]]}}}}
+                                                  "type": [["stable_diffusion", "cosmos"]]}}}}
 
 
 def options(with_pack):
@@ -104,14 +104,14 @@ check(options(False)["text_encoders"] == ["qwen_3_06b_base.safetensors"], "witho
 check(options(True)["text_encoders"] == ["qwen_3_06b_base.safetensors", "Qwen3-0.6B-heretic-Genesis-F16.gguf"],
       "with it: the .gguf text encoders are added, each once")
 o = dict(sm.GEN_DEFAULTS, model="anima.safetensors", positive="a cat", negative="", text_encoder="Qwen3-0.6B-heretic-Genesis-F16.gguf",
-         te_type="anima", sampler="er_sde", scheduler="normal")
+         te_type="cosmos", sampler="er_sde", scheduler="normal")
 g = sm.build_graph(o, 1, "p")
-check(g["11"] == {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "Qwen3-0.6B-heretic-Genesis-F16.gguf", "type": "anima"}},
+check(g["11"] == {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "Qwen3-0.6B-heretic-Genesis-F16.gguf", "type": "cosmos"}},
       "a .gguf text encoder is loaded with CLIPLoaderGGUF, with the same type")
 check(sm.build_graph(dict(o, text_encoder="qwen_3_06b_base.safetensors"), 1, "p")["11"]["class_type"] == "CLIPLoader",
       "any other text encoder with ComfyUI's own CLIPLoader, as before")
 back = sm._graph_settings(g)
-check(back["text_encoder"] == "Qwen3-0.6B-heretic-Genesis-F16.gguf" and back["te_type"] == "anima"
+check(back["text_encoder"] == "Qwen3-0.6B-heretic-Genesis-F16.gguf" and back["te_type"] == "cosmos"
       and not any("CLIPLoaderGGUF" in n for n in back.get("notes", [])),
       "Settings from an image reads such a workflow back, without calling the loader unknown")
 
