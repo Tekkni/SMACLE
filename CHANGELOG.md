@@ -37,8 +37,12 @@ and a filter on where models come from.
   screen with six made-up models: From on Hugging Face showed the two Hugging Face models, Deselect all then unticked
   only those, and the tick box was off.
 - Seen by the author on 3 December 2026 (Windows, his SMACLE screen): the From filter, on Civitai and the rest.
-- Not tested: the notes and the fingerprint check on a real instance (how long reading a large file takes there
-  is not known).
+- Seen on a real instance of Vast.ai's template on 3 December 2026, with the check switched on: a LoRA from Civitai
+  matched Civitai's fingerprint (read in under a second), and so did a 3.8B checkpoint (read in 24 s); two files
+  from Hugging Face were not checked, as intended. Asked to download the same checkpoint once more, SMACLE called
+  it "already on the instance" from the fingerprint the check had remembered, without reading the file again.
+- Not seen yet: a note about a part that stopped (none of that day's downloads paused) and a file that does not
+  match (only in the tests).
 
 ## 0.82.3 - 3 December 2026
 - **Where a model comes from, in the model list** (the author: during a download the list did not show whether a
