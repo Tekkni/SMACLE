@@ -272,9 +272,10 @@ notes, the Ko-fi link.
    and run the automatic stop (today it stops and points to `smacle.bat`, `smacle.py` 8595, and the automatic stop
    runs only with SMACLE's own screen); SMACLE's own files (`terminal.txt`, `disclaimer_accepted.txt`) out of the
    package folder, with an optional `SMACLE_HOME` for Stability Matrix's portable mode; an explicit `package`
-   subcommand. Not decided (the author's call); the launch contract stays as it is.
+   subcommand. Parked by the author (3 December 2026): they only make sense once the real package exists; the launch
+   contract stays as it is.
 
-Items 1 to 4 are done or dropped (20 November 2026); item 5's five points are done (0.81.1, 0.82.2); its suggestions for the package are not decided.
+Items 1 to 4 are done or dropped (20 November 2026); item 5's five points are done (0.81.1, 0.82.2); its suggestions for the package are parked until the real package exists.
 On the author's Windows PC on 3 December 2026 (a real instance): (b) seen working, for SMACLE's own tunnel and for
 package mode from Stability Matrix; (a) and (e) were not put to the test there (that needs a user name with a space,
 and a server that ignores parts; Civitai and Hugging Face send parts), so they rest on the reproductions here.
@@ -344,7 +345,7 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     author leaves the class to them (29 November 2026). Their order, as they gave it on 29 November: B7 first (both
     halves), then the package class, B9 and B8 later. A package needs the repository to be public, since Stability
     Matrix installs packages from GitHub; that is the author's decision.
-    On SMACLE's side, suggested in an outside review on 2 December 2026 and not decided yet (A5): package mode that
+    On SMACLE's side, suggested in an outside review on 2 December 2026 and parked by the author until the real package exists (A5): package mode that
     sets itself up when there is no key or instance yet, SMACLE's own files out of the package folder, and an
     optional `SMACLE_HOME` the class could set for Stability Matrix's portable mode.
 12. **Every input image against a ComfyUI on Linux: image-to-video, ControlNet, IP-Adapter, image-to-image**

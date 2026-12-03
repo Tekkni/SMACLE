@@ -188,8 +188,9 @@ Before a public release (the author, 21 Nov 2026), in this order:
   details in docs/DEVELOPER_BRIEF.md, "Security".
 - Five points from an outside review of 2 Dec (docs/DEVELOPER_BRIEF.md, A5), all done: file permissions on
   Linux/macOS and waiting for ended ssh processes (0.81.1); known_hosts path in quotes, `127.0.0.1` on both sides of
-  every `-L`, and a download that falls back to one go when a server ignores parts (0.82.2). Open:
-  its suggestions for the package (self-sufficient package mode, `SMACLE_HOME`, a `package` subcommand), not decided.
+  every `-L`, and a download that falls back to one go when a server ignores parts (0.82.2). Its
+  suggestions for the package (self-sufficient package mode, `SMACLE_HOME`, a `package` subcommand): parked by the
+  author on 3 Dec, as they only make sense once the real package exists.
   The number format of Stability Matrix's `parameters` text (SOURCE_REFERENCES 55) is now B14 in the brief.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
 - The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
