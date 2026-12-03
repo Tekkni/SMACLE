@@ -36,7 +36,9 @@ and a filter on where models come from.
   came out whole, without a word in the log; the new checks failed there. In a headless browser against SMACLE's
   screen with six made-up models: From on Hugging Face showed the two Hugging Face models, Deselect all then unticked
   only those, and the tick box was off.
-- Not tested: on a real instance (how long reading a large file takes there is not known) and on Windows.
+- Seen by the author on 3 December 2026 (Windows, his SMACLE screen): the From filter, on Civitai and the rest.
+- Not tested: the notes and the fingerprint check on a real instance (how long reading a large file takes there
+  is not known).
 
 ## 0.82.3 - 3 December 2026
 - **Where a model comes from, in the model list** (the author: during a download the list did not show whether a
@@ -50,7 +52,8 @@ and a filter on where models come from.
   Hugging Face, two other websites), light and dark: every label fits its column and no file name is cut off.
   At phone width the model list was already wider than the screen before this change (576 pixels at 390); it is
   now 586.
-- Not tested: on a real instance and on Windows.
+- Seen on 3 December 2026 in the author's SMACLE screen on his Windows PC (looked at by the assistant through the
+  desktop app's browser pane, with his permission): "Civitai" and "Hugging Face" under the sizes of his models.
 
 ## 0.82.2 - 3 December 2026
 The last three points of the outside review of 2 December 2026 (docs/DEVELOPER_BRIEF.md, A5 (a), (b) and (e)), each
@@ -71,7 +74,13 @@ first reproduced here, with a real OpenSSH 9.6 client and server and a local web
   in one go. Reproduced: the old script ended in "size mismatch", the new one has the whole file.
 - Tested: 4 new checks (403 in all), each first seen failing on 0.82.1. The real OpenSSH runs were done once in the
   assistant's session; the checks themselves look at the command SMACLE builds.
-- Not tested: Windows' own OpenSSH with the quotes and 127.0.0.1, and a download on a real instance.
+- Seen by the author on 3 December 2026, with Windows' own OpenSSH on a real instance of Vast.ai's template:
+  SMACLE's own tunnel opened (0.82.2 and 0.83.0); from Stability Matrix through the stand-in (0.16.1, with SMACLE
+  0.83.0) the tunnel opened on 127.0.0.1:8188, Inference made an image (an Anima checkpoint, with an upscaler)
+  and the temp-folder clean-up removed it from the instance afterwards. Downloads in parts from Civitai (a 3.9 GB
+  checkpoint) and from Hugging Face (an upscaler) arrived. The fall-back to one go did not occur there (not
+  expected: both sites send parts). A Windows user name with a space was not part of that test; that case was
+  only reproduced here.
 
 ## 0.82.1 - 2 December 2026
 - **Fixed: from the 61st image in one session, the row under the image stood still** (found by the author: "the
