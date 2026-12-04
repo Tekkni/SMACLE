@@ -262,6 +262,12 @@ The author runs a development build; the public repository may differ from it.
 | 73 | Parameters are read for .webp from the EXIF tag ImageDescription (IFD0), as Stability Matrix's own JSON (parameters-json), and for .png from the text chunks `parameters-json`, then `parameters` (A1111 text), then `user_comment`; for .jpg/.jpeg/.gif none are read there. Inference itself writes a WebP with ImageDescription = parameters-json and Software = the project (smproj). | `LocalImageFile.cs` 107-167; `StabilityMatrix.Avalonia/ViewModels/Base/InferenceGenerationViewModelBase.cs` 541-548 |
 | 74 | A file dropped on Inference goes through `GetAllFileMetadata`: for .jpg/.jpeg it reads the EXIF UserComment (the first 8 bytes skipped, the rest as UTF-16 big-endian). | `StabilityMatrix.Core/Helper/ImageMetadata.cs` 84-105; `StabilityMatrix.Avalonia/ViewModels/Base/InferenceTabViewModelBase.cs` 182-192 |
 
+## Vast.ai's ComfyUI image: the example workflow (read 4 December 2026, vast-ai/base-image at 41c7542, not run)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 75 | The provisioner fetches every workflow named in `PROVISIONING_COMFYUI_WORKFLOWS` and downloads the models its nodes list (`properties.models`: url, name, directory) into `ComfyUI/models/<directory>/`; with the variable empty it logs "No workflows configured, nothing to do". The workflow is otherwise used only to make the serverless worker's benchmark (`convert-workflows.sh`, which exits 0 without workflows; run with `|| true`). So removing the variable from a template only stops that download. | `derivatives/pytorch/derivatives/comfyui/ROOT/opt/instance-tools/lib/provisioner_comfyui/__init__.py` 34-75, 171-195; `.../comfyui/Dockerfile` 138-145; `.../ROOT/opt/instance-tools/bin/convert-workflows.sh` 37-39; `.../ROOT/opt/supervisor-scripts/api-wrapper.sh` 20 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live
