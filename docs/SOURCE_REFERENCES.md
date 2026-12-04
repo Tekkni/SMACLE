@@ -252,6 +252,16 @@ best-known example of how people compare images.
 | 70 | What benchmarks of prompt following test: T2I-CompBench colour, shape and texture binding, spatial and non-spatial relationships, complex compositions; GenEval object co-occurrence, position, count and colour. | arXiv 2307.06350 and 2310.11513 (abstracts on huggingface.co/papers) |
 | 71 | On Anima's own page, the maker of an abliterated Qwen3 0.6B encoder called its changes to the images "very subtle"; a reply argued the model expects embeddings from the encoder it was trained with. | huggingface.co/circlestone-labs/Anima/discussions/183 |
 
+## Images in Stability Matrix's output browser (read 4 December 2026, public repository at 3e85ca6, not run)
+
+The author runs a development build; the public repository may differ from it.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 72 | The output browser lists .png, .jpg, .jpeg, .gif and .webp; "Send to Inference" is shown only when generation parameters were read from the file. | `StabilityMatrix.Core/Models/Database/LocalImageFile.cs` 196-203; `StabilityMatrix.Avalonia/Views/OutputsPage.axaml` 299-304 |
+| 73 | Parameters are read for .webp from the EXIF tag ImageDescription (IFD0), as Stability Matrix's own JSON (parameters-json), and for .png from the text chunks `parameters-json`, then `parameters` (A1111 text), then `user_comment`; for .jpg/.jpeg/.gif none are read there. Inference itself writes a WebP with ImageDescription = parameters-json and Software = the project (smproj). | `LocalImageFile.cs` 107-167; `StabilityMatrix.Avalonia/ViewModels/Base/InferenceGenerationViewModelBase.cs` 541-548 |
+| 74 | A file dropped on Inference goes through `GetAllFileMetadata`: for .jpg/.jpeg it reads the EXIF UserComment (the first 8 bytes skipped, the rest as UTF-16 big-endian). | `StabilityMatrix.Core/Helper/ImageMetadata.cs` 84-105; `StabilityMatrix.Avalonia/ViewModels/Base/InferenceTabViewModelBase.cs` 182-192 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live
