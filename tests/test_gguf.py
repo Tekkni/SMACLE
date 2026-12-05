@@ -166,4 +166,21 @@ try:
 except sm.UiError:
     too_many = True
 check(too_many, "more than 20 links at once: refused")
+
+# 0.89.2 (the author: qwen_3_06b_base twice in the list): the same Hugging Face file through another form of its link
+sm.set_settings(models=[])
+b = "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/text_encoders/qwen_3_06b_base.safetensors"
+first = sm.ui_models_add({"link": b + "?download=true"})
+again = [sm.ui_models_add({"link": l}) for l in (b, b.replace("/resolve/", "/blob/"))]
+check(len(sm.load_settings()["models"]) == 1 and all("already in your list" in x for x in again),
+      "with ?download=true, without, or as a /blob/ page link: one model, the others are told it is already there")
+sm.set_settings(models=[{"id": "a", "source": "hf", "url": b + "?download=true", "filename": "q.safetensors", "selected": False},
+                        {"id": "b", "source": "hf", "url": b, "filename": "q.safetensors", "selected": True}])
+sm._drop_twins()
+left = sm.load_settings()["models"]
+check(len(left) == 1 and left[0]["id"] == "a" and left[0].get("selected"),
+      "a list that already has both is cleaned up at start: one stays, the tick kept")
+check(sm._same_download({"source": "web", "url": "https://example.com/a.safetensors?x=1"})
+      != sm._same_download({"source": "web", "url": "https://example.com/a.safetensors?x=2"}),
+      "other websites keep their whole link: there a query can name another file")
 finish()

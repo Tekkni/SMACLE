@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.89.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.89.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -4543,6 +4543,12 @@ def _same_download(m):
     if m.get("source") == "civitai":
         parsed = urllib.parse.urlparse(m.get("url") or "")
         return ("civitai", parsed.path, parsed.query)
+    parsed = urllib.parse.urlparse(m.get("url") or "")
+    host = (parsed.hostname or "").lower()
+    if host == "huggingface.co" or host.endswith(".huggingface.co"):
+        # 0.89.2 (the author: the same text encoder twice in the list): Hugging Face's own download button adds
+        # "?download=true", and a page link has /blob/ where a download has /resolve/; neither changes the file
+        return ("hf", parsed.path.replace("/blob/", "/resolve/", 1))
     return ("url", m.get("url"))
 
 
@@ -4572,7 +4578,7 @@ def _drop_twins():
         return dropped
     dropped = _change_models(change)
     if dropped:
-        print("Models: removed %d double entr%s from your list (same model through another Civitai site): %s."
+        print("Models: removed %d double entr%s from your list (the same download through another form of its link): %s."
               % (len(dropped), "y" if len(dropped) == 1 else "ies", ", ".join(dropped)))
 
 

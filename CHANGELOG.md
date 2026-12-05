@@ -5,6 +5,15 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.89.2 - 5 December 2026
+- Fixed (the author): the same Hugging Face file could be in the model list twice, once from Hugging Face's own
+  download button (`...?download=true`) and once from a plain link. For Hugging Face, SMACLE now treats the link with
+  or without its query, and a page link (`/blob/`) or a download link (`/resolve/`), as the same file: adding it again
+  says "already in your list", and a list that has both is cleaned up at the next start (one stays, its tick kept).
+  Other websites keep their whole link, since a query there can name another file.
+- Tested: reproduced first (two entries), then fixed; 3 new checks in `tests/test_gguf.py` (524 in all). Seen on the
+  author's list, read in the browser pane: the two entries differed only in `?download=true`.
+
 ## 0.89.1 - 5 December 2026
 - Fixed (the author): several links pasted into the model list's box at once gave "Unexpected problem: URL can't
   contain control characters". Now each link (separated by spaces or new lines, at most 20) is added in turn, and
