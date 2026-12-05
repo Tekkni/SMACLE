@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.89.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.89.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -7992,8 +7992,10 @@ function compareOpen() {
       "only a little; several prompts and seeds show it better than one image."
     : "Tip: tick the base model as well (for Anima: Anima's own checkpoint), as a reference, and use the base model's " +
       "settings above. For Anima its model card gives er_sde, 30 to 50 steps, CFG 4 to 5, with qwen_3_06b_base and " +
-      "qwen_image_vae; comparisons of Anima checkpoints use the scheduler simple. Turbo or distilled checkpoints want " +
-      "their own steps and CFG: compare those apart.";
+      "qwen_image_vae, and as negative prompt: \u201cworst quality, low quality, score_1, score_2, score_3, artist name, " +
+      "blurry, jpeg artifacts, chromatic aberration\u201d (put it in the Negative prompt box yourself: SMACLE adds " +
+      "nothing to a prompt); comparisons of Anima checkpoints use the scheduler simple. Turbo or distilled checkpoints " +
+      "want their own steps and CFG: compare those apart.";
   const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
   const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === what), other = tests.filter(x => x[2] !== what);
   const one = ([name, text]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +

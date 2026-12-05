@@ -5,6 +5,12 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.89.3 - 5 December 2026
+- The tip in the Compare card (checkpoints) also gives Anima's recommended negative prompt, word for word from its
+  model card, with the note that you put it in the Negative prompt box yourself: SMACLE adds nothing to a prompt
+  (the author's wish, for a neutral test).
+- Tested: the check for the card's text extended (524 in all). Not tested on a real instance.
+
 ## 0.89.2 - 5 December 2026
 - Fixed (the author): the same Hugging Face file could be in the model list twice, once from Hugging Face's own
   download button (`...?download=true`) and once from a plain link. For Hugging Face, SMACLE now treats the link with

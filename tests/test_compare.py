@@ -270,7 +270,8 @@ check("at least two checkpoints" in ck_why({"what": "checkpoints", "checkpoints"
       and "at most 6 text encoders" in ck_why({"encoders": ["e%d" % i for i in range(7)]}) and not sent,
       "too few or too many checkpoints, or something else to compare: refused, nothing sent")
 check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: how they look" in G
-      and "[what]: items" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G,
+      and "[what]: items" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G
+      and "score_1, score_2, score_3, artist name, " in G and "chromatic aberration" in G and "SMACLE adds " in G,
       "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
 check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
 finish()
