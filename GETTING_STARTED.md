@@ -46,7 +46,8 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    there: the image is then saved on the instance first, copied here and removed there.
    For finer detail, set **Hires fix** (under Size) to 1 or 2 passes: the image is enlarged and painted again at the
    bigger size. Every pass takes extra GPU time; the card shows the size it gives.
-4. Which text encoder suits your model best? Open **Compare text encoders** (under Seed and batch), tick two or more
+4. Which text encoder suits your model best, or which checkpoint? Open **Compare text encoders or checkpoints** (under
+   Seed and batch), choose which of the two, tick two or more
    (take the one the model was made with along, as a reference), choose the prompts (the one on the screen, SMACLE's
    **test prompts**, each testing one thing such as colours or counting, and your own, one per line) and press
    **Compare**. Every encoder makes the same images with the same prompts and seeds, side by side in a screen of its

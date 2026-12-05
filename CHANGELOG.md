@@ -5,6 +5,23 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.89.0 - 5 December 2026
+- **Compare checkpoints** as well as text encoders (the author: "one prompt through all checkpoints, against the base
+  Anima"). The Compare card has a choice at the top, text encoders or checkpoints; with checkpoints everything else
+  stays the same for each one (text encoder, VAE, sampler, scheduler, steps, CFG, size, prompts, seeds). Up to 12
+  checkpoints (letters A to L), each loaded once. Blind, picks per row, the steps and the sheet work as before.
+- A checkpoint whose name says turbo or distilled gets a small note ("usually wants its own steps and CFG, often CFG
+  1"); a hint only, nothing is blocked. The tip in the card names Anima's base settings from its model card (er_sde,
+  30 to 50 steps, CFG 4 to 5, qwen_3_06b_base, qwen_image_vae) and the scheduler simple that comparisons of Anima
+  checkpoints use (SOURCE_REFERENCES 77-79).
+- Three new test prompts for the look of a checkpoint, after a community comparison of Anima checkpoints: Full body
+  (one figure on white), In motion (running outdoors, a castle behind) and Scenery (a cafe, no people). The card
+  shows the test prompts that suit what is compared first.
+- Tested: 6 new checks in `tests/test_compare.py` (518 in all), with a made-up ComfyUI: 7 checkpoints each loaded once
+  with the screen's text encoder, letters past F, the limits, the log line. In a headless browser: the switch between
+  encoders and checkpoints (ticks kept per kind), the turbo note, the grouped test prompts. Not tested on a real
+  instance or on Windows.
+
 ## 0.88.4 - 5 December 2026
 - The comparison's screen shows its steps in order (1. wait until all images are in, 2. pick the best image in each
   row, 3. show which is which), with the current step in bold and finished ones ticked. "Show which is which" stays

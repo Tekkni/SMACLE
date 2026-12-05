@@ -118,9 +118,9 @@ check("SMACLE comparison" in page and sm.UI_TOKEN in page and sm.VERSION in page
       "the screen is served at /compare, with its placeholders filled in")
 # 0.88.0 (the author chose these after asking what the community expects): prompts as rows, SMACLE's test prompts,
 # blind picks per row, and a tip to take the model's own encoder along as a reference
-check(len(sm.COMPARE_TESTS) == 6 and len(dict(sm.COMPARE_TESTS)) == 6
+check(len(sm.COMPARE_TESTS) == 9 and len(dict(sm.COMPARE_TESTS)) == 9
       and all(t.startswith("best quality, score_7, newest, safe, ") and "masterpiece" not in t for _n, t in sm.COMPARE_TESTS),
-      "six test prompts with names of their own: quality, score, period and safety tags first, no masterpiece (0.88.3)")
+      "nine test prompts with names of their own: quality, score, period and safety tags first, no masterpiece (0.88.3)")
 sent.clear()
 said.clear()
 builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
@@ -214,7 +214,11 @@ check('"gen-compare-pick"' in C and "pick(" in C and "leaves your picks off" in 
 sm.comfy_request = lambda path, *a, **k: [] if path == "/embeddings" else {
     k2: {"input": {"required": {"ckpt_name": [["m"]], "sampler_name": [["s"]], "scheduler": [["n"]]}}}
     for k2 in ("CheckpointLoaderSimple", "KSampler") if path == "/object_info/" + k2}
-check(sm.ui_gen_options()["compare_tests"] == [list(x) for x in sm.COMPARE_TESTS], "the screen gets the test prompts with its options")
+opt = sm.ui_gen_options()
+check(opt["compare_tests"] == [[n, x, sm.COMPARE_TEST_KIND.get(n, "encoders")] for n, x in sm.COMPARE_TESTS]
+      and [n for n, _x, k in opt["compare_tests"] if k == "checkpoints"] == ["Full body", "In motion", "Scenery"]
+      and opt["turbo_words"] == list(sm.TURBO_WORDS),
+      "the screen gets the test prompts, each marked for encoders or checkpoints, and the words that hint at turbo")
 sm.comfy_request = fake_comfy
 
 # 0.87.2 (the author: "I can't see whether it is done"): the screens tell busy, done and stopped apart
@@ -231,4 +235,42 @@ check('"Done: all "' in C and "making the rest" in C and '"Stopped at "' in C an
 check("SHEET_MAX = 50e6" in C and "any.naturalWidth" in C and "at the images' own size" in C and "Making the image" in C,
       "Save as one image makes a contact sheet at the images' own size, smaller only past 50 million pixels")
 check(all(k in sm.UI_ACTIONS for k in ("gen-compare", "gen-compare-reveal", "gen-compare-estimate")), "the actions exist")
+# 0.89.0 (the author: "one prompt through all checkpoints, against the base Anima"): checkpoints compared the same way
+CKS = ["anima-base.safetensors", "mix-one.safetensors", "mix-two.safetensors", "a-turbo.safetensors",
+       "e.safetensors", "f.safetensors", "g.safetensors"]
+sent.clear()
+said.clear()
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+try:
+    r = sm.ui_gen_compare({"settings": O, "what": "checkpoints", "checkpoints": CKS, "seeds": 2, "blind": False})
+finally:
+    builtins.print = orig
+got = [(g["1"]["inputs"]["ckpt_name"], g["11"]["inputs"]["clip_name"], g["6"]["inputs"]["seed"]) for g in sent]
+check(r["queued"] == 14 and got == [(ck, "base.safetensors", s) for ck in CKS for s in (1000, 1001)],
+      "7 checkpoints (more than the 6 encoders allowed): each loaded once, the text encoder from the screen for all")
+st = sm.ui_gen_status()["compare"]
+check(st["what"] == "checkpoints" and st["letters"] == list("ABCDEFG") and st["names"]["A"] == CKS[0],
+      "the status says what is compared; letters go past F")
+check(any("comparing 7 checkpoints over 1 prompt(s) and 2 seed(s)" in s and "text encoder base.safetensors" in s for s in said)
+      and not any("a secret prompt text" in s for s in said), "the log names the checkpoint comparison, never the prompt")
+
+
+def ck_why(body):
+    try:
+        sm.ui_gen_compare(dict({"settings": O, "seeds": 1}, **body))
+        return ""
+    except sm.UiError as err:
+        return str(err)
+
+
+sent.clear()
+check("at least two checkpoints" in ck_why({"what": "checkpoints", "checkpoints": CKS[:1]})
+      and "at most 12 checkpoints" in ck_why({"what": "checkpoints", "checkpoints": ["c%d" % i for i in range(13)]})
+      and "Compare text encoders or checkpoints" in ck_why({"what": "loras", "loras": CKS})
+      and "at most 6 text encoders" in ck_why({"encoders": ["e%d" % i for i in range(7)]}) and not sent,
+      "too few or too many checkpoints, or something else to compare: refused, nothing sent")
+check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: how they look" in G
+      and "[what]: items" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G,
+      "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
+check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
 finish()
