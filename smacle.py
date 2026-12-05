@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.89.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.89.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6542,6 +6542,15 @@ COMPARE_PAGE = r"""<!doctype html>
   #grid .badge { position:absolute; left:6px; top:6px; background:var(--accent); color:#fff; border-radius:5px;
                  padding:0 7px; font-size:12px; line-height:22px; }
   #legend p { margin:4px 0; font-size:13px; }
+  /* 0.89.4 (the author): full size floats over the page, as in SMACLE Generate */
+  .lightbox { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.4); display:flex; align-items:center;
+              justify-content:center; }
+  .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
+              padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 20px); height:calc(92vh - 20px); width:auto;
+              object-fit:contain; display:block; border-radius:6px; }
+  .lightbox .x { position:absolute; top:-12px; right:-12px; width:28px; height:28px; border-radius:50%; padding:0;
+              line-height:26px; text-align:center; font-size:18px; }
   #steps { margin:8px 0 0; padding-left:20px; font-size:14px; }
   #steps li { margin:3px 0; color:var(--muted); }
   #steps li.now { color:var(--ink); font-weight:600; }
@@ -6639,14 +6648,27 @@ function draw(st) {
     if (!r) return '<td><div class="wait">…</div></td>';
     const on = picks[row.key] === l, url = imgUrl(r);
     if (!picking) return '<td><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
-      '<a href="' + url + '" target="_blank" title="Full size"><img src="' + url + '" onload="ratio(this)"></a></div></td>';
+      '<img src="' + url + '" onload="ratio(this)" title="Full size" onclick="showBig(this.src)"></div></td>';
     return '<td><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
       '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(\'' + esc(row.key) + "','" + esc(l) + '\')">' +
-      '<a class="full" href="' + url + '" target="_blank" title="Full size">⤢</a></div></td>'; };
+      '<a class="full" href="' + url + '" title="Full size" onclick="showBig(this.href); return false;">⤢</a></div></td>'; };
   document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px">' + head(l) + "</th>").join("") + "</tr>" +
     c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + "</td>" +
       c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
   document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
+}
+function showBig(url) {         // as in SMACLE Generate: as large as the window allows; Esc or a click outside closes
+  const box = document.createElement("div");
+  box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
+  const panel = document.createElement("div"); panel.className = "panel";
+  const big = document.createElement("img"); big.src = url; big.alt = "";
+  const x = document.createElement("button"); x.className = "x"; x.textContent = "\u00d7"; x.title = "Close";
+  panel.appendChild(big); panel.appendChild(x); box.appendChild(panel);
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = k => { if (k.key === "Escape") close(); };
+  box.addEventListener("click", e2 => { if (e2.target === box) close(); });
+  x.addEventListener("click", close); document.addEventListener("keydown", onKey);
+  document.body.appendChild(box);
 }
 async function pick(row, letter) {
   const c = last && last.c;

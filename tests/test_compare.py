@@ -273,5 +273,7 @@ check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: 
       and "[what]: items" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G
       and "score_1, score_2, score_3, artist name, " in G and "chromatic aberration" in G and "SMACLE adds " in G,
       "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
+check("function showBig(url)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("showBig(") == 3,
+      "0.89.4: full size floats over the comparison's screen, as in Generate, instead of opening a tab")
 check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
 finish()

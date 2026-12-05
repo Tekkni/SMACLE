@@ -5,6 +5,13 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.89.4 - 5 December 2026
+- On the comparison's screen an image opens full size floating over the page, as in SMACLE Generate, instead of in a
+  new tab (the author's wish): the ⤢ button while picking blind, and a click on the image otherwise. Esc, the ×, or a
+  click outside closes it; opening it does not count as a pick.
+- Tested: 1 new check (525 in all). In a headless browser against a made-up comparison: ⤢ opened the floating view,
+  no new tab, no pick made, Esc closed it. Not tested on a real instance or on Windows.
+
 ## 0.89.3 - 5 December 2026
 - The tip in the Compare card (checkpoints) also gives Anima's recommended negative prompt, word for word from its
   model card, with the note that you put it in the Negative prompt box yourself: SMACLE adds nothing to a prompt
