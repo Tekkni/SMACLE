@@ -12,7 +12,8 @@ Version numbers: MAJOR.MINOR.PATCH
   says "already in your list", and a list that has both is cleaned up at the next start (one stays, its tick kept).
   Other websites keep their whole link, since a query there can name another file.
 - Tested: reproduced first (two entries), then fixed; 3 new checks in `tests/test_gguf.py` (524 in all). Seen on the
-  author's list, read in the browser pane: the two entries differed only in `?download=true`.
+  author's list, read in the browser pane: the two entries differed only in `?download=true`. Seen by the author on
+  5 December: at the next start "removed 1 double entry ... qwen_3_06b_base.safetensors", one entry left.
 
 ## 0.89.1 - 5 December 2026
 - Fixed (the author): several links pasted into the model list's box at once gave "Unexpected problem: URL can't
@@ -20,7 +21,8 @@ Version numbers: MAJOR.MINOR.PATCH
   the message names each result.
 - Tested: reproduced first with a made-up Hugging Face answer (two links became one model with a space in its link);
   3 new checks in `tests/test_gguf.py` (521 in all): three Anima base links at once become three models, each in the
-  folder its link names. Not tested on a real instance.
+  folder its link names. Seen by the author on 5 December: the three Anima base links pasted at once, each added
+  (StableDiffusion, TextEncoders, VAE) with the right size.
 
 ## 0.89.0 - 5 December 2026
 - **Compare checkpoints** as well as text encoders (the author: "one prompt through all checkpoints, against the base
