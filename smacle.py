@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.89.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.89.5"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -5954,6 +5954,11 @@ def ui_civitai_browse(body):
         params["baseModels"] = body["base"]
     if body.get("cursor"):
         params["cursor"] = body["cursor"]
+    if civitai_site() == "civitai.red":
+        # 0.89.5: Civitai's search leaves out models it marks as NSFW unless asked (checked on civitai.red on
+        # 5 Dec 2026: "Diving-Anima" came back only with nsfw=true). civitai.red is the site chosen for that;
+        # pictures stay blurred until clicked. civitai.com is left as it was (its API could not be tried).
+        params["nsfw"] = "true"
     code, _h, raw = _web("https://%s/api/v1/models?" % civitai_site() + urllib.parse.urlencode(params), token=token)
     if code == 401:
         raise UiError("Civitai did not accept your API key. Check it and save it again.")

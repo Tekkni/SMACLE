@@ -71,6 +71,32 @@ check(m["x"].get("model_id") == 9 and m["x"]["triggers"] == ["a", "b"] and "mode
       "found entry filled, missing one untouched")
 check(not any(sm._needs_ids(x) for x in sm._models()), "state poll will not start new look-ups")
 
+# --- Civitai search: on civitai.red, models Civitai marks as NSFW are asked for too (0.89.5) ---
+import urllib.parse as _up
+asked = []
+
+
+def web_search(url, token=None, **k):
+    """Like Civitai on 5 Dec 2026: a model marked nsfw comes back only when the search says nsfw=true."""
+    asked.append(url)
+    q = dict(_up.parse_qsl(url.split("?", 1)[1]))
+    v = lambda i, n: {"id": i, "name": "v", "baseModel": "Anima", "files": [{"primary": True, "sizeKB": 1}], "images": []}
+    items = [{"id": 1, "name": "Safe one", "type": "Checkpoint", "nsfw": False, "modelVersions": [v(10, "a")]}]
+    if q.get("nsfw") == "true":
+        items.insert(0, {"id": 2, "name": "Marked one", "type": "Checkpoint", "nsfw": True, "modelVersions": [v(20, "b")]})
+    return 200, {}, json.dumps({"items": items, "metadata": {}}).encode()
+
+
+sm._web = web_search
+sm.set_settings(civitai_site="civitai.red")
+names = [i["name"] for i in sm.ui_civitai_browse({"query": "Diving", "types": "Checkpoint", "base": "Anima"})["items"]]
+check(names == ["Marked one", "Safe one"], "civitai.red: a model marked NSFW is found too (%r)" % names)
+check(sm.ui_civitai_browse({"query": "x"})["items"][0]["nsfw"], "and its picture is still blurred (nsfw flag kept)")
+sm.set_settings(civitai_site="civitai.com")
+asked.clear()
+sm.ui_civitai_browse({"query": "Diving"})
+check("nsfw=" not in asked[0], "civitai.com: search unchanged (%s)" % asked[0])
+
 # --- updates: network outside the lock, a change made meanwhile is kept ---
 calls.clear()
 

@@ -5,6 +5,15 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.89.5 - 5 December 2026
+- Fixed (reported on Discord): searching Civitai from SMACLE did not find models that Civitai marks as NSFW, such as
+  "Diving-Anima", even on civitai.red. Civitai's search leaves those out unless it is asked for them (checked against
+  civitai.red's API on 5 December 2026: without `nsfw=true` only another model came back, with it both). On
+  civitai.red SMACLE now asks for them; their pictures stay blurred until clicked, as before. civitai.com is left as
+  it was: its API could not be tried.
+- Tested: 3 new checks (528 in all), against a made-up Civitai that behaves as described. Not tried in SMACLE
+  against the real site, nor on a real instance.
+
 ## 0.89.4 - 5 December 2026
 - On the comparison's screen an image opens full size floating over the page, as in SMACLE Generate, instead of in a
   new tab (the author's wish): the ⤢ button while picking blind, and a click on the image otherwise. Esc, the ×, or a
