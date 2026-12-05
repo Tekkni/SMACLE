@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.88.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.88.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -6486,6 +6486,11 @@ COMPARE_PAGE = r"""<!doctype html>
   #grid .badge { position:absolute; left:6px; top:6px; background:var(--accent); color:#fff; border-radius:5px;
                  padding:0 7px; font-size:12px; line-height:22px; }
   #legend p { margin:4px 0; font-size:13px; }
+  #steps { margin:8px 0 0; padding-left:20px; font-size:14px; }
+  #steps li { margin:3px 0; color:var(--muted); }
+  #steps li.now { color:var(--ink); font-weight:600; }
+  #steps li.ok { color:var(--ok); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
   .wait { border:1px dashed var(--line); border-radius:6px; display:flex; align-items:center; justify-content:center;
           color:var(--muted); font-size:13px; aspect-ratio:var(--ratio, 2 / 3); }
   footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
@@ -6500,6 +6505,7 @@ COMPARE_PAGE = r"""<!doctype html>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
       <button onclick="hideNames()" id="hide" style="display:none" title="Blind again: the letters lose their names, and you can pick again">Hide the names again</button>
       <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button></div>
+    <ol id="steps" style="display:none"></ol>
     <div class="muted" id="key" style="margin-top:6px"></div>
     <div id="tally" style="margin-top:6px; font-size:14px"></div>
     <div class="muted" id="saved" style="margin-top:4px"></div>
@@ -6547,14 +6553,26 @@ function draw(st) {
   document.getElementById("save").style.display = n ? "" : "none";
   // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
   const picking = c.blind && !c.names;
-  document.getElementById("key").textContent = picking ? "Blind: the letters are in a random order. Click the best image in each " +
-    "row (⤢ opens it full size), then press “Show which is which”: from then on the picks stay as they are. “Save as one " +
-    "image” keeps it blind and leaves your picks off; the images in your folder carry their settings." +
+  document.getElementById("key").textContent = picking ? "The letters A, B, C… are the encoders in a random order. " +
+    "\u201cSave as one image\u201d keeps it blind and leaves your picks off; the images in your folder carry their settings." +
     (c.peeked ? " (The names were shown once in between, so this is no longer fully blind.)" : "") : "";
   const picks = c.picks || {}, tally = {};
   c.letters.forEach(l => tally[l] = 0);
   Object.values(picks).forEach(l => tally[l] = (tally[l] || 0) + 1);
-  const picked = Object.keys(picks).length;
+  const picked = Object.keys(picks).length, left = c.rows.length - picked;
+  // 0.88.4 (the author pressed "Show which is which" too early): the steps in order, and that button only once every
+  // row has a pick
+  const steps = [
+    [state === "done", state === "busy", state === "done" ? "All images are in." : "Wait until all images are in (" + n + " of " + c.total + ")."],
+    [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size; click again to change). " +
+      (left ? (left === 1 ? "1 row" : left + " rows") + " still to pick." : "Every row has a pick.")],
+    [false, !left, "Press \u201cShow which is which\u201d to see which encoder each letter is, and whose picks won."]];
+  const stepsBox = document.getElementById("steps");
+  stepsBox.style.display = picking ? "" : "none";
+  stepsBox.innerHTML = steps.map(([ok, now, t]) => '<li class="' + (ok ? "ok" : now ? "now" : "") + '">' + (ok ? "\u2713 " : "") + esc(t) + "</li>").join("");
+  const rv = document.getElementById("reveal");
+  rv.disabled = picking && left > 0;
+  rv.textContent = picking && left > 0 ? "Show which is which (pick " + left + " more first)" : "Show which is which";
   document.getElementById("tally").innerHTML = !c.blind ? "" : !picked ? (picking ? "" : "No picks were made before the names were shown.") :
     "<b>" + (c.names ? "Your blind picks" : "Your picks") + ":</b> " + c.letters.slice().sort((x, y) => tally[y] - tally[x])
       .map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + tally[l]).join(" &middot; ") +
@@ -6588,6 +6606,7 @@ async function poll() {
 }
 window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
 async function reveal() {
+  if (document.getElementById("reveal").disabled) return;
   if (!confirm("Show which encoder is which letter? Your picks stay as they are from then on (you can hide the names again).")) return;
   try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {}
 }

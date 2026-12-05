@@ -193,6 +193,9 @@ sm.ui_gen_compare_hide()
 st = sm.ui_gen_status()["compare"]
 check(st["names"] is None and st["peeked"] and not pick_refused({"row": rows[0], "letter": "A"}),
       "Hide the names again: blind again, picks can change, and the screen knows the names were seen once")
+check('id="steps"' in C and "rv.disabled = picking && left > 0" in C and "pick \" + left + \" more first" in C
+      and 'if (document.getElementById("reveal").disabled) return;' in C,
+      "0.88.4: the steps in order, and Show which is which stays grey until every row has a pick")
 check('id="hide"' in C and '"gen-compare-hide"' in C and "confirm(" in C and "no longer fully blind" in C
       and "gen-compare-hide" in sm.UI_ACTIONS, "the screen asks before showing the names, and has a button to hide them again")
 sm.ui_gen_compare({"settings": O, "encoders": TES[:2], "seeds": 1, "blind": False})

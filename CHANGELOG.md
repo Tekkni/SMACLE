@@ -5,6 +5,14 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.88.4 - 5 December 2026
+- The comparison's screen shows its steps in order (1. wait until all images are in, 2. pick the best image in each
+  row, 3. show which is which), with the current step in bold and finished ones ticked. "Show which is which" stays
+  grey until every row has a pick ("pick 3 more first"); the author pressed it too early once.
+- Tested: 1 new check (512 in all). In a headless browser against a made-up comparison of 10 rows: the button grey
+  with "pick 10 more first", the steps moving on as rows were picked, the button working once all were picked. Not
+  tested on a real instance or on Windows.
+
 ## 0.88.3 - 3 December 2026
 - The test prompts start with "best quality, score_7, newest, safe," instead of "masterpiece, best quality, safe,",
   after feedback from the community (3 December 2026): leave out "masterpiece", which pulls towards one style, and
