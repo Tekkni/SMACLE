@@ -13,6 +13,7 @@ Version numbers: MAJOR.MINOR.PATCH
   it was: its API could not be tried.
 - Tested: 3 new checks (528 in all), against a made-up Civitai that behaves as described. Not tried in SMACLE
   against the real site, nor on a real instance.
+- Seen by the author on 5 December 2026: the search for "Diving" on civitai.red now finds Diving-Anima.
 
 ## 0.89.4 - 5 December 2026
 - On the comparison's screen an image opens full size floating over the page, as in SMACLE Generate, instead of in a
