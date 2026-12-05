@@ -5,6 +5,14 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.89.1 - 5 December 2026
+- Fixed (the author): several links pasted into the model list's box at once gave "Unexpected problem: URL can't
+  contain control characters". Now each link (separated by spaces or new lines, at most 20) is added in turn, and
+  the message names each result.
+- Tested: reproduced first with a made-up Hugging Face answer (two links became one model with a space in its link);
+  3 new checks in `tests/test_gguf.py` (521 in all): three Anima base links at once become three models, each in the
+  folder its link names. Not tested on a real instance.
+
 ## 0.89.0 - 5 December 2026
 - **Compare checkpoints** as well as text encoders (the author: "one prompt through all checkpoints, against the base
   Anima"). The Compare card has a choice at the top, text encoders or checkpoints; with checkpoints everything else

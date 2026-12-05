@@ -146,4 +146,24 @@ check(sm.gguf_commit() == PIN, "anything but a plain commit id in the settings i
 check("ggufLatest()" in sm.UI_PAGE and 'id="gguf-latest"' in sm.UI_PAGE and "gguf-latest" in sm.UI_ACTIONS
       and "gguf-use" in sm.UI_ACTIONS and sm.GGUF_API.endswith("/city96/ComfyUI-GGUF/commits/main"),
       "the main screen has the button, next to the tick box")
+
+# 0.89.1 (the author pasted three links in one go and got "URL can't contain control characters"): each is added
+sm.set_settings(models=[])
+three = ("https://huggingface.co/x/y/resolve/main/split_files/diffusion_models/anima-base-v1.0.safetensors "
+         "https://huggingface.co/x/y/resolve/main/split_files/text_encoders/qwen_3_06b_base.safetensors\n"
+         "https://huggingface.co/x/y/resolve/main/split_files/vae/qwen_image_vae.safetensors")
+said = sm.ui_models_add({"link": three})
+names = [m["filename"] for m in sm.load_settings()["models"]]
+check(names == ["anima-base-v1.0.safetensors", "qwen_3_06b_base.safetensors", "qwen_image_vae.safetensors"]
+      and not any(" " in m["url"] for m in sm.load_settings()["models"]) and said.count("Added:") == 3,
+      "three links pasted at once, with a space and a new line between them: three models, each with its own link: %r" % names)
+check({m["filename"]: m["category"] for m in sm.load_settings()["models"]}
+      == {"anima-base-v1.0.safetensors": "StableDiffusion", "qwen_3_06b_base.safetensors": "TextEncoders",
+          "qwen_image_vae.safetensors": "VAE"}, "and each lands in the folder its link names")
+try:
+    sm.ui_models_add({"link": " ".join(["https://huggingface.co/x/y/resolve/main/m%d.safetensors" % i for i in range(21)])})
+    too_many = False
+except sm.UiError:
+    too_many = True
+check(too_many, "more than 20 links at once: refused")
 finish()

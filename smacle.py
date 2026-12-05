@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.89.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.89.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -4584,8 +4584,28 @@ def _version_of(m):
     return int(found.group(1)) if found else 0
 
 
+MAX_LINKS_AT_ONCE = 20
+
+
 def ui_models_add(body):
-    entry = resolve_model(body.get("link"))
+    """One link, or several pasted at once (0.89.1, the author: three links in one go gave "URL can't contain control
+    characters"): separated by spaces or new lines, each added in turn."""
+    links = str(body.get("link") or "").split()
+    if len(links) > 1:
+        if len(links) > MAX_LINKS_AT_ONCE:
+            raise UiError("That is %d links; add at most %d at a time." % (len(links), MAX_LINKS_AT_ONCE))
+        said = []
+        for link in links:
+            try:
+                said.append(_models_add_one(link))
+            except UiError as err:
+                said.append("%s: %s" % (link[:80], err))
+        return " · ".join(said)
+    return _models_add_one(links[0] if links else "")
+
+
+def _models_add_one(link):
+    entry = resolve_model(link)
     if not _change_models(lambda models: _append_new(models, entry)):
         return "This model is already in your list."
     print("Models: added %s (%s, %.2f GB) to the list." % (entry["filename"], entry["category"], entry["size"] / 1e9))
