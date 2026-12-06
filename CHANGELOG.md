@@ -35,6 +35,9 @@ Version numbers: MAJOR.MINOR.PATCH
   2 seeds): the card's two lists and its count, the grid's blocks (A1 B1 C1, A2 ...), picks, both tallies before and
   after Show which is which, no script errors. Not tested on a real instance or on Windows. The contact sheet is as
   before (columns side by side, without the gap between blocks).
+- Seen by the author on 6 December 2026 on a real instance (4 checkpoints x 4 text encoders, 2 seeds, 32 images):
+  the card, the grid in blocks, picks, both tallies and Show which is which worked. Layout points are parked in
+  CLAUDE.md ("Layout (and related)").
 
 ## 0.89.5 - 5 December 2026
 - Fixed (reported on Discord): searching Civitai from SMACLE did not find models that Civitai marks as NSFW, such as
