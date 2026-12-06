@@ -5,6 +5,19 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.93.0 - 6 December 2026
+- Changed (the author: "not how I meant it; I would like to set several crosses"): a cross now goes on the spot of
+  what is off, as many per image as wanted, instead of one big cross over the whole image. In the comparison's
+  full-size view a click on the image puts a cross there; a click on a cross takes it away; X takes the last one of
+  that image away. Under the image the number of crosses; in the grid the crosses small on the same spots; the tally
+  counts crosses (per letter, and per checkpoint and per text encoder in a crossed comparison). Each cross is kept with
+  its place (x and y from 0 to 1), for talking a comparison over later. The ✗ button in the grid is gone. Kept like the
+  picks: fixed once the names of a blind comparison are shown; still not on the contact sheet. The caption and keys
+  under the full-size image now wrap to its width instead of widening the panel.
+- Tested: the checks for crosses rewritten (550 in all); in a headless browser three crosses clicked onto an image,
+  stored at the clicked spots, one taken away by a click and one with X, the next image without crosses, the grid and
+  the tally right, no script errors. Not tested on a real instance or on Windows.
+
 ## 0.92.3 - 6 December 2026
 - Fixed (seen by the author on a real instance): under the image SMACLE Generate said "last image 0.8 s" for 35 steps
   that took about 15 s. A short progress after sampling started the clock again. "Last image" now counts the whole job

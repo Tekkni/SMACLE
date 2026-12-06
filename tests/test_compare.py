@@ -324,13 +324,17 @@ sent.clear()
 r = sm.ui_gen_compare({"settings": O, "what": "both", "checkpoints": CK4, "encoders": TE4, "seeds": 1})
 st = sm.ui_gen_status()["compare"]
 row, (l1, l2) = st["rows"][0]["key"], st["letters"][:2]
-check(st["flaws"] == [], "a new comparison has no crosses")
-sm.ui_gen_compare_flaw({"row": row, "letter": l1})
-sm.ui_gen_compare_flaw({"row": row, "letter": l2})
-sm.ui_gen_compare_flaw({"row": row, "letter": l2})
-check(sm.ui_gen_status()["compare"]["flaws"] == [row + "|" + l1], "X toggles a cross on one image, the status has it")
-
-
+check(st["flaws"] == {}, "a new comparison has no crosses")
+# 0.93.0 (the author: "I would like to set several crosses"): crosses on the spot of the flaw, as many as wanted
+sm.ui_gen_compare_flaw({"row": row, "letter": l1, "x": 0.25, "y": 0.5})
+sm.ui_gen_compare_flaw({"row": row, "letter": l1, "x": 0.75, "y": 0.1})
+sm.ui_gen_compare_flaw({"row": row, "letter": l2, "x": 0.5, "y": 0.5})
+check(sm.ui_gen_status()["compare"]["flaws"] == {row + "|" + l1: [[0.25, 0.5], [0.75, 0.1]], row + "|" + l2: [[0.5, 0.5]]},
+      "several crosses per image, each at its own spot")
+sm.ui_gen_compare_flaw({"row": row, "letter": l1, "remove": 0})
+sm.ui_gen_compare_flaw({"row": row, "letter": l2, "undo": True})
+check(sm.ui_gen_status()["compare"]["flaws"] == {row + "|" + l1: [[0.75, 0.1]]},
+      "a click on a cross removes it, X removes the last one; an image without crosses drops out")
 def flaw_why(body):
     try:
         sm.ui_gen_compare_flaw(body)
@@ -339,14 +343,17 @@ def flaw_why(body):
         return str(err)
 
 
-check("Unknown row" in flaw_why({"row": "9/9", "letter": l1}) and "Unknown" in flaw_why({"row": row, "letter": "Z9"}),
-      "a cross only on an image of this comparison")
+check("Unknown row" in flaw_why({"row": "9/9", "letter": l1, "x": .5, "y": .5})
+      and "Unknown" in flaw_why({"row": row, "letter": "Z9", "x": .5, "y": .5})
+      and "spot" in flaw_why({"row": row, "letter": l1, "x": 1.5, "y": .5})
+      and "spot" in flaw_why({"row": row, "letter": l1, "x": "a", "y": .5}),
+      "a cross only on an image of this comparison, and inside it")
 sm.ui_gen_compare_reveal()
-check("stay as they are" in flaw_why({"row": row, "letter": l2}), "fixed once the names are shown, like the picks")
+check("stay as they are" in flaw_why({"row": row, "letter": l2, "x": .5, "y": .5}), "fixed once the names are shown, like the picks")
 r = sm.ui_gen_compare({"settings": O, "what": "checkpoints", "checkpoints": CKS[:2], "seeds": 1, "blind": False})
 st = sm.ui_gen_status()["compare"]
-sm.ui_gen_compare_flaw({"row": st["rows"][0]["key"], "letter": "A"})
-check(sm.ui_gen_status()["compare"]["flaws"] == [st["rows"][0]["key"] + "|A"], "in a comparison that is not blind, crosses work too")
+sm.ui_gen_compare_flaw({"row": st["rows"][0]["key"], "letter": "A", "x": 0.1, "y": 0.9})
+check(sm.ui_gen_status()["compare"]["flaws"] == {st["rows"][0]["key"] + "|A": [[0.1, 0.9]]}, "in a comparison that is not blind, crosses work too")
 check("gen-compare-flaw" in sm.UI_ACTIONS and "function lbKey" in C and "ArrowRight" in C and "shiftKey" in C
-      and "ctrlKey" in C and '"x"' in C and "Flaws" in C, "the screen: keys in the full-size view, X for a cross, a tally of crosses")
+      and "ctrlKey" in C and '"x"' in C and "Flaws" in C and "function lbClickImage" in C and "contentRect" in C, "the screen: keys in the full-size view, X for a cross, a tally of crosses")
 finish()
