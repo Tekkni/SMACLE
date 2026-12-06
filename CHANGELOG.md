@@ -13,6 +13,7 @@ Version numbers: MAJOR.MINOR.PATCH
   it/s; 15.5 s in all, on RTX PRO 4000 Blackwell, 832x1216, er_sde/simple, attention sage, model ..." in terminal.txt.
 - Tested: reproduced first with a made-up ComfyUI and clock (0.8 s), then 2 new checks pass (549 in all). Not yet
   seen on a real instance after the fix.
+- Seen by the author on 6 December 2026 after the fix: "last image 15.4 s" under a new image on a real instance.
 
 ## 0.92.2 - 6 December 2026
 - New test prompt "Overlap" in the Compare card, among those for checkpoints (the author's wish): where things touch,
