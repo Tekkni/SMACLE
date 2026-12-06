@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.90.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.90.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -8078,15 +8078,21 @@ function compareOpen() {
       "VAE, sampler, scheduler, steps, CFG, size, prompts and seeds; one image each."
     : "Tick 2 to 4 checkpoints and 2 to 4 text encoders: every checkpoint is made with every encoder, the rest from this " +
       "screen. In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
-  document.getElementById("cmp-tip").textContent = what === "encoders"
-    ? "Tip: tick the text encoder the model was made with as well, as a reference. Encoders of one kind often differ " +
-      "only a little; several prompts and seeds show it better than one image."
-    : "Tip: tick the base model as well (for Anima: Anima's own checkpoint), as a reference, and use the base model's " +
-      "settings above. For Anima its model card gives er_sde, 30 to 50 steps, CFG 4 to 5, with qwen_3_06b_base and " +
-      "qwen_image_vae, and as negative prompt: \u201cworst quality, low quality, score_1, score_2, score_3, artist name, " +
-      "blurry, jpeg artifacts, chromatic aberration\u201d (put it in the Negative prompt box yourself: SMACLE adds " +
-      "nothing to a prompt); comparisons of Anima checkpoints use the scheduler simple. Turbo or distilled checkpoints " +
-      "want their own steps and CFG: compare those apart." + (what === "both" ? " Crossing grows fast: 4 \u00d7 4 is 16 images per prompt and seed." : "");
+  // 0.90.1 (the author: "a bit of a wall of text"): the tip in short blocks, the settings in bold, the negative prompt
+  // selected whole with one click
+  const tipPart = html => '<div style="margin-top:6px">' + html + "</div>";
+  document.getElementById("cmp-tip").innerHTML = what === "encoders"
+    ? "<b>Tip:</b> tick the text encoder the model was made with as well, as a reference." +
+      tipPart("Encoders of one kind often differ only a little; several prompts and seeds show it better than one image.")
+    : "<b>Tip:</b> tick the <b>base model</b> as well (for Anima: Anima's own checkpoint), as a reference, and use the " +
+      "base model's settings above." +
+      tipPart("<b>Anima's model card:</b> sampler <b>er_sde</b>, <b>30 to 50</b> steps, CFG <b>4 to 5</b>, text encoder " +
+        "<b>qwen_3_06b_base</b>, VAE <b>qwen_image_vae</b>. Comparisons of Anima checkpoints use the scheduler <b>simple</b>.") +
+      tipPart("<b>Negative prompt</b> from the model card (put it in the Negative prompt box yourself: SMACLE adds " +
+        'nothing to a prompt; one click selects it all):<br><code style="user-select:all; overflow-wrap:anywhere">worst quality, ' +
+        "low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration</code>") +
+      tipPart("<b>Turbo or distilled</b> checkpoints want their own steps and CFG: compare those apart.") +
+      (what === "both" ? tipPart("<b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed.") : "");
   const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
   const kind = what === "encoders" ? "encoders" : "checkpoints";
   const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === kind), other = tests.filter(x => x[2] !== kind);

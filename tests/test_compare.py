@@ -206,7 +206,7 @@ except sm.UiError:
     hide_refused = True
 check(hide_refused, "nor names to hide")
 check('id="cmp-screen" checked' in G and 'id="cmp-tests"' in G and 'id="cmp-own"' in G and "comparePrompts()" in G
-      and "opts.compare_tests" in G and "Tip: tick the text encoder the model was made with" in G and "at most 64" in G,
+      and "opts.compare_tests" in G and "<b>Tip:</b> tick the text encoder the model was made with" in G and "user-select:all" in G and "at most 64" in G,
       "Generate's card: the prompt above, the test prompts, own prompts, the tip, and the limit before starting")
 check('"gen-compare-pick"' in C and "pick(" in C and "leaves your picks off" in C and 'id="legend"' in C and "Your blind picks" in C
       and "c.rows.forEach" in C and "c.legend" in C and "gen-compare-pick" in sm.UI_ACTIONS,

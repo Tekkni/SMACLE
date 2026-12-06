@@ -5,6 +5,13 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.90.1 - 6 December 2026
+- The tip in the Compare card reads more easily (the author: "a bit of a wall of text"): short blocks with space
+  between them, the settings from Anima's model card in bold, and the negative prompt on a line of its own, selected
+  whole with one click. The words are the same.
+- Tested: the check for the card's text adjusted (536 in all); looked at in a headless browser, light and dark, no
+  script errors. Not tested on Windows.
+
 ## 0.90.0 - 6 December 2026
 - New (the author's wish): compare checkpoints and text encoders crossed, in one go. Under Compare in SMACLE Generate
   a third choice, "both, crossed", shows both lists; tick 2 to 4 checkpoints and 2 to 4 text encoders, and every
