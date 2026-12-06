@@ -309,6 +309,9 @@ included; none needs picking up at once.
 - In a crossed comparison "pick N more first" was read as one pick per block (the author, 6 Dec); a pick is per row
   (prompt and seed), the best of all its images. Clearer wording there, for example "Click the best of the 16 in
   each row (2 rows still to pick)".
+- The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
+  Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
+  stacked), so the images can be larger; perhaps a choice between side by side and stacked.
 
 ## Tests
 
