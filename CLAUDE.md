@@ -318,6 +318,10 @@ included; none needs picking up at once.
   as those say the most; perhaps as a small table.
 - "Get models from Civitai" in SMACLE Generate gets very long (the author, 6 Dec): make it foldable, like the other
   folded sections.
+- When ComfyUI hands back an earlier result for exactly the same job (same prompt, settings and seed, for example
+  after dropping an image on Generate; seen 6 Dec: "Prompt executed in 0.02 seconds", no steps, so no speed line and
+  no "last image"), say so under the image ("the same as before: ComfyUI gave the earlier result back"), so it does
+  not look like a fault. ComfyUI's caching inferred from its log, not read in its source.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
