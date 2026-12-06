@@ -5,6 +5,20 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.90.0 - 6 December 2026
+- New (the author's wish): compare checkpoints and text encoders crossed, in one go. Under Compare in SMACLE Generate
+  a third choice, "both, crossed", shows both lists; tick 2 to 4 checkpoints and 2 to 4 text encoders, and every
+  checkpoint is made with every encoder (each checkpoint loaded once), with the same prompts and seeds. In the grid a
+  letter is a checkpoint and a digit an encoder, each in its own random order when blind: C2 is checkpoint C with
+  encoder 2. One block per encoder, with a gap between the blocks. Your picks are added up per pair and also per
+  checkpoint and per encoder, so you see whether the checkpoint or the encoder made the difference. "Show which is
+  which" names every letter and digit. Ticks carry over between the three choices. At most 4 of each, and at most 64
+  images, as before.
+- Tested: 8 new checks (536 in all). In a headless browser against a made-up crossed comparison (3 x 3, 2 prompts,
+  2 seeds): the card's two lists and its count, the grid's blocks (A1 B1 C1, A2 ...), picks, both tallies before and
+  after Show which is which, no script errors. Not tested on a real instance or on Windows. The contact sheet is as
+  before (columns side by side, without the gap between blocks).
+
 ## 0.89.5 - 5 December 2026
 - Fixed (reported on Discord): searching Civitai from SMACLE did not find models that Civitai marks as NSFW, such as
   "Diving-Anima", even on civitai.red. Civitai's search leaves those out unless it is asked for them (checked against

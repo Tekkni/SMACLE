@@ -270,10 +270,52 @@ check("at least two checkpoints" in ck_why({"what": "checkpoints", "checkpoints"
       and "at most 6 text encoders" in ck_why({"encoders": ["e%d" % i for i in range(7)]}) and not sent,
       "too few or too many checkpoints, or something else to compare: refused, nothing sent")
 check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: how they look" in G
-      and "[what]: items" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G
+      and "crossed.checkpoints" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G
       and "score_1, score_2, score_3, artist name, " in G and "chromatic aberration" in G and "SMACLE adds " in G,
       "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
 check("function showBig(url)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("showBig(") == 3,
       "0.89.4: full size floats over the comparison's screen, as in Generate, instead of opening a tab")
 check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
+# 0.90.0 (the author, 6 December 2026: "it would be nice if these worked together"): checkpoints and text encoders
+# crossed, at most 4 x 4; a letter per checkpoint and a digit per encoder ("C2"), one block per encoder
+CK4, TE4 = CKS[:3], TES[:2]
+sent.clear()
+said.clear()
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+try:
+    r = sm.ui_gen_compare({"settings": O, "what": "both", "checkpoints": CK4, "encoders": TE4, "seeds": 2})
+finally:
+    builtins.print = orig
+got = [(g["1"]["inputs"]["ckpt_name"], g["11"]["inputs"]["clip_name"], g["6"]["inputs"]["seed"]) for g in sent]
+check(r["queued"] == 12 and got == [(ck, te, s) for ck in CK4 for te in TE4 for s in (1000, 1001)],
+      "3 checkpoints x 2 encoders x 2 seeds: 12 jobs, each checkpoint loaded once, every pair with the same seeds")
+st = sm.ui_gen_status()["compare"]
+check(st["what"] == "both" and st["names"] is None and st["axes"] is None
+      and st["letters"] == ["A1", "B1", "C1", "A2", "B2", "C2"], "blind: codes such as C2, in one block per encoder")
+pair = {}
+ids = sorted((pid for pid, t in sm._gen["cmp"].items() if t["run"] == r["run"]), key=lambda x: int(x[1:]))
+for g, pid in zip(sent, ids):
+    pair.setdefault((g["1"]["inputs"]["ckpt_name"], g["11"]["inputs"]["clip_name"]), set()).add(sm._gen["cmp"][pid]["letter"])
+codes = {k: next(iter(v)) for k, v in pair.items() if len(v) == 1}
+check(len(codes) == 6 and len({c[0] for c in codes.values()}) == 3
+      and all(codes[(ck, TE4[0])][0] == codes[(ck, TE4[1])][0] for ck in CK4)
+      and all(codes[(CK4[0], te)][1] == codes[(CK4[2], te)][1] for te in TE4),
+      "a checkpoint keeps its letter with every encoder, an encoder its digit with every checkpoint")
+rv = sm.ui_gen_compare_reveal()
+check(all(rv["axes"][code[0]] == ck and rv["axes"][code[1]] == te and rv["names"][code] == ck + " + " + te
+          for (ck, te), code in codes.items()) and sm.ui_gen_status()["compare"]["axes"] == rv["axes"],
+      "Show which is which: every letter and digit named, and each pair")
+check(any("comparing 3 checkpoints x 2 text encoders over 1 prompt(s) and 2 seed(s)" in s for s in said)
+      and not any("a secret prompt text" in s for s in said), "the log names the crossed comparison, never the prompt")
+sent.clear()
+check("at most 4 checkpoints" in ck_why({"what": "both", "checkpoints": ["c%d" % i for i in range(5)], "encoders": TE4})
+      and "at most 4 text encoders" in ck_why({"what": "both", "checkpoints": CK4, "encoders": ["e%d" % i for i in range(5)]})
+      and "at least two text encoders" in ck_why({"what": "both", "checkpoints": CK4, "encoders": TE4[:1]})
+      and "at least two checkpoints" in ck_why({"what": "both", "checkpoints": CK4[:1], "encoders": TE4})
+      and "at most 64" in ck_why({"what": "both", "checkpoints": ["c%d" % i for i in range(4)],
+                                  "encoders": ["e%d" % i for i in range(4)], "seeds": 4, "tests": ["Colours"]})
+      and not sent, "crossed: 2 to 4 of each, and at most 64 images; otherwise refused, nothing sent")
+check('id="cmp-what-both"' in G and "data-kind" in G and "crossed.encoders" in G,
+      "Generate's card: a third choice, both lists ticked at once")
+check("c.axes" in C and "Per checkpoint" in C and "Per text encoder" in C, "the comparison's screen tallies per checkpoint and per encoder")
 finish()

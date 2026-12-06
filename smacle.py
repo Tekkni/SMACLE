@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.89.5"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.90.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3104,6 +3104,10 @@ COMPARE_MAX_IMAGES = 64
 # model for comparability and give turbo/distilled ones their own steps and CFG (SOURCE_REFERENCES 77-78).
 COMPARE_MAX_CHECKPOINTS = 12
 COMPARE_LETTERS = "ABCDEFGHIJKL"
+# 0.90.0 (the author, 6 December 2026: "it would be nice if these worked together"): checkpoints and text encoders
+# crossed, every checkpoint with every encoder. A letter per checkpoint and a digit per encoder ("C2"), so a pick says
+# both; at most 4 of each, as 16 images in a row is about what a person can still judge fairly.
+COMPARE_MAX_CROSS = 4
 TURBO_WORDS = ("turbo", "lightning", "dmd", "dmd2", "distill", "distilled", "lcm", "schnell")   # a hint, never a block
 # Test prompts that ship with SMACLE (rule 5 allows default helper prompts; they go in only when ticked, and the card
 # shows each one in full). Each tests one thing a text encoder has to understand, after the categories of
@@ -3171,31 +3175,44 @@ def _compare_prompts(body, o):
     return rows
 
 
-def ui_gen_compare(body):
-    o = dict(body.get("settings") or {})
-    what = body.get("what") or "encoders"
-    if what not in ("encoders", "checkpoints"):
-        raise UiError("Compare text encoders or checkpoints.")
-    word, field = ("text encoders", "text_encoder") if what == "encoders" else ("checkpoints", "model")
-    most = COMPARE_MAX_ENCODERS if what == "encoders" else COMPARE_MAX_CHECKPOINTS
+def _compare_items(body, what, word, least, most):
     items = []
     for e in body.get(what) or []:
         if isinstance(e, str) and e and e not in items:
             items.append(e)
-    if len(items) < 2:
+    if len(items) < least:
         raise UiError("Tick at least two %s to compare." % word)
     if len(items) > most:
         raise UiError("Compare at most %d %s at a time." % (most, word))
+    return items
+
+
+def ui_gen_compare(body):
+    o = dict(body.get("settings") or {})
+    what = body.get("what") or "encoders"
+    if what not in ("encoders", "checkpoints", "both"):
+        raise UiError("Compare text encoders or checkpoints.")
+    if what == "both":
+        cks = _compare_items(body, "checkpoints", "checkpoints", 2, COMPARE_MAX_CROSS)
+        tes = _compare_items(body, "encoders", "text encoders", 2, COMPARE_MAX_CROSS)
+        word = "checkpoints or text encoders"
+    elif what == "encoders":
+        tes = _compare_items(body, "encoders", "text encoders", 2, COMPARE_MAX_ENCODERS)
+        cks, word = [o.get("model")], "text encoders"
+    else:
+        cks = _compare_items(body, "checkpoints", "checkpoints", 2, COMPARE_MAX_CHECKPOINTS)
+        tes, word = [o.get("text_encoder")], "checkpoints"
     try:
         count = int(body.get("seeds", COMPARE_MAX_SEEDS))
     except (TypeError, ValueError):
         count = 0
     if not 1 <= count <= COMPARE_MAX_SEEDS:
         raise UiError("Choose 1 to %d seeds." % COMPARE_MAX_SEEDS)
-    o.update({field: items[0]}, batch_size=1, batch_count=1)
+    o.update({k: v for k, v in (("model", cks[0]), ("text_encoder", tes[0])) if v is not None}, batch_size=1, batch_count=1)
     _check_gen_settings(o)
     prompts = _compare_prompts(body, o)
-    total = len(items) * len(prompts) * count
+    pairs = [(ck, te) for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
+    total = len(pairs) * len(prompts) * count
     if total > COMPARE_MAX_IMAGES:
         raise UiError("That is %d images; one comparison makes at most %d. Choose fewer %s, prompts or seeds."
                       % (total, COMPARE_MAX_IMAGES, word))
@@ -3209,30 +3226,51 @@ def ui_gen_compare(body):
     rows = [{"key": "%d/%d" % (pi, seed), "label": label, "seed": seed}
             for pi, (label, _text) in enumerate(prompts) for seed in seeds]
     blind = bool(body.get("blind", True))
-    order = list(items)
+    ck_order, te_order = list(cks), list(tes)
     if blind:
-        secrets.SystemRandom().shuffle(order)
-    letters = {te: COMPARE_LETTERS[order.index(te)] for te in items}
+        secrets.SystemRandom().shuffle(ck_order)
+        secrets.SystemRandom().shuffle(te_order)
+    if what == "both":
+        axes = {COMPARE_LETTERS[ck_order.index(ck)]: ck for ck in cks}
+        axes.update({str(te_order.index(te) + 1): te for te in tes})
+        code = {(ck, te): COMPARE_LETTERS[ck_order.index(ck)] + str(te_order.index(te) + 1) for ck, te in pairs}
+        names = {code[(ck, te)]: ck + " + " + te for ck, te in pairs}
+    else:
+        axes = None
+        code = {(ck, te): COMPARE_LETTERS[(ck_order.index(ck) if what == "checkpoints" else te_order.index(te))]
+                for ck, te in pairs}
+        names = {code[(ck, te)]: (ck if what == "checkpoints" else te) for ck, te in pairs}
     run = secrets.token_hex(4)
     with _gen_lock:
         _gen.update(error=None, value=0, max=0)
         _compare.clear()
         _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=rows, picks={}, what=what,
-                        names={letter: te for te, letter in letters.items()},
+                        names=names, axes=axes,
                         # the shipped test prompts used, to show under the grid; never a user's own prompt
                         legend={label: text for label, text in prompts if (label, text) in COMPARE_TESTS})
     n = 0
-    for te in items:                  # one after the other: each encoder or checkpoint is loaded once, not per image
+    for ck, te in pairs:
         for pi, (_label, text) in enumerate(prompts):
             for seed in seeds:
                 n += 1
-                _queue_job(dict(o, positive=text, **{field: te}), seed, n,
-                           cmp={"run": run, "seed": seed, "letter": letters[te], "row": "%d/%d" % (pi, seed)})
-    print("Generate: comparing %d %s over %d prompt(s) and %d seed(s): %d job(s) sent to ComfyUI (%s%s)."
-          % (len(items), word, len(prompts), count, n,
-             ("model " + o["model"]) if what == "encoders" else ("text encoder " + (o.get("text_encoder") or "built in")),
-             "; blind" if blind else ""))
+                job = dict(o, positive=text)
+                job.update({k: v for k, v in (("model", ck), ("text_encoder", te)) if v is not None})
+                _queue_job(job, seed, n,
+                           cmp={"run": run, "seed": seed, "letter": code[(ck, te)], "row": "%d/%d" % (pi, seed)})
+    if what == "both":
+        print("Generate: comparing %d checkpoints x %d text encoders over %d prompt(s) and %d seed(s): %d job(s) sent to "
+              "ComfyUI%s." % (len(cks), len(tes), len(prompts), count, n, " (blind)" if blind else ""))
+    else:
+        print("Generate: comparing %d %s over %d prompt(s) and %d seed(s): %d job(s) sent to ComfyUI (%s%s)."
+              % (len(names), word, len(prompts), count, n,
+                 ("model " + o["model"]) if what == "encoders" else ("text encoder " + (o.get("text_encoder") or "built in")),
+                 "; blind" if blind else ""))
     return {"queued": n, "run": run}
+
+
+def _compare_order(code):
+    """The order of the grid's columns: for a crossed comparison one block per encoder (A1 B1 C1, A2 B2 C2)."""
+    return (code[1:], code[0]) if len(code) > 1 else ("", code)
 
 
 def ui_gen_compare_reveal():
@@ -3241,7 +3279,7 @@ def ui_gen_compare_reveal():
         if not _compare:
             raise UiError("There is no comparison to show.")
         _compare["revealed"] = True
-        return {"names": dict(_compare["names"])}
+        return {"names": dict(_compare["names"]), "axes": dict(_compare["axes"]) if _compare.get("axes") else None}
 
 
 def ui_gen_compare_hide():
@@ -3429,13 +3467,16 @@ def ui_gen_status():
                 "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
                 "compare": ({"run": _compare["run"], "seeds": _compare["seeds"], "blind": _compare["blind"],
-                             "total": _compare["total"], "letters": sorted(_compare["names"]),
+                             "total": _compare["total"], "letters": sorted(_compare["names"], key=_compare_order),
                              "rows": _compare["rows"], "picks": dict(_compare["picks"]), "legend": dict(_compare["legend"]),
                              "what": _compare.get("what", "encoders"),
                              # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
                              "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]),
                              "peeked": bool(_compare.get("peeked")),
-                             "names": dict(_compare["names"]) if _compare["revealed"] else None} if _compare else None),
+                             "names": dict(_compare["names"]) if _compare["revealed"] else None,
+                             # 0.90.0: a crossed comparison's letters and digits, by name, once shown
+                             "axes": dict(_compare["axes"]) if _compare["revealed"] and _compare.get("axes") else None}
+                            if _compare else None),
                 "notices_seen": [n for n in load_settings().get("notices_seen", []) if n in NOTICES]}
 
 
@@ -6623,8 +6664,9 @@ function draw(st) {
   document.getElementById("save").style.display = n ? "" : "none";
   // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
   const picking = c.blind && !c.names;
-  const thing = c.what === "checkpoints" ? "checkpoint" : "encoder";
-  document.getElementById("key").textContent = picking ? "The letters A, B, C… are the " + thing + "s in a random order. " +
+  const thing = c.what === "checkpoints" ? "checkpoint" : "encoder", both = c.what === "both";
+  document.getElementById("key").textContent = picking ? (both ? "A letter is a checkpoint and a digit a text encoder, each in a " +
+    "random order: C2 is checkpoint C with encoder 2. One block per encoder. " : "The letters A, B, C… are the " + thing + "s in a random order. ") +
     "\u201cSave as one image\u201d keeps it blind and leaves your picks off; the images in your folder carry their settings." +
     (c.peeked ? " (The names were shown once in between, so this is no longer fully blind.)" : "") : "";
   const picks = c.picks || {}, tally = {};
@@ -6637,7 +6679,7 @@ function draw(st) {
     [state === "done", state === "busy", state === "done" ? "All images are in." : "Wait until all images are in (" + n + " of " + c.total + ")."],
     [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size; click again to change). " +
       (left ? (left === 1 ? "1 row" : left + " rows") + " still to pick." : "Every row has a pick.")],
-    [false, !left, "Press \u201cShow which is which\u201d to see which " + thing + " each letter is, and which won your picks."]];
+    [false, !left, "Press \u201cShow which is which\u201d to see which " + (both ? "checkpoint and encoder each code is" : thing + " each letter is") + ", and which won your picks."]];
   const stepsBox = document.getElementById("steps");
   stepsBox.style.display = picking ? "" : "none";
   stepsBox.innerHTML = steps.map(([ok, now, t]) => '<li class="' + (ok ? "ok" : now ? "now" : "") + '">' + (ok ? "\u2713 " : "") + esc(t) + "</li>").join("");
@@ -6647,20 +6689,31 @@ function draw(st) {
   document.getElementById("tally").innerHTML = !c.blind ? "" : !picked ? (picking ? "" : "No picks were made before the names were shown.") :
     "<b>" + (c.names ? "Your blind picks" : "Your picks") + ":</b> " + c.letters.slice().sort((x, y) => tally[y] - tally[x])
       .map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + tally[l]).join(" &middot; ") +
-    ' <span class="muted">(' + picked + " of " + c.rows.length + " rows)</span>";
+    ' <span class="muted">(' + picked + " of " + c.rows.length + " rows)</span>" + (both ? axisTally(c, picks) : "");
+  // 0.90.0: in a crossed comparison a gap before each new encoder's block
+  const gap = l => both && c.letters.indexOf(l) > 0 && c.letters[c.letters.indexOf(l) - 1].slice(1) !== l.slice(1) ? ' style="padding-left:22px"' : "";
   const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
   const cell = (row, l) => { const r = done[row.key + "|" + l];
-    if (!r) return '<td><div class="wait">…</div></td>';
+    if (!r) return "<td" + gap(l) + '><div class="wait">…</div></td>';
     const on = picks[row.key] === l, url = imgUrl(r);
-    if (!picking) return '<td><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
+    if (!picking) return "<td" + gap(l) + '><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
       '<img src="' + url + '" onload="ratio(this)" title="Full size" onclick="showBig(this.src)"></div></td>';
-    return '<td><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
+    return "<td" + gap(l) + '><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
       '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(\'' + esc(row.key) + "','" + esc(l) + '\')">' +
       '<a class="full" href="' + url + '" title="Full size" onclick="showBig(this.href); return false;">⤢</a></div></td>'; };
-  document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px">' + head(l) + "</th>").join("") + "</tr>" +
+  document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px' + (gap(l) ? "; padding-left:22px" : "") + '">' + head(l) + "</th>").join("") + "</tr>" +
     c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + "</td>" +
       c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
   document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
+}
+// 0.90.0: in a crossed comparison the picks also added up per checkpoint (letter) and per text encoder (digit)
+function axisTally(c, picks) {
+  const per = (pos, label) => { const t = {};
+    c.letters.forEach(l => t[l[pos]] = 0);
+    Object.values(picks).forEach(l => t[l[pos]] = (t[l[pos]] || 0) + 1);
+    return "<br><b>" + label + ":</b> " + Object.keys(t).sort((x, y) => t[y] - t[x] || (x < y ? -1 : 1))
+      .map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
+  return per(0, "Per checkpoint") + per(1, "Per text encoder");
 }
 function showBig(url) {         // as in SMACLE Generate: as large as the window allows; Esc or a click outside closes
   const box = document.createElement("div");
@@ -6691,7 +6744,8 @@ async function poll() {
 window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
 async function reveal() {
   if (document.getElementById("reveal").disabled) return;
-  if (!confirm("Show which " + ((last && last.c.what === "checkpoints") ? "checkpoint" : "encoder") + " is which letter? Your picks stay as they are from then on (you can hide the names again).")) return;
+  const w = last && last.c.what;
+  if (!confirm("Show which " + (w === "both" ? "checkpoint and encoder are behind each code" : (w === "checkpoints" ? "checkpoint" : "encoder") + " is which letter") + "? Your picks stay as they are from then on (you can hide the names again).")) return;
   try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {}
 }
 async function hideNames() { try { await act("gen-compare-hide"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
@@ -7175,7 +7229,9 @@ GEN_PAGE = r"""<!doctype html>
             <label style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="radio" name="cmp-what"
               id="cmp-what-enc" value="encoders" checked onchange="compareOpen()"> text encoders</label>
             <label style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="radio" name="cmp-what"
-              id="cmp-what-ck" value="checkpoints" onchange="compareOpen()"> checkpoints</label></div>
+              id="cmp-what-ck" value="checkpoints" onchange="compareOpen()"> checkpoints</label>
+            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center" title="Every ticked checkpoint with every ticked text encoder"><input type="radio" name="cmp-what"
+              id="cmp-what-both" value="both" onchange="compareOpen()"> both, crossed</label></div>
           <div class="muted" style="margin:6px 0" id="cmp-intro"></div>
           <div id="cmp-list"></div>
           <div class="muted" style="margin:6px 0 10px" id="cmp-tip"></div>
@@ -7996,24 +8052,32 @@ async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
 // 0.89.0: text encoders or checkpoints; the ticks of each are kept apart
 const cmpTicks = { encoders: new Set(), checkpoints: new Set() };
 let cmpShownWhat = "";
-function compareWhat() { return document.getElementById("cmp-what-ck").checked ? "checkpoints" : "encoders"; }
+function compareWhat() { return document.getElementById("cmp-what-both").checked ? "both" :
+  document.getElementById("cmp-what-ck").checked ? "checkpoints" : "encoders"; }
+// 0.90.0: "both" shows both lists; every tick box carries its kind, so the ticks carry over between the three choices
+function compareTicked(kind) { return [...document.querySelectorAll('#cmp-list input[data-kind="' + kind + '"]:checked')].map(i => i.value); }
 function compareOpen() {
   const what = compareWhat(), list = document.getElementById("cmp-list");
-  if (cmpShownWhat) cmpTicks[cmpShownWhat] = new Set([...list.querySelectorAll("input:checked")].map(i => i.value));
+  ["encoders", "checkpoints"].forEach(k => { if (list.querySelector('input[data-kind="' + k + '"]')) cmpTicks[k] = new Set(compareTicked(k)); });
   cmpShownWhat = what;
-  const names = (opts && (what === "encoders" ? opts.text_encoders : opts.checkpoints)) || [], was = cmpTicks[what];
   const turbo = new RegExp("(^|[^a-z])(" + ((opts && opts.turbo_words) || []).join("|") + ")([^a-z]|$)", "i");
-  list.innerHTML = names.length ? names.map(t => '<label style="display:flex; gap:6px; align-items:flex-start; margin:2px 0">' +
-    '<input type="checkbox" style="flex:none; margin-top:3px" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") +
-    ' onchange="compareEstimate()"><span>' + esc(t) + (what === "checkpoints" && turbo.test(t) ? '<br><span class="muted" ' +
-    'style="font-size:12px">name says turbo or distilled: usually wants its own steps and CFG, often CFG 1</span>' : "") +
-    "</span></label>").join("")
-    : '<span class="muted">No ' + (what === "encoders" ? "text encoders" : "checkpoints") + " on the instance yet.</span>";
+  const one = kind => { const names = (opts && (kind === "encoders" ? opts.text_encoders : opts.checkpoints)) || [], was = cmpTicks[kind];
+    return names.length ? names.map(t => '<label style="display:flex; gap:6px; align-items:flex-start; margin:2px 0">' +
+      '<input type="checkbox" data-kind="' + kind + '" style="flex:none; margin-top:3px" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") +
+      ' onchange="compareEstimate()"><span>' + esc(t) + (kind === "checkpoints" && turbo.test(t) ? '<br><span class="muted" ' +
+      'style="font-size:12px">name says turbo or distilled: usually wants its own steps and CFG, often CFG 1</span>' : "") +
+      "</span></label>").join("")
+      : '<span class="muted">No ' + (kind === "encoders" ? "text encoders" : "checkpoints") + " on the instance yet.</span>"; };
+  const head = t => '<div class="muted" style="margin-top:6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em">' + t + "</div>";
+  list.innerHTML = what === "both" ? head("Checkpoints: A, B, C, D") + one("checkpoints") + head("Text encoders: 1, 2, 3, 4") + one("encoders") : one(what);
   document.getElementById("cmp-intro").textContent = what === "encoders"
     ? "Tick two or more (at most 6). Everything else comes from this screen; every encoder gets the same prompts and the " +
       "same seeds (your seed and the next ones, or random ones with seed -1), one image each."
-    : "Tick two or more (at most 12). Everything else comes from this screen, the same for every checkpoint: text encoder, " +
-      "VAE, sampler, scheduler, steps, CFG, size, prompts and seeds; one image each.";
+    : what === "checkpoints"
+    ? "Tick two or more (at most 12). Everything else comes from this screen, the same for every checkpoint: text encoder, " +
+      "VAE, sampler, scheduler, steps, CFG, size, prompts and seeds; one image each."
+    : "Tick 2 to 4 checkpoints and 2 to 4 text encoders: every checkpoint is made with every encoder, the rest from this " +
+      "screen. In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
   document.getElementById("cmp-tip").textContent = what === "encoders"
     ? "Tip: tick the text encoder the model was made with as well, as a reference. Encoders of one kind often differ " +
       "only a little; several prompts and seeds show it better than one image."
@@ -8022,15 +8086,15 @@ function compareOpen() {
       "qwen_image_vae, and as negative prompt: \u201cworst quality, low quality, score_1, score_2, score_3, artist name, " +
       "blurry, jpeg artifacts, chromatic aberration\u201d (put it in the Negative prompt box yourself: SMACLE adds " +
       "nothing to a prompt); comparisons of Anima checkpoints use the scheduler simple. Turbo or distilled checkpoints " +
-      "want their own steps and CFG: compare those apart.";
+      "want their own steps and CFG: compare those apart." + (what === "both" ? " Crossing grows fast: 4 \u00d7 4 is 16 images per prompt and seed." : "");
   const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
-  const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === what), other = tests.filter(x => x[2] !== what);
-  const one = ([name, text]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
+  const kind = what === "encoders" ? "encoders" : "checkpoints";
+  const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === kind), other = tests.filter(x => x[2] !== kind);
+  const test = ([name, text]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
     'style="flex:none; margin-top:3px" value="' + esc(name) + '"' + (was2.has(name) ? " checked" : "") + ' onchange="compareEstimate()"><span><b>' +
     esc(name) + '</b> <span class="muted">' + esc(text) + "</span></span></label>";
-  const head = t => '<div class="muted" style="margin-top:6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em">' + t + "</div>";
-  box.innerHTML = head(what === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand") +
-    mine.map(one).join("") + head("Also useful") + other.map(one).join("");
+  box.innerHTML = head(kind === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand") +
+    mine.map(test).join("") + head("Also useful") + other.map(test).join("");
   compareEstimate();
 }
 function comparePrompts() {
@@ -8039,23 +8103,22 @@ function comparePrompts() {
            own: document.getElementById("cmp-own").value.split("\n").map(l => l.trim()).filter(Boolean) };
 }
 async function compareEstimate() {
-  const p = comparePrompts(), prompts = (p.screen ? 1 : 0) + p.tests.length + p.own.length;
-  const enc = document.querySelectorAll("#cmp-list input:checked").length, seeds = Number(document.getElementById("cmp-seeds").value);
-  const most = compareWhat() === "encoders" ? 6 : 12;
-  const n = enc * prompts * seeds, el = document.getElementById("cmp-estimate"), go = document.getElementById("cmp-go");
+  const p = comparePrompts(), prompts = (p.screen ? 1 : 0) + p.tests.length + p.own.length, what = compareWhat();
+  const seeds = Number(document.getElementById("cmp-seeds").value), el = document.getElementById("cmp-estimate"), go = document.getElementById("cmp-go");
+  const nck = compareTicked("checkpoints").length, nte = compareTicked("encoders").length;
+  const enc = what === "both" ? nck * nte : what === "encoders" ? nte : nck;
+  const thing = what === "encoders" ? "encoders" : what === "checkpoints" ? "checkpoints" : "pairs";
+  const n = enc * prompts * seeds;
   el.style.color = ""; go.dataset.tooMany = "";
-  if (enc > most) {
-    el.style.color = "var(--warn)"; go.dataset.tooMany = "1"; go.disabled = true;
-    el.textContent = enc + " ticked; one comparison takes at most " + most + ".";
-    return;
-  }
-  if (prompts > 6 || n > 64) {
-    el.style.color = "var(--warn)"; go.dataset.tooMany = "1"; go.disabled = true;
-    el.textContent = prompts > 6 ? prompts + " prompts; one comparison takes at most 6." : enc + " encoders × " + prompts + " prompt(s) × " +
+  const stop = t => { el.style.color = "var(--warn)"; go.dataset.tooMany = "1"; go.disabled = true; el.textContent = t; };
+  if (what === "both" && (nck > 4 || nte > 4)) return stop(nck + " checkpoints and " + nte + " text encoders ticked; crossed takes at most 4 of each.");
+  if (what === "both" && (nck < 2 || nte < 2) && (nck || nte)) { el.textContent = "Tick at least 2 checkpoints and 2 text encoders."; return; }
+  const most = what === "encoders" ? 6 : 12;
+  if (what !== "both" && enc > most) return stop(enc + " ticked; one comparison takes at most " + most + ".");
+  if (prompts > 6 || n > 64)
+    return stop(prompts > 6 ? prompts + " prompts; one comparison takes at most 6." : enc + " " + thing + " \u00d7 " + prompts + " prompt(s) \u00d7 " +
       seeds + " seed(s) = " + n + " images; one comparison makes at most 64. Choose fewer seeds, prompts or " +
-      (compareWhat() === "encoders" ? "encoders." : "checkpoints.");
-    return;
-  }
+      (what === "encoders" ? "encoders." : what === "checkpoints" ? "checkpoints." : "checkpoints or encoders."));
   if (!n) { el.textContent = enc && !prompts ? "Choose at least one prompt." : ""; return; }
   let r = {};
   try { r = await act("gen-compare-estimate"); } catch (e) {}
@@ -8064,15 +8127,16 @@ async function compareEstimate() {
     const sec = n * r.seconds;
     t += ", about " + (sec < 90 ? Math.round(sec) + " s" : Math.round(sec / 60) + " min") +
          (r.price ? " and about $" + (sec / 3600 * r.price).toFixed(2) : "") + " (a guess from your last image, " + r.seconds +
-         " s" + (r.price ? ", at $" + r.price + "/h" : "") + "; loading each " + (compareWhat() === "encoders" ? "encoder" : "checkpoint") + " once comes on top).";
+         " s" + (r.price ? ", at $" + r.price + "/h" : "") + "; loading each " + (what === "encoders" ? "encoder" : "checkpoint") + " once comes on top).";
   } else t += ". Time and cost: a guess is possible after one image.";
   el.textContent = t;
 }
 async function compareStart() {
-  const items = [...document.querySelectorAll("#cmp-list input:checked")].map(i => i.value), what = compareWhat();
+  const what = compareWhat(), crossed = { checkpoints: compareTicked("checkpoints"), encoders: compareTicked("encoders") };
   const tab = window.open("/compare", "smacle-compare");     // opened now, while the click still counts as yours
   try {
-    await act("gen-compare", Object.assign({ settings: settings(), what, [what]: items, seeds: Number(document.getElementById("cmp-seeds").value),
+    await act("gen-compare", Object.assign({ settings: settings(), what, checkpoints: what === "encoders" ? [] : crossed.checkpoints,
+                              encoders: what === "checkpoints" ? [] : crossed.encoders, seeds: Number(document.getElementById("cmp-seeds").value),
                               blind: document.getElementById("cmp-blind").checked }, comparePrompts()));
   } catch (e) { if (tab) tab.close(); return; }
   document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
