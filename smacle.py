@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.92.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.92.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3152,9 +3152,16 @@ COMPARE_TESTS = [
     ("Scenery", "best quality, score_7, newest, safe, no humans, scenery, cafe, indoors, window, table, teacup, "
                 "plant, sunlight, wooden floor. A quiet cafe in the morning, with sunlight falling through a large "
                 "window onto a table with a teacup."),
+    # 0.92.2 (the author, 6 December 2026): where things touch and overlap a model tends to lose the borders, such as
+    # fingers that merge, hair over thin straps, a hand gripping white cloth against white cloth. Adults in an
+    # everyday scene, safe; mark such flaws with X on the comparison's screen.
+    ("Overlap", "best quality, score_7, newest, safe, 2girls, adult, hug, holding hands, interlocked fingers, "
+                "holding towel, upper body, beach. Two young women hug, fingers interlocked. One has long black hair "
+                "over the thin straps of her white dress and holds a white towel against it."),
 ]
 # Which of the test prompts suit which comparison (the card groups them; any can be ticked)
-COMPARE_TEST_KIND = {"Full body": "checkpoints", "In motion": "checkpoints", "Scenery": "checkpoints"}
+COMPARE_TEST_KIND = {"Full body": "checkpoints", "In motion": "checkpoints", "Scenery": "checkpoints",
+                     "Overlap": "checkpoints"}
 _compare = {}
 
 

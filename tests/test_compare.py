@@ -118,9 +118,9 @@ check("SMACLE comparison" in page and sm.UI_TOKEN in page and sm.VERSION in page
       "the screen is served at /compare, with its placeholders filled in")
 # 0.88.0 (the author chose these after asking what the community expects): prompts as rows, SMACLE's test prompts,
 # blind picks per row, and a tip to take the model's own encoder along as a reference
-check(len(sm.COMPARE_TESTS) == 9 and len(dict(sm.COMPARE_TESTS)) == 9
+check(len(sm.COMPARE_TESTS) == 10 and len(dict(sm.COMPARE_TESTS)) == 10
       and all(t.startswith("best quality, score_7, newest, safe, ") and "masterpiece" not in t for _n, t in sm.COMPARE_TESTS),
-      "nine test prompts with names of their own: quality, score, period and safety tags first, no masterpiece (0.88.3)")
+      "ten test prompts with names of their own: quality, score, period and safety tags first, no masterpiece (0.88.3)")
 sent.clear()
 said.clear()
 builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
@@ -216,7 +216,7 @@ sm.comfy_request = lambda path, *a, **k: [] if path == "/embeddings" else {
     for k2 in ("CheckpointLoaderSimple", "KSampler") if path == "/object_info/" + k2}
 opt = sm.ui_gen_options()
 check(opt["compare_tests"] == [[n, x, sm.COMPARE_TEST_KIND.get(n, "encoders")] for n, x in sm.COMPARE_TESTS]
-      and [n for n, _x, k in opt["compare_tests"] if k == "checkpoints"] == ["Full body", "In motion", "Scenery"]
+      and [n for n, _x, k in opt["compare_tests"] if k == "checkpoints"] == ["Full body", "In motion", "Scenery", "Overlap"]
       and opt["turbo_words"] == list(sm.TURBO_WORDS),
       "the screen gets the test prompts, each marked for encoders or checkpoints, and the words that hint at turbo")
 sm.comfy_request = fake_comfy

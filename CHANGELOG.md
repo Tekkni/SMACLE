@@ -5,6 +5,12 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.92.2 - 6 December 2026
+- New test prompt "Overlap" in the Compare card, among those for checkpoints (the author's wish): where things touch,
+  models lose the borders, such as fingers that merge, long hair over thin straps, and a hand holding white cloth
+  against white cloth. Two adults in an everyday scene, safe. Mark what goes wrong with X on the comparison's screen.
+- Tested: the checks for the test prompts adjusted (547 in all). The prompt itself not yet tried on a real instance.
+
 ## 0.92.1 - 6 December 2026
 - The Compare card's tip names the scheduler on a line of its own, in bold, next to the model card's settings
   (the author): "Scheduler: simple", with the note that Anima's card names none and that community comparisons of
