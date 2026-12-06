@@ -5,6 +5,15 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.92.3 - 6 December 2026
+- Fixed (seen by the author on a real instance): under the image SMACLE Generate said "last image 0.8 s" for 35 steps
+  that took about 15 s. A short progress after sampling started the clock again. "Last image" now counts the whole job
+  from its first step; the comparison's estimate of time and cost, which goes by that figure, was far too low before.
+- Seen by the author on 6 December 2026 (0.91.0's speed line, on a real instance): "Generate: speed: 35 steps at 2.39
+  it/s; 15.5 s in all, on RTX PRO 4000 Blackwell, 832x1216, er_sde/simple, attention sage, model ..." in terminal.txt.
+- Tested: reproduced first with a made-up ComfyUI and clock (0.8 s), then 2 new checks pass (549 in all). Not yet
+  seen on a real instance after the fix.
+
 ## 0.92.2 - 6 December 2026
 - New test prompt "Overlap" in the Compare card, among those for checkpoints (the author's wish): where things touch,
   models lose the borders, such as fingers that merge, long hair over thin straps, and a hand holding white cloth

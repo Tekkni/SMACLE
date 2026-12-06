@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.92.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.92.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3618,7 +3618,10 @@ def _on_ws_text(msg):
             sp = _gen.get("speed") or {}
             passes = None
             if sp.get("pid") == pid and sp.get("start"):
-                _gen["last_duration"] = round(time.time() - sp["start"], 1)
+                # 0.92.3: the whole job from its first step (seen on a real instance on 6 December 2026: a short
+                # progress after sampling restarted the clock, so "last image" said 0.8 s for 35 steps, and the
+                # comparison's cost estimate went by that)
+                _gen["last_duration"] = round(time.time() - sp.get("job_start", sp["start"]), 1)
                 # a pass is (its steps, the steps that were timed, their seconds): the first step's message comes
                 # when it is done, so the clock starts there and that step is not counted in the speed
                 passes = list(sp.get("passes") or []) + [(sp.get("last_value", 0), sp.get("last_value", 0)

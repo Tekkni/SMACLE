@@ -12,7 +12,7 @@ sm = load()
 
 def fake_comfy(path, payload=None, timeout=15, raw=False):
     if path == "/prompt":
-        return {"prompt_id": "s1" if not sent else "s2"}
+        return {"prompt_id": "s%d" % (len(sent) + 1)}
     if path == "/system_stats":
         return {"devices": [{"name": "cuda:0 NVIDIA RTX PRO 4000 Blackwell : cudaMallocAsync", "vram_total": 1, "vram_free": 1}]}
     return {}
@@ -80,4 +80,26 @@ finally:
     builtins.print = builtins_print
 line = next((s for s in said if "speed:" in s), "")
 check("30 steps at 2.50 it/s, hires pass 1: 15 steps at 1.25 it/s" in line, "each sampling pass its own speed (%r)" % line)
+
+# a short progress after sampling (seen on a real instance, 6 Dec: "last image 0.8 s" for 35 steps): "last image" and
+# the estimate go by the whole job, and the speed line shows no extra pass
+said.clear()
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+try:
+    pid = sm._queue_job(O, 3, 3)
+    sent.append(pid)
+    for step in range(1, 31):
+        sm._on_ws_text({"type": "progress", "data": {"value": step, "max": 30, "prompt_id": pid}})
+        clock[0] += 0.4
+    sm._on_ws_text({"type": "progress", "data": {"value": 1, "max": 1, "prompt_id": pid}})
+    clock[0] += 0.8
+    sm._on_ws_text({"type": "execution_success", "data": {"prompt_id": pid}})
+    end = real_time.time() + 2
+    while real_time.time() < end and not any("speed:" in s for s in said):
+        real_time.sleep(0.02)
+finally:
+    builtins.print = builtins_print
+line = next((s for s in said if "speed:" in s), "")
+check(sm._gen["last_duration"] >= 12, "\"last image\" is the whole job, not the last short step (%r s)" % sm._gen["last_duration"])
+check("30 steps at 2.50 it/s;" in line and "hires" not in line, "no extra pass in the speed line (%r)" % line)
 finish()
