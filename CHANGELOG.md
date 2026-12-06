@@ -21,6 +21,7 @@ Version numbers: MAJOR.MINOR.PATCH
   click outside closes it; opening it does not count as a pick.
 - Tested: 1 new check (525 in all). In a headless browser against a made-up comparison: ⤢ opened the floating view,
   no new tab, no pick made, Esc closed it. Not tested on a real instance or on Windows.
+- Seen by the author on 6 December 2026: ⤢ opens the floating view on the comparison's screen.
 
 ## 0.89.3 - 5 December 2026
 - The tip in the Compare card (checkpoints) also gives Anima's recommended negative prompt, word for word from its
