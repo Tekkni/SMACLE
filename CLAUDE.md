@@ -302,6 +302,10 @@ included; none needs picking up at once.
   is there; on an ultrawide perhaps no separate tabs at all (Generate, the comparison and the main screen side by
   side), and the live preview in a fixed place of its own instead of one that keeps adjusting.
 - The comparison's contact sheet has no gap between the blocks of a crossed comparison, as the screen has (0.90.0).
+- In a crossed comparison the first column of a block is a little narrower than the others (the author, 6 Dec, seen
+  on a real instance). Suspicion from SMACLE's own code, not checked: the gap before a block is padding inside that
+  column's fixed width (`box-sizing:border-box`), so its image gets about 22 px less; a margin or a spacer column of
+  its own would keep all images the same size.
 
 ## Tests
 
