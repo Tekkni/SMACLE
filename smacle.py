@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.92.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.92.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -8230,7 +8230,8 @@ function compareOpen() {
     : "<b>Tip:</b> tick the <b>base model</b> as well (for Anima: Anima's own checkpoint), as a reference, and use the " +
       "base model's settings above." +
       tipPart("<b>Anima's model card:</b> sampler <b>er_sde</b>, <b>30 to 50</b> steps, CFG <b>4 to 5</b>, text encoder " +
-        "<b>qwen_3_06b_base</b>, VAE <b>qwen_image_vae</b>. Comparisons of Anima checkpoints use the scheduler <b>simple</b>.") +
+        "<b>qwen_3_06b_base</b>, VAE <b>qwen_image_vae</b>.<br><b>Scheduler: simple</b> (the card names none; comparisons of " +
+        "Anima checkpoints in the community use simple).") +
       tipPart("<b>Negative prompt</b> from the model card (put it in the Negative prompt box yourself: SMACLE adds " +
         'nothing to a prompt; one click selects it all):<br><code style="user-select:all; overflow-wrap:anywhere">worst quality, ' +
         "low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration</code>") +
