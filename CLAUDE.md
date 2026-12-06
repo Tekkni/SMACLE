@@ -306,6 +306,9 @@ included; none needs picking up at once.
   on a real instance). Suspicion from SMACLE's own code, not checked: the gap before a block is padding inside that
   column's fixed width (`box-sizing:border-box`), so its image gets about 22 px less; a margin or a spacer column of
   its own would keep all images the same size.
+- In a crossed comparison "pick N more first" was read as one pick per block (the author, 6 Dec); a pick is per row
+  (prompt and seed), the best of all its images. Clearer wording there, for example "Click the best of the 16 in
+  each row (2 rows still to pick)".
 
 ## Tests
 
