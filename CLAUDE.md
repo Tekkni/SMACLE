@@ -312,6 +312,10 @@ included; none needs picking up at once.
 - Wide and ultrawide, with the comparison (the author, 6 Dec): show where in the grid the full-size image is, or
   better, on an ultrawide show the enlarged image to the left or right of the grid instead of over it, so it is easy
   to see where you are (on a widescreen probably too).
+- The tally after "Show which is which" is a wall of text (the author, 6 Dec: "extremely unclear, perhaps useless"):
+  every pair with both full file names, the ones with 0 too. Better: only what got picks or crosses, the names once
+  in a small key (A = ..., 1 = ...), and for a crossed comparison the lines per checkpoint and per text encoder first,
+  as those say the most; perhaps as a small table.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
