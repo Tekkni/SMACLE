@@ -5,6 +5,20 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.92.0 - 6 December 2026
+- New (the author's wish, the start of his red-cross plan): on the comparison's screen the full-size view goes through
+  the images with the keyboard: left and right to the previous / next image (on to the next row at the end), up and
+  down to the row above / below, Shift with left or right to the previous / next block of a crossed comparison (in
+  other comparisons the previous / next row), Ctrl with left or right to the first / last image. X marks a flaw with
+  a red cross, on or off; F or Enter picks the image as the best of its row; Esc closes. Under the image: its code,
+  row, seed, pick and cross. In the grid every image has a small ✗ button too, and a crossed image shows a red cross.
+  Crosses are counted per letter (and per checkpoint and per text encoder in a crossed comparison), "fewer is
+  better", and kept like the picks: fixed once the names of a blind comparison are shown. The contact sheet stays
+  neutral, without crosses (the author: the crosses stay on the screen).
+- Tested: 6 new checks (547 in all); in a headless browser against a made-up crossed comparison: every key above,
+  a cross and a pick from the full-size view, the tally of crosses, no script errors. Not tested on a real instance
+  or on Windows.
+
 ## 0.91.0 - 6 December 2026
 - New (the author: "nowhere is it kept which instance was fastest"): after every image SMACLE Generate makes, the log
   has one line with how fast it went: the steps per second of each sampling pass (hires passes apart), the whole time

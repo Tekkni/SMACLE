@@ -273,7 +273,7 @@ check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: 
       and "crossed.checkpoints" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G
       and "score_1, score_2, score_3, artist name, " in G and "chromatic aberration" in G and "SMACLE adds " in G,
       "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
-check("function showBig(url)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("showBig(") == 3,
+check("function openAt(row, letter)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("openAt(") >= 4,
       "0.89.4: full size floats over the comparison's screen, as in Generate, instead of opening a tab")
 check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
 # 0.90.0 (the author, 6 December 2026: "it would be nice if these worked together"): checkpoints and text encoders
@@ -318,4 +318,35 @@ check("at most 4 checkpoints" in ck_why({"what": "both", "checkpoints": ["c%d" %
 check('id="cmp-what-both"' in G and "data-kind" in G and "crossed.encoders" in G,
       "Generate's card: a third choice, both lists ticked at once")
 check("c.axes" in C and "Per checkpoint" in C and "Per text encoder" in C, "the comparison's screen tallies per checkpoint and per encoder")
+# 0.92.0 (the author: "I do not look technically, but I can see what is off"): a red cross per image for a flaw, the
+# start of the red-cross plan; kept like the picks (fixed once the names of a blind comparison are shown)
+sent.clear()
+r = sm.ui_gen_compare({"settings": O, "what": "both", "checkpoints": CK4, "encoders": TE4, "seeds": 1})
+st = sm.ui_gen_status()["compare"]
+row, (l1, l2) = st["rows"][0]["key"], st["letters"][:2]
+check(st["flaws"] == [], "a new comparison has no crosses")
+sm.ui_gen_compare_flaw({"row": row, "letter": l1})
+sm.ui_gen_compare_flaw({"row": row, "letter": l2})
+sm.ui_gen_compare_flaw({"row": row, "letter": l2})
+check(sm.ui_gen_status()["compare"]["flaws"] == [row + "|" + l1], "X toggles a cross on one image, the status has it")
+
+
+def flaw_why(body):
+    try:
+        sm.ui_gen_compare_flaw(body)
+        return ""
+    except sm.UiError as err:
+        return str(err)
+
+
+check("Unknown row" in flaw_why({"row": "9/9", "letter": l1}) and "Unknown" in flaw_why({"row": row, "letter": "Z9"}),
+      "a cross only on an image of this comparison")
+sm.ui_gen_compare_reveal()
+check("stay as they are" in flaw_why({"row": row, "letter": l2}), "fixed once the names are shown, like the picks")
+r = sm.ui_gen_compare({"settings": O, "what": "checkpoints", "checkpoints": CKS[:2], "seeds": 1, "blind": False})
+st = sm.ui_gen_status()["compare"]
+sm.ui_gen_compare_flaw({"row": st["rows"][0]["key"], "letter": "A"})
+check(sm.ui_gen_status()["compare"]["flaws"] == [st["rows"][0]["key"] + "|A"], "in a comparison that is not blind, crosses work too")
+check("gen-compare-flaw" in sm.UI_ACTIONS and "function lbKey" in C and "ArrowRight" in C and "shiftKey" in C
+      and "ctrlKey" in C and '"x"' in C and "Flaws" in C, "the screen: keys in the full-size view, X for a cross, a tally of crosses")
 finish()

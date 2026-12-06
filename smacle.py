@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.91.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.92.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3254,7 +3254,7 @@ def ui_gen_compare(body):
         _gen.update(error=None, value=0, max=0)
         _compare.clear()
         _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=rows, picks={}, what=what,
-                        names=names, axes=axes,
+                        names=names, axes=axes, flaws=set(),
                         # the shipped test prompts used, to show under the grid; never a user's own prompt
                         legend={label: text for label, text in prompts if (label, text) in COMPARE_TESTS})
     n = 0
@@ -3322,6 +3322,25 @@ def ui_gen_compare_pick(body):
         else:
             raise UiError("Unknown letter.")
         return {"picks": dict(_compare["picks"])}
+
+
+def ui_gen_compare_flaw(body):
+    """0.92.0 (the author: "I do not look technically, but I can see what is off"): a red cross on one image for a
+    flaw, on or off. Fixed once the names of a blind comparison are shown, like the picks."""
+    with _gen_lock:
+        if not _compare:
+            raise UiError("There is no comparison to mark.")
+        if _compare["blind"] and _compare["revealed"]:
+            raise UiError("The names are shown now, so the crosses stay as they are.")
+        row, letter = body.get("row"), body.get("letter")
+        if row not in {r["key"] for r in _compare["rows"]}:
+            raise UiError("Unknown row.")
+        if letter not in _compare["names"]:
+            raise UiError("Unknown letter.")
+        flaws = _compare.setdefault("flaws", set())
+        key = row + "|" + letter
+        flaws.symmetric_difference_update({key})
+        return {"flaws": sorted(flaws)}
 
 
 def ui_gen_compare_estimate():
@@ -3478,6 +3497,7 @@ def ui_gen_status():
                 "compare": ({"run": _compare["run"], "seeds": _compare["seeds"], "blind": _compare["blind"],
                              "total": _compare["total"], "letters": sorted(_compare["names"], key=_compare_order),
                              "rows": _compare["rows"], "picks": dict(_compare["picks"]), "legend": dict(_compare["legend"]),
+                             "flaws": sorted(_compare.get("flaws") or ()),
                              "what": _compare.get("what", "encoders"),
                              # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
                              "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]),
@@ -6127,6 +6147,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare": lambda b: ui_gen_compare(b),
     "gen-compare-reveal": lambda b: ui_gen_compare_reveal(),
     "gen-compare-pick": ui_gen_compare_pick,
+    "gen-compare-flaw": ui_gen_compare_flaw,
     "gen-compare-hide": lambda b: ui_gen_compare_hide(),
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
@@ -6632,12 +6653,24 @@ COMPARE_PAGE = r"""<!doctype html>
   #grid .badge { position:absolute; left:6px; top:6px; background:var(--accent); color:#fff; border-radius:5px;
                  padding:0 7px; font-size:12px; line-height:22px; }
   #legend p { margin:4px 0; font-size:13px; }
+  /* 0.92.0: the full-size view with a caption and keys; a red cross per image */
+  .lightbox .cap { margin-top:8px; font-size:13px; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+  .lightbox .keys { color:var(--muted); font-size:12px; margin-top:4px; }
+  .lightbox .tag { border-radius:5px; padding:0 7px; color:#fff; font-size:12px; line-height:22px; }
+  #grid .cross { position:absolute; inset:0; pointer-events:none; border-radius:6px;
+                 background:linear-gradient(to top right, transparent calc(50% - 3px), var(--bad) calc(50% - 3px),
+                 var(--bad) calc(50% + 3px), transparent calc(50% + 3px)),
+                 linear-gradient(to top left, transparent calc(50% - 3px), var(--bad) calc(50% - 3px),
+                 var(--bad) calc(50% + 3px), transparent calc(50% + 3px)); opacity:.75; }
+  #grid .mark { position:absolute; bottom:6px; right:6px; background:rgba(0,0,0,.55); color:#fff; border:0;
+                border-radius:5px; padding:0 8px; font-size:14px; line-height:24px; }
+  #grid .mark.on { background:var(--bad); }
   /* 0.89.4 (the author): full size floats over the page, as in SMACLE Generate */
   .lightbox { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.4); display:flex; align-items:center;
               justify-content:center; }
   .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
               padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
-  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 20px); height:calc(92vh - 20px); width:auto;
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 76px); height:calc(92vh - 76px); width:auto;
               object-fit:contain; display:block; border-radius:6px; }
   .lightbox .x { position:absolute; top:-12px; right:-12px; width:28px; height:28px; border-radius:50%; padding:0;
               line-height:26px; text-align:center; font-size:18px; }
@@ -6663,6 +6696,7 @@ COMPARE_PAGE = r"""<!doctype html>
     <ol id="steps" style="display:none"></ol>
     <div class="muted" id="key" style="margin-top:6px"></div>
     <div id="tally" style="margin-top:6px; font-size:14px"></div>
+    <div id="flawtally" style="margin-top:4px; font-size:14px"></div>
     <div class="muted" id="saved" style="margin-top:4px"></div>
   </div>
   <div class="card"><div id="grid"></div><div id="legend" class="muted"></div></div>
@@ -6695,7 +6729,7 @@ function draw(st) {
   const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 170) / c.letters.length) - 8));
   // 0.87.2 (the author: "I can't see whether it is done"): done, busy or stopped, also in the tab's title
   const state = n >= c.total ? "done" : c.waiting ? "busy" : "stopped";
-  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + (c.peeked ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks);
+  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + (c.peeked ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks) + ":" + (c.flaws || []).length + (c.flaws || []).join();
   if (key === shown) return;
   shown = key;
   const pr = document.getElementById("progress");
@@ -6721,7 +6755,7 @@ function draw(st) {
   // row has a pick
   const steps = [
     [state === "done", state === "busy", state === "done" ? "All images are in." : "Wait until all images are in (" + n + " of " + c.total + ")."],
-    [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size; click again to change). " +
+    [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size: arrow keys go through them, X marks a flaw, F picks; click again to change). " +
       (left ? (left === 1 ? "1 row" : left + " rows") + " still to pick." : "Every row has a pick.")],
     [false, !left, "Press \u201cShow which is which\u201d to see which " + (both ? "checkpoint and encoder each code is" : thing + " each letter is") + ", and which won your picks."]];
   const stepsBox = document.getElementById("steps");
@@ -6737,17 +6771,32 @@ function draw(st) {
   // 0.90.0: in a crossed comparison a gap before each new encoder's block
   const gap = l => both && c.letters.indexOf(l) > 0 && c.letters[c.letters.indexOf(l) - 1].slice(1) !== l.slice(1) ? ' style="padding-left:22px"' : "";
   const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
+  // 0.92.0: a red cross per image for a flaw (X in the full-size view, or the ✗ button), kept like the picks
+  const flaws = new Set(c.flaws || []), marking = !(c.blind && c.names);
+  const cross = (row, l) => (flaws.has(row.key + "|" + l) ? '<span class="cross"></span>' : "") + (marking ?
+    '<button class="mark' + (flaws.has(row.key + "|" + l) ? " on" : "") + '" title="Mark a flaw (X in the full-size view)" ' +
+    "onclick=\"flaw('" + esc(row.key) + "','" + esc(l) + "')\">\u2717</button>" : "");
   const cell = (row, l) => { const r = done[row.key + "|" + l];
     if (!r) return "<td" + gap(l) + '><div class="wait">…</div></td>';
-    const on = picks[row.key] === l, url = imgUrl(r);
+    const on = picks[row.key] === l, url = imgUrl(r), at = "'" + esc(row.key) + "','" + esc(l) + "'";
     if (!picking) return "<td" + gap(l) + '><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
-      '<img src="' + url + '" onload="ratio(this)" title="Full size" onclick="showBig(this.src)"></div></td>';
+      '<img src="' + url + '" onload="ratio(this)" title="Full size (arrow keys to go through them)" onclick="openAt(' + at + ')">' + cross(row, l) + "</div></td>";
     return "<td" + gap(l) + '><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
-      '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(\'' + esc(row.key) + "','" + esc(l) + '\')">' +
-      '<a class="full" href="' + url + '" title="Full size" onclick="showBig(this.href); return false;">⤢</a></div></td>'; };
+      '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(' + at + ')">' +
+      '<a class="full" href="' + url + '" title="Full size: arrow keys go through them, X marks a flaw, F picks" onclick="openAt(' + at + '); return false;">⤢</a>' +
+      cross(row, l) + "</div></td>"; };
   document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px' + (gap(l) ? "; padding-left:22px" : "") + '">' + head(l) + "</th>").join("") + "</tr>" +
     c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + "</td>" +
       c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
+  const fl = [...flaws].map(k => k.split("|")[1]), per = {};
+  fl.forEach(l => per[l] = (per[l] || 0) + 1);
+  const axisFlaws = pos => { const t = {}; fl.forEach(l => t[l[pos]] = (t[l[pos]] || 0) + 1);
+    return Object.keys(t).sort((x, y) => t[y] - t[x] || (x < y ? -1 : 1)).map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
+  document.getElementById("flawtally").innerHTML = !fl.length ? "" : '<b style="color:var(--bad)">Flaws (\u2717):</b> ' +
+    Object.keys(per).sort((x, y) => per[y] - per[x] || (x < y ? -1 : 1)).map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + per[l]).join(" &middot; ") +
+    (both ? "<br><b>Per checkpoint:</b> " + axisFlaws(0) + "<br><b>Per text encoder:</b> " + axisFlaws(1) : "") +
+    ' <span class="muted">(fewer is better)</span>';
+  if (lb) lbShow();
   document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
 }
 // 0.90.0: in a crossed comparison the picks also added up per checkpoint (letter) and per text encoder (digit)
@@ -6759,18 +6808,68 @@ function axisTally(c, picks) {
       .map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
   return per(0, "Per checkpoint") + per(1, "Per text encoder");
 }
-function showBig(url) {         // as in SMACLE Generate: as large as the window allows; Esc or a click outside closes
-  const box = document.createElement("div");
-  box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
-  const panel = document.createElement("div"); panel.className = "panel";
-  const big = document.createElement("img"); big.src = url; big.alt = "";
-  const x = document.createElement("button"); x.className = "x"; x.textContent = "\u00d7"; x.title = "Close";
-  panel.appendChild(big); panel.appendChild(x); box.appendChild(panel);
-  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = k => { if (k.key === "Escape") close(); };
-  box.addEventListener("click", e2 => { if (e2.target === box) close(); });
-  x.addEventListener("click", close); document.addEventListener("keydown", onKey);
-  document.body.appendChild(box);
+// 0.92.0 (the author): the full-size view goes through the images with the keyboard, marks a flaw and picks
+let lb = null;     // {row, letter, box}
+function lbCells() {
+  const { c, done } = last, out = [];
+  c.rows.forEach((row, ri) => c.letters.forEach((l, li) => { if (done[row.key + "|" + l]) out.push({ row: row.key, letter: l, ri, li }); }));
+  return out;
+}
+function openAt(row, letter) {
+  if (!lb) {
+    const box = document.createElement("div");
+    box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
+    box.innerHTML = '<div class="panel"><img alt=""><div class="cap"></div><div class="keys">\u2190 \u2192 images &middot; ' +
+      "\u2191 \u2193 rows &middot; Shift+\u2190 \u2192 blocks &middot; Ctrl+\u2190 \u2192 first / last &middot; X flaw &middot; " +
+      'F or Enter pick &middot; Esc close</div><button class="x" title="Close">\u00d7</button></div>';
+    box.addEventListener("click", e2 => { if (e2.target === box) lbClose(); });
+    box.querySelector(".x").addEventListener("click", lbClose);
+    document.addEventListener("keydown", lbKey);
+    document.body.appendChild(box);
+    lb = { box };
+  }
+  lb.row = row; lb.letter = letter;
+  lbShow();
+}
+function lbClose() { if (!lb) return; lb.box.remove(); document.removeEventListener("keydown", lbKey); lb = null; }
+function lbShow() {
+  const { c, done } = last, r = done[lb.row + "|" + lb.letter];
+  if (!r) return;
+  const img = lb.box.querySelector("img");
+  if (img.dataset.path !== r.path) { img.src = imgUrl(r); img.dataset.path = r.path; }
+  const row = c.rows.find(x => x.key === lb.row) || {}, picked = (c.picks || {})[lb.row] === lb.letter;
+  const flawed = (c.flaws || []).indexOf(lb.row + "|" + lb.letter) >= 0;
+  lb.box.querySelector(".cap").innerHTML = "<b>" + esc(lb.letter) + "</b>" + (c.names ? " " + esc(c.names[lb.letter]) : "") +
+    '<span class="muted">' + esc(row.label || "") + " &middot; seed " + esc(row.seed) + "</span>" +
+    (picked ? '<span class="tag" style="background:var(--accent)">\u2605 pick</span>' : "") +
+    (flawed ? '<span class="tag" style="background:var(--bad)">\u2717 flaw</span>' : "");
+}
+function lbKey(e) {
+  if (!lb || !last) return;
+  const { c } = last, cells = lbCells(), i = cells.findIndex(x => x.row === lb.row && x.letter === lb.letter);
+  if (i < 0) return;
+  const here = cells[i], go = x => { if (x) { e.preventDefault(); openAt(x.row, x.letter); } };
+  const k = e.key;
+  if (k === "Escape") { e.preventDefault(); lbClose(); return; }
+  if (k === "x" || k === "X") { e.preventDefault(); flaw(here.row, here.letter); return; }
+  if (k === "f" || k === "F" || k === "Enter") { e.preventDefault(); if (c.blind && !c.names && (c.picks || {})[here.row] !== here.letter) pick(here.row, here.letter); return; }
+  if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "ArrowUp" && k !== "ArrowDown") return;
+  const fwd = k === "ArrowRight" || k === "ArrowDown";
+  if (e.ctrlKey || e.metaKey) { if (k === "ArrowLeft" || k === "ArrowRight") go(fwd ? cells[cells.length - 1] : cells[0]); return; }
+  if (k === "ArrowUp" || k === "ArrowDown") { go(cells.find(x => x.li === here.li && x.ri === here.ri + (fwd ? 1 : -1))); return; }
+  if (e.shiftKey) {
+    if (c.what === "both") {          // the first image of the next / previous block in this row
+      const block = l => l.slice(1), blocks = [...new Set(c.letters.map(block))], bi = blocks.indexOf(block(here.letter));
+      const to = blocks[bi + (fwd ? 1 : -1)];
+      go(to === undefined ? null : cells.find(x => x.ri === here.ri && block(x.letter) === to));
+    } else go(cells.find(x => x.li === here.li && x.ri === here.ri + (fwd ? 1 : -1)));
+    return;
+  }
+  go(cells[i + (fwd ? 1 : -1)]);
+}
+async function flaw(row, letter) {
+  try { await act("gen-compare-flaw", { row, letter }); shown = ""; draw(await call("/api/gen/status")); }
+  catch (e) { document.getElementById("saved").textContent = e.message; }
 }
 async function pick(row, letter) {
   const c = last && last.c;
