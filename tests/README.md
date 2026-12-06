@@ -19,6 +19,7 @@ python tests/test_download_checks.py
 python tests/test_notes_bases.py
 python tests/test_gguf.py
 python tests/test_compare.py
+python tests/test_speed.py
 ```
 
 Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new

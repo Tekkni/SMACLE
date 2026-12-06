@@ -5,6 +5,16 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.91.0 - 6 December 2026
+- New (the author: "nowhere is it kept which instance was fastest"): after every image SMACLE Generate makes, the log
+  has one line with how fast it went: the steps per second of each sampling pass (hires passes apart), the whole time
+  including loading, and the GPU, size, sampler and scheduler, attention, model and text encoder. For example:
+  "Generate: speed: 30 steps at 2.50 it/s; 13.0 s in all, on RTX PRO 4000 Blackwell, 832x1216, er_sde/simple,
+  attention sage, model ...". Never the prompt (rule 5). It is in terminal.txt and on the logs page, so instances
+  can be compared afterwards. The first step is not counted in the speed (its message comes when it is done).
+- Tested: 5 new checks in tests/test_speed.py (541 in all), with a made-up ComfyUI and clock: the speed, a hires
+  pass on its own, the GPU and settings named, no prompt. Not tested on a real instance.
+
 ## 0.90.1 - 6 December 2026
 - The tip in the Compare card reads more easily (the author: "a bit of a wall of text"): short blocks with space
   between them, the settings from Anima's model card in bold, and the negative prompt on a line of its own, selected

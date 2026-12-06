@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.90.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.91.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3055,6 +3055,15 @@ def _queue_job(o, seed, n, cmp=None):
         _gen["seeds"][pid] = seed
         if cmp:
             _gen["cmp"][pid] = cmp
+        # 0.91.0 (the author: "nowhere is it kept which instance was fastest"): what the speed line in the log names
+        spec = _gen.setdefault("spec", {})
+        spec[pid] = {"size": "%dx%d" % (round(int(o.get("width") or 0) * float(o.get("scale") or 1)),
+                                        round(int(o.get("height") or 0) * float(o.get("scale") or 1))),
+                     "sampler": "%s/%s" % (o.get("sampler") or "?", o.get("scheduler") or "?"),
+                     "model": o.get("model") or "?", "te": o.get("text_encoder") or "",
+                     "hires": int(o.get("hires_passes") or 0)}
+        while len(spec) > 200:
+            del spec[next(iter(spec))]
         if not o.get("keep_meta", True):
             _gen["plain"].add(pid)                     # save this job's images without settings and prompt
         if o.get("ws_save"):
@@ -3563,7 +3572,12 @@ def _on_ws_text(msg):
         with _gen_lock:
             speed = _gen.setdefault("speed", {})
             if value <= 1 or speed.get("pid") != pid or value < speed.get("last_value", 0):
-                speed.update(pid=pid, start=now, last_time=now, last_value=value, rate=None)
+                if speed.get("pid") != pid:
+                    speed.update(job_start=now, passes=[])
+                elif speed.get("last_value", 0) > 1:      # a new sampling pass of the same job (hires fix)
+                    speed["passes"].append((speed["last_value"], speed["last_value"] - speed.get("start_value", 0),
+                                            speed["last_time"] - speed["start"]))
+                speed.update(pid=pid, start=now, last_time=now, last_value=value, start_value=value, rate=None)
             elif value > speed["last_value"]:
                 inst = (value - speed["last_value"]) / max(now - speed["last_time"], 1e-6)
                 speed["rate"] = inst if speed.get("rate") is None else 0.6 * speed["rate"] + 0.4 * inst
@@ -3575,9 +3589,18 @@ def _on_ws_text(msg):
                 return
             _gen["done"].add(pid)
             sp = _gen.get("speed") or {}
+            passes = None
             if sp.get("pid") == pid and sp.get("start"):
                 _gen["last_duration"] = round(time.time() - sp["start"], 1)
+                # a pass is (its steps, the steps that were timed, their seconds): the first step's message comes
+                # when it is done, so the clock starts there and that step is not counted in the speed
+                passes = list(sp.get("passes") or []) + [(sp.get("last_value", 0), sp.get("last_value", 0)
+                                                          - sp.get("start_value", 0), sp["last_time"] - sp["start"])]
+                total = time.time() - sp.get("job_start", sp["start"])
+            spec = (_gen.get("spec") or {}).pop(pid, None)
         threading.Thread(target=_collect, args=(pid,), daemon=True).start()
+        if passes and spec:
+            threading.Thread(target=_speed_line, args=(passes, total, spec), daemon=True).start()
     elif kind in ("execution_error", "execution_interrupted"):
         with _gen_lock:
             if kind == "execution_error":
@@ -3588,6 +3611,27 @@ def _on_ws_text(msg):
         if kind == "execution_error":
             print("Generate: ComfyUI reported an error in %s: %s"
                   % (data.get("node_type") or "a node", (data.get("exception_message") or "no details").strip()))
+
+
+def _speed_line(passes, total, spec):
+    """0.91.0: one line per finished image with how fast it went, so instances can be compared afterwards (the logs
+    page, or terminal.txt). Steps per second of each sampling pass, the GPU, size, sampler, attention and models;
+    never the prompt (rule 5)."""
+    gpu = None
+    try:
+        gpu = (_gpu_info() or {}).get("name")
+    except Exception:
+        pass
+    parts = []
+    for i, (steps, timed, secs) in enumerate(passes):
+        if timed > 0 and secs > 0:
+            parts.append("%s%d steps at %.2f it/s" % ("hires pass %d: " % i if i else "", steps, timed / secs))
+    if not parts:
+        return
+    print("Generate: speed: %s; %.1f s in all, on %s, %s, %s%s, model %s%s." % (
+        ", ".join(parts), total, gpu or "an unknown GPU", spec["size"], spec["sampler"],
+        ", attention " + _gpu["attention"] if _gpu.get("attention") else "", spec["model"],
+        ", text encoder " + spec["te"] if spec["te"] else ""))
 
 
 def _on_ws_binary(data):
