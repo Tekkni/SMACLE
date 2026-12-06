@@ -316,6 +316,8 @@ included; none needs picking up at once.
   every pair with both full file names, the ones with 0 too. Better: only what got picks or crosses, the names once
   in a small key (A = ..., 1 = ...), and for a crossed comparison the lines per checkpoint and per text encoder first,
   as those say the most; perhaps as a small table.
+- "Get models from Civitai" in SMACLE Generate gets very long (the author, 6 Dec): make it foldable, like the other
+  folded sections.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
