@@ -345,7 +345,10 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
    empty): the instance's `qwen_image_vae` was not in Inference's VAE list, which showed only "Default" and two
    MiniMax VAEs from Stability Matrix's own built-in download list (`RemoteModels.cs` 392-403 at 3e85ca6). That fits
    public `main`, where the VAE list is the local index plus that built-in list (`InferenceClientManager.cs` 703-712),
-   so the stand-in's VAE files are still needed. Not checked: diffusion models, LoRAs, embeddings. In the same session Inference's "Auto" workflow did not
+   so the stand-in's VAE files are still needed. Checked again the same evening without a restart: with
+   `--smacle-no-mirror`, after the package's Stop and Launch, closing Inference's project tab and opening a new one,
+   `qwen_image_vae` was again missing; with the mirror back on (Stop and Launch, its 0-byte stand-in in
+   `Data\Models\VAE`) it was in the list. Not checked: diffusion models, LoRAs, embeddings. In the same session Inference's "Auto" workflow did not
    work with `--smacle-no-mirror` and did with the mirror on (checked again twice on another instance): "Auto" still needs the stand-in's `.cm-info.json` to
    know an Anima model (B4).
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
