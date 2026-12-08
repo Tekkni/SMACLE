@@ -336,6 +336,12 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
    the VAE list is local-only (`vaeModelsSource.EditDiff`, 704-707). The same was passed on for 2.17.0 on
    28 November (SOURCE_REFERENCES 45). Do you mean another place, or does your current code differ? Read, not run;
    SOURCE_REFERENCES 45 waits for the answer.
+   **Seen on 8 December 2026** (the author, a test build from Stability Matrix's developers, through the stand-in
+   with `--smacle-no-mirror`, after a full restart of Stability Matrix): with `Data\Models\TextEncoders` and
+   `Data\Models\ESRGAN` empty, Inference listed the instance's two text encoders and its upscaler as present (no
+   download icon), and the upscaler in both HiresFix and Upscaler. So in that build the text encoder and upscaler
+   lists keep what only the connected ComfyUI has, and the stand-in's files for those two are not needed there.
+   Not checked: VAEs, diffusion models, LoRAs, embeddings.
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
 9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
    go entirely.

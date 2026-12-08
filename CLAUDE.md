@@ -161,8 +161,10 @@ model by model; say so in reports.
 
 7 Dec: images made in Inference brought home from Vast.ai's template and removed there.
 
-**Not yet seen on a real instance:** stand-ins for
-text encoders and upscalers (0.9.1); package mode started directly by a launcher (only seen through the stand-in).
+8 Dec: the stand-ins for text encoders and upscalers (0.9.1); in the developers' test build Inference also lists
+those two from the instance without them (`--smacle-no-mirror`, brief B7).
+
+**Not yet seen on a real instance:** package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 
