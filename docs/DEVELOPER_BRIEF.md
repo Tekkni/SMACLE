@@ -363,11 +363,17 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     without changing the workflow on its way or patching ComfyUI on the instance, which it does not do (rule 5).
     The same job also needed a CLIP Vision model on the instance (SOURCE_REFERENCES 49); SMACLE can download one
     since 0.78.0. Inference's own download entries in that list would go to the local Models folder instead (B10).
+    **Seen fixed on 7 and 8 December 2026 in a test build from Stability Matrix's developers** (the author, through
+    the stand-in): an inpaint and Wan 2.2 image-to-video from Inference both worked on Vast.ai's template. Not yet in
+    a released version of Stability Matrix.
 13. **Input images left on the instance.** What Inference uploads stays in the instance's `input/Inference/` after
     the job; SMACLE's clean-up only covers `temp`. That goes against "nothing left on the rented machine" (README,
     rules). ComfyUI has no call to delete an input file (SOURCE_REFERENCES 52), so Stability Matrix cannot remove its
     uploads through ComfyUI; SMACLE's package-mode clean-up could take `input/Inference/` too. To be decided
     with the developers (the author, 29 November 2026).
+    **Seen on 8 December 2026** (the author, in a test build from Stability Matrix's developers, through the
+    stand-in): after an image-to-image job from Inference, its input image was still in
+    `/workspace/ComfyUI/input/Inference/` on the instance; deleting the instance removed it.
 14. **The number format of the `parameters` text** (read in the source at 3e85ca6, not run; SOURCE_REFERENCES 54-55).
     Stability Matrix writes its A1111-style text with string interpolation and reads CFG back with `double.Parse`,
     both in the thread's number format, which by default follows the language chosen in Stability Matrix
@@ -376,6 +382,10 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     another language would read it wrongly. To check: set Stability Matrix to such a language, make an image with CFG
     4.5, and look at its `parameters` text. If confirmed, `CultureInfo.InvariantCulture` in both places would fix it.
     SMACLE reads `parameters-json` first for this reason (0.81.0).
+    **Checked on 8 December 2026, not confirmed** (the author, in a test build from Stability Matrix's developers):
+    language German, number format "Locale Specific" (the settings showed `12.345,67`), the CFG field showed
+    `4,50`; the saved PNG's `parameters` text said `CFG scale: 4.5`, with a point. Whether that build differs from
+    public `main` here was not looked up; the suspicion from the source stands for public `main` until it is.
 
 **Answered on 18 November 2026:** does Stability Matrix's console show the cost line as one updating line? Yes. In
 package mode through the stand-in, after the last other line at 18:36 the console showed a single cost line reading

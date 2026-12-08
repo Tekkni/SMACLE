@@ -159,7 +159,9 @@ prompts in their own frame.
 Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
 model by model; say so in reports.
 
-**Not yet seen on a real instance:** bringing home images made outside Generate on the Vast template; stand-ins for
+7 Dec: images made in Inference brought home from Vast.ai's template and removed there.
+
+**Not yet seen on a real instance:** stand-ins for
 text encoders and upscalers (0.9.1); package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
@@ -170,8 +172,9 @@ text encoders and upscalers (0.9.1); package mode started directly by a launcher
   took, and after a time-out one `ssh -v` look logs where it hung (0.67.0); Vast.ai's other SSH route (its proxy,
   `ssh_host` / `ssh_port`) was never tried. The full account is in the History.
 - **Wan 2.2 image-to-video from Inference (29 Nov) failed.** Stability Matrix names the uploaded input image
-  `Inference\<name>` (a Windows path) that ComfyUI on Linux cannot find (docs/DEVELOPER_BRIEF.md B12); the input
-  images left on the instance are B13, to be decided with the developers. The author waits for the developers (B7,
+  `Inference\<name>` (a Windows path) that ComfyUI on Linux cannot find (docs/DEVELOPER_BRIEF.md B12); seen fixed
+  on 7 and 8 Dec in a test build from the developers (inpaint and Wan 2.2), not yet released. The input images left
+  on the instance are B13 (seen on 8 Dec), to be decided with the developers. The author waits for the developers (B7,
   B12, B13 and the question under B7) before going on with SMACLE's side of these.
 - **Anima checkpoints and Inference's workflow choice** (22 Nov): an Anima checkpoint SMACLE did not know got
   Inference's plain workflow ("clip input is invalid: None"). Parked by the author until Stability Matrix's next
