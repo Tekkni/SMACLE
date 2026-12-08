@@ -44,6 +44,7 @@ Version numbers: MAJOR.MINOR.PATCH
   removed with Delete (stored as expected), arrow keys from an empty field go to the next images and stay in a field
   with text, the saved sheet with rings, numbers and reasons (looked at), no script errors. Not tested on a real
   instance or on Windows.
+- Seen by the author on 8 December 2026 on a real instance: the numbered rings work.
 
 ## 0.94.0 - 6 December 2026
 - New, on the comparison's screen (the author's wishes):
