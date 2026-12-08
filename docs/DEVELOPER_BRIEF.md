@@ -461,6 +461,9 @@ public `main` at 3e85ca6 and not run: `InferenceViewModel.cs` 259-264, `OnLoaded
 page is shown; the remote side starts at `InferenceClientManager.cs` (`ResetToLocal`, around 700-800). Name file,
 line and commit in SOURCE_REFERENCES, and say that the author's test build may differ. If it holds, a test after a
 Stop and Launch needs only a switch to another page and back to Inference instead of a restart.
+**Suggestion for Stability Matrix (the author, 8 December 2026):** switching pages would be a workaround, not a
+fix. Better: a way to refresh Inference's model lists by hand, and a refresh interval the user sets, so models that
+appear on or disappear from a remote backend show up without a restart or a page switch.
 
 ## History (moved from CLAUDE.md on 6 December 2026)
 
