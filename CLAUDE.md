@@ -155,16 +155,14 @@ log), delete on instance, the Show filter, a large download with percentage and 
 the Civitai search fix (0.89.5), the full-size view on the comparison's screen (0.89.4), the crossed comparison
 (0.90.0), the speed line (0.91.0), "last image" (0.92.3), crosses on the spot (0.93.0), and 0.94.0's word per cross,
 "Without a cross" and the sheet saved with picks and crosses. 8 Dec: 0.95.0's numbered rings and 0.96.0's test
-prompts in their own frame.
+prompts in their own frame. 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
+removed there ("Brought ... home ... removed them there" in his log). 8 Dec, in the developers' test build: the text
+encoder stand-ins listed in Inference; without stand-ins (`--smacle-no-mirror`) Inference still lists the instance's
+text encoders and upscaler, not its VAE (brief B7).
 Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
 model by model; say so in reports.
 
-7 Dec: images made in Inference brought home from Vast.ai's template and removed there.
-
-8 Dec: the stand-ins for text encoders and upscalers (0.9.1); in the developers' test build Inference also lists
-those two from the instance without them (`--smacle-no-mirror`, brief B7).
-
-**Not yet seen on a real instance:** package mode started directly by a launcher (only seen through the stand-in).
+**Not yet seen on a real instance:** the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 

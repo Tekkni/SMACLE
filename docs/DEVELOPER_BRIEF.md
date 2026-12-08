@@ -336,21 +336,26 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
    the VAE list is local-only (`vaeModelsSource.EditDiff`, 704-707). The same was passed on for 2.17.0 on
    28 November (SOURCE_REFERENCES 45). Do you mean another place, or does your current code differ? Read, not run;
    SOURCE_REFERENCES 45 waits for the answer.
-   **Seen on 8 December 2026** (the author, a test build from Stability Matrix's developers, through the stand-in
-   with `--smacle-no-mirror`, after a full restart of Stability Matrix): with `Data\Models\TextEncoders` and
-   `Data\Models\ESRGAN` empty, Inference listed the instance's two text encoders and its upscaler as present (no
-   download icon), and the upscaler in both HiresFix and Upscaler. So in that build the text encoder and upscaler
-   lists keep what only the connected ComfyUI has, and the stand-in's files for those two are not needed there.
-   VAEs differ (seen the same evening, again after a full restart with `--smacle-no-mirror` and `Data\Models\VAE`
-   empty): the instance's `qwen_image_vae` was not in Inference's VAE list, which showed only "Default" and two
-   MiniMax VAEs from Stability Matrix's own built-in download list (`RemoteModels.cs` 392-403 at 3e85ca6). That fits
-   public `main`, where the VAE list is the local index plus that built-in list (`InferenceClientManager.cs` 703-712),
-   so the stand-in's VAE files are still needed. Checked again the same evening without a restart: with
-   `--smacle-no-mirror`, after the package's Stop and Launch, closing Inference's project tab and opening a new one,
-   `qwen_image_vae` was again missing; with the mirror back on (Stop and Launch, its 0-byte stand-in in
-   `Data\Models\VAE`, again a new tab) it was in the list. Not checked: diffusion models, LoRAs, embeddings. In the same session Inference's "Auto" workflow did not
-   work with `--smacle-no-mirror` and did with the mirror on (checked again twice on another instance): "Auto" still needs the stand-in's `.cm-info.json` to
-   know an Anima model (B4).
+   **Seen on 8 December 2026** (the author, a test build from Stability Matrix's developers, through the stand-in;
+   "Stop" and "Launch" are the package's buttons in Stability Matrix; `--smacle-no-mirror` is the stand-in's launch
+   argument that makes no stand-in files and removes its own):
+   - *Text encoders and upscaler.* With the mirror on, the stand-in's 0-byte files were in `Data\Models\TextEncoders`
+     and Inference listed those two text encoders. With `--smacle-no-mirror`, after a full restart of Stability
+     Matrix, `Data\Models\TextEncoders` and `Data\Models\ESRGAN` empty: Inference still listed the instance's two
+     text encoders and its upscaler as present (no download icon), the upscaler in both HiresFix and Upscaler. So in
+     that build these two lists keep what only the connected ComfyUI has, and the stand-in's files for them are not
+     needed there.
+   - *VAE.* With `--smacle-no-mirror`, after a full restart, `Data\Models\VAE` empty: the instance's `qwen_image_vae`
+     was not in Inference's VAE list, which showed only "Default" and two MiniMax VAEs from Stability Matrix's own
+     built-in download list (`RemoteModels.cs` 389-410, `VaeModelFiles` at 413, public `main` at 3e85ca6). That fits
+     public `main`, where the VAE list is the local index plus that built-in list (`InferenceClientManager.cs`
+     703-712), so the stand-in's VAE files are still needed. Checked again without a restart: Stop and Launch, closing
+     Inference's project tab and opening a new one, and `qwen_image_vae` was again missing; with the mirror back on
+     (Stop and Launch, its 0-byte stand-in in `Data\Models\VAE`, again a new tab) it was in the list.
+   - *"Auto" workflow.* It did not work with `--smacle-no-mirror` and did with the mirror on (checked again twice
+     on another instance). The mirror was the only difference between the runs; the stand-in's `.cm-info.json` is the
+     likely reason (it is how "Auto" knows an Anima model, read in Stability Matrix 2.17.0, B4), not isolated further.
+   - Not checked: diffusion models, LoRAs, embeddings.
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
 9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
    go entirely.
@@ -398,7 +403,7 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     4.5, and look at its `parameters` text. If confirmed, `CultureInfo.InvariantCulture` in both places would fix it.
     SMACLE reads `parameters-json` first for this reason (0.81.0).
     **Checked on 8 December 2026, not confirmed** (the author, in a test build from Stability Matrix's developers):
-    language German, number format "Locale Specific" (the settings showed `12.345,67`), the CFG field showed
+    language German, number format "Locale Specific" (its example number read `12.345,67`), the CFG field showed
     `4,50`; the saved PNG's `parameters` text said `CFG scale: 4.5`, with a point. Whether that build differs from
     public `main` here was not looked up; the suspicion from the source stands for public `main` until it is.
 
@@ -462,10 +467,12 @@ Which would the developers prefer, or is there a better way?
 lists?** Testing the stand-in with `--smacle-no-mirror` needed a full restart of Stability Matrix to be sure, because
 it was not known whether Inference still remembered a stand-in file removed at the package's launch. Wanted: when the
 local model index is read again (at app start only, when the Inference page is shown, after a package's Stop and
-Launch?) and when the lists from the connected ComfyUI are filled again (on connect only?). Starting point, read in
+Launch?) and when the lists from the connected ComfyUI are filled again (on connect only?). Partly answered on
+8 December 2026 (B7): after Stop and Launch, a new Inference project tab showed the VAE list as it was on disk (the
+stand-in's file gone, then back), without restarting Stability Matrix. Starting point, read in
 public `main` at 3e85ca6 and not run: `InferenceViewModel.cs` 259-264, `OnLoaded()` calls
 `modelIndexService.BackgroundRefreshIndex()`, which suggests the local index is refreshed each time the Inference
-page is shown; the remote side starts at `InferenceClientManager.cs` (`ResetToLocal`, around 700-800). Name file,
+page is shown; the remote side starts at `InferenceClientManager.cs` (`ResetToLocal` 635, `ResetSharedProperties` 654 onwards). Name file,
 line and commit in SOURCE_REFERENCES, and say that the author's test build may differ. If it holds, a test after a
 Stop and Launch needs only a switch to another page and back to Inference instead of a restart.
 **Suggestion for Stability Matrix (the author, 8 December 2026):** a way to refresh Inference's model lists by

@@ -150,6 +150,9 @@ code (smacle.py in the same folder).
   HiresFix upscaler now and then. Same cause in the same function (clipModelsSource and modelUpscalersSource are
   rebuilt from local files only), so the mirror now also makes stand-ins in Data\Models\TextEncoders (what
   DualCLIPLoader offers) and Data\Models\ESRGAN (what UpscaleModelLoader offers). Tested with a simulated instance.
+- Later (8 December 2026, the author, in a test build from Stability Matrix's developers): the text encoder stand-ins
+  seen listed in Inference; without any stand-ins that build already lists the instance's text encoders and upscaler,
+  so these two stand-ins are not needed there (docs/DEVELOPER_BRIEF.md B7). Its VAE list still needs them.
 
 ## 0.9.0 - 10 November 2026
 - In Inference the chosen Anima model went blank every time the Inference page was shown again, for example after a
