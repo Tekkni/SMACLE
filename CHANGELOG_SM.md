@@ -24,7 +24,7 @@ code (smacle.py in the same folder).
   then picks Anima is read in its source, not run.
 - Seen by the author on 8 December 2026 on a real instance, in a test build from Stability Matrix's developers:
   Inference's "Auto" workflow worked with the mirror on and did not with `--smacle-no-mirror` (no stand-ins, so no
-  `.cm-info.json`).
+  `.cm-info.json`); checked twice more the same evening, on another instance, with the same result.
 
 ## 0.15.0 - 22 November 2026
 - The minute link look now also links Anima checkpoints SMACLE has just identified (SMACLE 0.69.0 looks up unknown
