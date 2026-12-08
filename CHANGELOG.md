@@ -24,6 +24,9 @@ Version numbers: MAJOR.MINOR.PATCH
   the tick, a swap and a square size on the card; a comparison with a test in its own frame: row labels, the grid in
   both shapes, the full-size view, a mark and a pick in each shape, both sheets (looked at: nothing stretched, the
   rings on their spots), no script errors. Not tested on a real instance or on Windows.
+- Seen by the author on 8 December 2026 on a real instance (two Anima checkpoints, one seed): the warning appeared,
+  and with "Make those in their own frame" ticked the Overlap test came out standing (832 x 1216, "own frame" under
+  its seed) while the screen's prompt stayed lying (1216 x 832).
 - Parked (the author): "Both frames", every row once standing and once lying, to compare the frame itself; for later,
   as the user's own choice. The same seed at another size gives other starting noise (SOURCE_REFERENCES 80).
 

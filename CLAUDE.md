@@ -154,7 +154,7 @@ stand-in (preview restart, Anima links, the mirror finding the template's custom
 log), delete on instance, the Show filter, a large download with percentage and speed. 5 and 6 Dec, by the author:
 the Civitai search fix (0.89.5), the full-size view on the comparison's screen (0.89.4), the crossed comparison
 (0.90.0), the speed line (0.91.0), "last image" (0.92.3), crosses on the spot (0.93.0), and 0.94.0's word per cross,
-"Without a cross" and the sheet saved with picks and crosses. 8 Dec: 0.95.0's numbered rings. Not yet: 0.96.0's test
+"Without a cross" and the sheet saved with picks and crosses. 8 Dec: 0.95.0's numbered rings and 0.96.0's test
 prompts in their own frame.
 Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
 model by model; say so in reports.
@@ -318,6 +318,8 @@ included; none needs picking up at once.
   after dropping an image on Generate; seen 6 Dec: "Prompt executed in 0.02 seconds", no steps, so no speed line and
   no "last image"), say so under the image ("the same as before: ComfyUI gave the earlier result back"), so it does
   not look like a fault. ComfyUI's caching inferred from its log, not read in its source.
+- With "Make those in their own frame" ticked and no other prompt chosen, the card still ends with "the other prompts
+  at 1216 x 832" (seen 8 Dec on a real instance); that half of the sentence should only show when there are others.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
