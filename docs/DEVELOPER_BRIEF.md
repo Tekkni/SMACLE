@@ -341,7 +341,11 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
    `Data\Models\ESRGAN` empty, Inference listed the instance's two text encoders and its upscaler as present (no
    download icon), and the upscaler in both HiresFix and Upscaler. So in that build the text encoder and upscaler
    lists keep what only the connected ComfyUI has, and the stand-in's files for those two are not needed there.
-   Not checked: VAEs, diffusion models, LoRAs, embeddings. In the same session Inference's "Auto" workflow did not
+   VAEs differ (seen the same evening, again after a full restart with `--smacle-no-mirror` and `Data\Models\VAE`
+   empty): the instance's `qwen_image_vae` was not in Inference's VAE list, which showed only "Default" and two
+   MiniMax VAEs from Stability Matrix's own built-in download list (`RemoteModels.cs` 392-403 at 3e85ca6). That fits
+   public `main`, where the VAE list is the local index plus that built-in list (`InferenceClientManager.cs` 703-712),
+   so the stand-in's VAE files are still needed. Not checked: diffusion models, LoRAs, embeddings. In the same session Inference's "Auto" workflow did not
    work with `--smacle-no-mirror` and did with the mirror on (checked again twice on another instance): "Auto" still needs the stand-in's `.cm-info.json` to
    know an Anima model (B4).
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
