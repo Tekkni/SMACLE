@@ -238,7 +238,10 @@ Nothing here is decided unless it says so; the author picks what comes next.
   test prompts per base model, from that model's own card).
 - An inconsistency to put right (6 Dec): the maker's-notes suggestion "er_sde, normal" (Anima's card names no
   scheduler, so "normal" is SMACLE's own filling-in) against the Compare tip's "simple" from community comparisons;
-  one should give way, with its source.
+  one should give way, with its source. One seed tried (the author, 8 Dec, Inference in the developers' test
+  build: Diving-Anima v9.0, er_sde, 30 steps, CFG 5, 1024 x 1024, seed 12345): normal and simple gave nearly the same
+  picture (normal a little more saturated), beta57 a clearly different one, with worse fingers in that image. One
+  seed and one prompt, so a hint, not a conclusion.
 
 **Generate**
 - Upscaling an image afterwards (hires fix is in since 0.82.0; "tiled VAE is clearly not needed", the author, 2 Dec).
