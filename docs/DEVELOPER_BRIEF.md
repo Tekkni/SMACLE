@@ -451,6 +451,17 @@ Which would the developers prefer, or is there a better way?
 - How SM should handle a package whose "install" is mainly configuration (API key, SSH key) rather than a large download.
 - How SMACLE's extras (models on the instance, costs, automatic stop) should surface inside SM, or stay in SMACLE's own screen.
 
+**To trace (for an assistant, in Stability Matrix's source; 8 December 2026): when does Inference refresh its model
+lists?** Testing the stand-in with `--smacle-no-mirror` needed a full restart of Stability Matrix to be sure, because
+it was not known whether Inference still remembered a stand-in file removed at the package's launch. Wanted: when the
+local model index is read again (at app start only, when the Inference page is shown, after a package's Stop and
+Launch?) and when the lists from the connected ComfyUI are filled again (on connect only?). Starting point, read in
+public `main` at 3e85ca6 and not run: `InferenceViewModel.cs` 259-264, `OnLoaded()` calls
+`modelIndexService.BackgroundRefreshIndex()`, which suggests the local index is refreshed each time the Inference
+page is shown; the remote side starts at `InferenceClientManager.cs` (`ResetToLocal`, around 700-800). Name file,
+line and commit in SOURCE_REFERENCES, and say that the author's test build may differ. If it holds, a test after a
+Stop and Launch needs only a switch to another page and back to Inference instead of a restart.
+
 ## History (moved from CLAUDE.md on 6 December 2026)
 
 CLAUDE.md was made shorter on 6 December 2026. What stood there from "State on 1 December 2026" up to the layout
