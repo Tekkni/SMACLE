@@ -5,6 +5,63 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.96.0 - 6 December 2026
+- New, in the Compare card of SMACLE Generate (the author: "sometimes composition has a big effect"; seen on a real
+  instance: the Overlap test at 1216 x 832 cut off a head):
+  - Every test prompt shows the frame it was written for, "standing" or "lying" (SMACLE's own judgement from what the
+    prompt shows; Tags only fits either).
+  - A ticked test written for the other frame than the size on the screen gets a quiet warning ("Full body and
+    Overlap are written for a standing image; at 1216 x 832 a head or feet may fall off the edge"), and a tick box
+    "Make those in their own frame": those tests are then made with width and height swapped (the same pixels, so the
+    same time). The screen's prompt and own prompts always keep the size; a square size stays square. Off by default.
+  - On the comparison's screen such a row says "832x1216, own frame" under its seed, also in the full-size view and
+    on the saved sheets. The log says how many tests were turned, never a prompt.
+- Changed: the saved sheets draw each image in its own shape, every row as high as its own images (until 0.95.0
+  every image was drawn in the shape of the first one, which would have stretched a row of another frame). A waiting
+  place in the grid has its row's shape.
+- Tested: 9 new checks (561 in all): the frames, the sizes sent to ComfyUI with and without the tick, a square size,
+  Scale, the log line without the prompt. In a headless browser: the warning and its wording for standing and lying,
+  the tick, a swap and a square size on the card; a comparison with a test in its own frame: row labels, the grid in
+  both shapes, the full-size view, a mark and a pick in each shape, both sheets (looked at: nothing stretched, the
+  rings on their spots), no script errors. Not tested on a real instance or on Windows.
+- Parked (the author): "Both frames", every row once standing and once lying, to compare the frame itself; for later,
+  as the user's own choice. The same seed at another size gives other starting noise (SOURCE_REFERENCES 80).
+
+## 0.95.0 - 6 December 2026
+- Changed, on the comparison's screen (the author: "the crosses cover the problem, and the reason is nowhere"):
+  - A mark is now an open red ring with a number, around the spot instead of on it, so what is off stays visible.
+    The word "cross" became "mark" on the screen: "Without a mark", "Save with my picks and marks", the messages.
+  - After a click on the image the cursor is in the word field at once: type why ("hands", "hair") and press Enter,
+    or go on with the arrow keys (an empty field passes them on; with text in it they stay in the field, as in 0.94.0).
+  - The reasons stand under the full-size image ("1 hands · 2 hair · 3 no word"). A click on a ring selects it (an
+    outline in the accent colour) to change its word; Delete or "Remove this mark" takes the selected one away (until
+    0.94.0 a click on a cross removed it); X still takes the last one away. The field keeps its room while there are
+    no marks, so the image does not jump after the first one.
+  - "Save with my picks and marks": numbered rings on the images and the reasons in words under each image, the row
+    as tall as its longest list of reasons. "Save as one image" stays neutral as before.
+- Tested: the screen check extended (552 checks in all, the same number); in a headless browser three marks clicked on,
+  two with a word typed straight after the click and Enter, one without; mark 1 selected and its word changed, mark 2
+  removed with Delete (stored as expected), arrow keys from an empty field go to the next images and stay in a field
+  with text, the saved sheet with rings, numbers and reasons (looked at), no script errors. Not tested on a real
+  instance or on Windows.
+
+## 0.94.0 - 6 December 2026
+- New, on the comparison's screen (the author's wishes):
+  - A short word per cross ("fingers", "odd face"): in the full-size view a field under the image takes a word for
+    the last cross (Enter keeps it; an empty word takes it away). The word shows next to the cross there, and as a
+    tooltip in the grid. While typing, arrow keys and X stay in the field.
+  - "Without a cross": per model how many of its images got no cross ("A 3 of 4"), and in a crossed comparison per
+    checkpoint and per text encoder; it shows how steady a model is over the seeds, apart from the picks.
+  - "Save with my picks and crosses": the contact sheet with your picks (a frame and "★ pick") and your crosses with
+    their words drawn on, on your click, to keep or to hand to someone or to a language model without letting it into
+    your browser. Blind as long as the names are hidden; "Save as one image" stays neutral as before.
+- Seen by the author on 6 December 2026 (0.93.0 on a real instance): crosses placed on the spot work.
+- Tested: 4 new checks (552 in all); in a headless browser: a cross with a word, arrows while typing, a pick, the
+  "Without a cross" line, and the saved sheet with frame, cross and word drawn on (looked at), no script errors.
+  Not tested on a real instance or on Windows.
+- Seen by the author on 6 December 2026 on a real instance: a word per cross, "Without a cross" and the sheet
+  saved with picks and crosses.
+
 ## 0.93.0 - 6 December 2026
 - Changed (the author: "not how I meant it; I would like to set several crosses"): a cross now goes on the spot of
   what is off, as many per image as wanted, instead of one big cross over the whole image. In the comparison's

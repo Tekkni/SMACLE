@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.93.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.96.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2347,7 +2347,8 @@ def ui_gen_options():
             "vaes": [v for v in _choices(info, "VAELoader", "vae_name") if v != "pixel_space"],
             "upscalers": _choices(info, "UpscaleModelLoader", "model_name"),
             "embeddings": embeddings, "settings": settings, "known": known_checkpoints(), "lora_info": known_loras(),
-            "compare_tests": [[name, text, COMPARE_TEST_KIND.get(name, "encoders")] for name, text in COMPARE_TESTS],
+            "compare_tests": [[name, text, COMPARE_TEST_KIND.get(name, "encoders"), COMPARE_TEST_FRAME.get(name, "")]
+                              for name, text in COMPARE_TESTS],
             "turbo_words": list(TURBO_WORDS),
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
             "default_folder": str(default_pictures_folder())}
@@ -3154,7 +3155,7 @@ COMPARE_TESTS = [
                 "window onto a table with a teacup."),
     # 0.92.2 (the author, 6 December 2026): where things touch and overlap a model tends to lose the borders, such as
     # fingers that merge, hair over thin straps, a hand gripping white cloth against white cloth. Adults in an
-    # everyday scene, safe; mark such flaws with X on the comparison's screen.
+    # everyday scene, safe; mark such flaws with a mark (a numbered ring) on the comparison's screen.
     ("Overlap", "best quality, score_7, newest, safe, 2girls, adult, hug, holding hands, interlocked fingers, "
                 "holding towel, upper body, beach. Two young women hug, fingers interlocked. One has long black hair "
                 "over the thin straps of her white dress and holds a white towel against it."),
@@ -3162,7 +3163,28 @@ COMPARE_TESTS = [
 # Which of the test prompts suit which comparison (the card groups them; any can be ticked)
 COMPARE_TEST_KIND = {"Full body": "checkpoints", "In motion": "checkpoints", "Scenery": "checkpoints",
                      "Overlap": "checkpoints"}
+# 0.96.0 (the author, 6 December 2026: "sometimes composition has a big effect"; Overlap at 1216 x 832 cut off a head):
+# the frame each test prompt was written for, SMACLE's own judgement from what the prompt shows: "standing" (taller
+# than wide: one figure from head to toe, a tall figure over a small one, two people hugging), "lying" (wider than
+# tall: things side by side, scenery). Tags only ("upper body") fits either. Only a hint, and with "each test in its
+# own frame" ticked the size for that test.
+COMPARE_TEST_FRAME = {"Colours": "lying", "Counting": "lying", "Left and right": "lying", "Two figures": "standing",
+                      "Long sentences": "lying", "Full body": "standing", "In motion": "lying", "Scenery": "lying",
+                      "Overlap": "standing"}
 _compare = {}
+
+
+def _frame_of(width, height):
+    return "standing" if height > width else "lying" if width > height else None
+
+
+def _test_size(name, width, height, own_frame):
+    """The size a test prompt is made at: with "each test in its own frame" ticked, width and height are swapped when
+    the test was written for the other frame (the same number of pixels, so the same time); a square size stays."""
+    want, have = COMPARE_TEST_FRAME.get(name), _frame_of(width, height)
+    if own_frame and want and have and want != have:
+        return height, width
+    return width, height
 
 
 def _compare_prompts(body, o):
@@ -3227,6 +3249,10 @@ def ui_gen_compare(body):
     o.update({k: v for k, v in (("model", cks[0]), ("text_encoder", tes[0])) if v is not None}, batch_size=1, batch_count=1)
     _check_gen_settings(o)
     prompts = _compare_prompts(body, o)
+    # 0.96.0: a test prompt in the frame it was written for, when asked; never the screen's or an own prompt
+    own_frame, w0, h0 = bool(body.get("own_frame")), int(o["width"]), int(o["height"])
+    sizes = [_test_size(label, w0, h0, own_frame) if (label, text) in COMPARE_TESTS else (w0, h0)
+             for label, text in prompts]
     pairs = [(ck, te) for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
     total = len(pairs) * len(prompts) * count
     if total > COMPARE_MAX_IMAGES:
@@ -3239,7 +3265,10 @@ def ui_gen_compare(body):
     base = int(o.get("seed", -1))
     base = base if base >= 0 else secrets.randbelow(2 ** 48)
     seeds = [base + i for i in range(count)]
-    rows = [{"key": "%d/%d" % (pi, seed), "label": label, "seed": seed}
+    rows = [dict({"key": "%d/%d" % (pi, seed), "label": label, "seed": seed},
+                 # the size the row's images are made at (Scale included), and whether it is the test's own frame
+                 size=list(gen_size(dict(o, width=sizes[pi][0], height=sizes[pi][1]))),
+                 **({"own_frame": True} if sizes[pi] != (w0, h0) else {}))
             for pi, (label, _text) in enumerate(prompts) for seed in seeds]
     blind = bool(body.get("blind", True))
     ck_order, te_order = list(cks), list(tes)
@@ -3269,10 +3298,14 @@ def ui_gen_compare(body):
         for pi, (_label, text) in enumerate(prompts):
             for seed in seeds:
                 n += 1
-                job = dict(o, positive=text)
+                job = dict(o, positive=text, width=sizes[pi][0], height=sizes[pi][1])
                 job.update({k: v for k, v in (("model", ck), ("text_encoder", te)) if v is not None})
                 _queue_job(job, seed, n,
                            cmp={"run": run, "seed": seed, "letter": code[(ck, te)], "row": "%d/%d" % (pi, seed)})
+    turned = sum(1 for size in sizes if size != (w0, h0))
+    if turned:
+        print("Generate: %d test prompt(s) in their own frame, at %dx%d instead of %dx%d (before Scale)."
+              % (turned, h0, w0, w0, h0))
     if what == "both":
         print("Generate: comparing %d checkpoints x %d text encoders over %d prompt(s) and %d seed(s): %d job(s) sent to "
               "ComfyUI%s." % (len(cks), len(tes), len(prompts), count, n, " (blind)" if blind else ""))
@@ -3332,18 +3365,27 @@ def ui_gen_compare_pick(body):
 
 
 COMPARE_MAX_CROSSES = 40       # per image; more than enough to mark what is off
+COMPARE_MAX_WORD = 40          # 0.94.0: the short word a cross may carry ("fingers", "odd face")
+
+
+def _cross_word(value):
+    word = " ".join(str(value or "").split())
+    if len(word) > COMPARE_MAX_WORD:
+        raise UiError("Keep the word for a mark short (at most %d characters)." % COMPARE_MAX_WORD)
+    return word
 
 
 def ui_gen_compare_flaw(body):
     """0.92.0 (the author: "I do not look technically, but I can see what is off"): red crosses for what is off.
     0.93.0 (the author: "I would like to set several crosses"): each cross on its own spot of the image (x and y from
     0 to 1), as many as wanted; "remove" takes one away by its number, "undo" the last one. Fixed once the names of a
-    blind comparison are shown, like the picks."""
+    blind comparison are shown, like the picks. 0.95.0: on the screen a numbered open ring instead of a cross (the author:
+    "the crosses cover the problem"), so the user's word is "mark"; the names in the code stay as they were."""
     with _gen_lock:
         if not _compare:
             raise UiError("There is no comparison to mark.")
         if _compare["blind"] and _compare["revealed"]:
-            raise UiError("The names are shown now, so the crosses stay as they are.")
+            raise UiError("The names are shown now, so the marks stay as they are.")
         row, letter = body.get("row"), body.get("letter")
         if row not in {r["key"] for r in _compare["rows"]}:
             raise UiError("Unknown row.")
@@ -3352,24 +3394,34 @@ def ui_gen_compare_flaw(body):
         flaws = _compare.setdefault("flaws", {})
         key = row + "|" + letter
         spots = flaws.setdefault(key, [])
-        if body.get("undo"):
+        if body.get("index") is not None:            # 0.94.0: a word for a cross already set
+            try:
+                spot = spots[int(body["index"])]
+            except (TypeError, ValueError, IndexError):
+                raise UiError("Unknown mark.")
+            word = _cross_word(body.get("label"))
+            del spot[2:]
+            if word:
+                spot.append(word)
+        elif body.get("undo"):
             if spots:
                 spots.pop()
         elif body.get("remove") is not None:
             try:
                 spots.pop(int(body["remove"]))
             except (TypeError, ValueError, IndexError):
-                raise UiError("Unknown cross.")
+                raise UiError("Unknown mark.")
         else:
             try:
                 x, y = float(body.get("x")), float(body.get("y"))
             except (TypeError, ValueError):
-                raise UiError("A cross needs a spot on the image.")
+                raise UiError("A mark needs a spot on the image.")
             if not (0 <= x <= 1 and 0 <= y <= 1):
-                raise UiError("A cross needs a spot on the image.")
+                raise UiError("A mark needs a spot on the image.")
             if len(spots) >= COMPARE_MAX_CROSSES:
-                raise UiError("That is enough crosses for one image.")
-            spots.append([round(x, 4), round(y, 4)])
+                raise UiError("That is enough marks for one image.")
+            word = _cross_word(body.get("label"))
+            spots.append([round(x, 4), round(y, 4)] + ([word] if word else []))
         if not spots:
             del flaws[key]
         return {"flaws": {k: [list(p) for p in v] for k, v in flaws.items()}}
@@ -6692,21 +6744,33 @@ COMPARE_PAGE = r"""<!doctype html>
   .lightbox .cap { margin-top:8px; font-size:13px; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
   .lightbox .keys { color:var(--muted); font-size:12px; margin-top:4px; }
   .lightbox .tag { border-radius:5px; padding:0 7px; color:#fff; font-size:12px; line-height:22px; }
-  /* 0.93.0: a cross on the spot of a flaw; as many as wanted */
-  .spot { position:absolute; transform:translate(-50%, -50%); color:var(--bad); font-weight:700; line-height:1;
-          text-shadow:0 0 2px #fff, 0 0 4px #fff; pointer-events:none; }
-  #grid .spot { font-size:16px; }
+  /* 0.95.0 (the author: "the crosses cover the problem"): an open, numbered ring around the spot, so the flaw stays
+     visible; the reason goes in words next to it and under the image */
+  .spot { position:absolute; transform:translate(-50%, -50%); width:26px; height:26px; border:3px solid var(--bad);
+          border-radius:50%; box-shadow:0 0 0 2px #fff, inset 0 0 0 1px #fff; pointer-events:none; }
+  .spot .n { position:absolute; right:-12px; top:-13px; min-width:17px; height:17px; padding:0 4px; border-radius:9px;
+             background:var(--bad); color:#fff; font:bold 11px/17px system-ui, sans-serif; text-align:center; font-style:normal; }
+  #grid .spot { width:16px; height:16px; border-width:2px; }
+  #grid .spot .n { right:-9px; top:-10px; min-width:13px; height:13px; font-size:9px; line-height:13px; padding:0 2px; }
+  .lightbox .spot { width:46px; height:46px; pointer-events:auto; cursor:pointer; }
+  .lightbox .spot.sel { box-shadow:0 0 0 2px #fff, 0 0 0 5px var(--accent); }
+  .spot .w { position:absolute; left:100%; top:50%; transform:translateY(-50%); margin-left:10px; font-size:13px;
+             font-weight:600; white-space:nowrap; background:rgba(255,255,255,.9); color:var(--bad); border-radius:4px;
+             padding:0 5px; font-style:normal; }
+  #grid .spot .w { display:none; }
   .lightbox .stage { position:relative; display:inline-block; }
-  /* the caption and the keys wrap to the image's width instead of widening the panel */
-  .lightbox .cap, .lightbox .keys { width:0; min-width:100%; }
   .lightbox .stage img { cursor:crosshair; }
-  .lightbox .spot { font-size:30px; pointer-events:auto; cursor:pointer; }
+  /* the caption, the reasons and the keys wrap to the image's width instead of widening the panel */
+  .lightbox .cap, .lightbox .keys { width:0; min-width:100%; }
+  .lightbox .why { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; width:0; min-width:100%; }
+  .lightbox .notes { margin-top:4px; font-size:13px; color:var(--bad); width:0; min-width:100%; min-height:1.5em; }
+  #lbword { flex:1 1 220px; max-width:360px; }
   /* 0.89.4 (the author): full size floats over the page, as in SMACLE Generate */
   .lightbox { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.4); display:flex; align-items:center;
               justify-content:center; }
   .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
               padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
-  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 76px); height:calc(92vh - 76px); width:auto;
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 150px); height:calc(92vh - 150px); width:auto;
               object-fit:contain; display:block; border-radius:6px; }
   .lightbox .x { position:absolute; top:-12px; right:-12px; width:28px; height:28px; border-radius:50%; padding:0;
               line-height:26px; text-align:center; font-size:18px; }
@@ -6728,7 +6792,8 @@ COMPARE_PAGE = r"""<!doctype html>
     <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
       <button onclick="hideNames()" id="hide" style="display:none" title="Blind again: the letters lose their names, and you can pick again">Hide the names again</button>
-      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button></div>
+      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button>
+      <button onclick="saveGrid(true)" id="savejudged" style="display:none" title="The same, with your picks and numbered marks drawn on it and the reasons under each image: to keep, or to hand to someone or to a language model">Save with my picks and marks</button></div>
     <ol id="steps" style="display:none"></ol>
     <div class="muted" id="key" style="margin-top:6px"></div>
     <div id="tally" style="margin-top:6px; font-size:14px"></div>
@@ -6776,6 +6841,7 @@ function draw(st) {
   document.getElementById("reveal").style.display = c.names ? "none" : "";
   document.getElementById("hide").style.display = c.names && c.blind ? "" : "none";
   document.getElementById("save").style.display = n ? "" : "none";
+  document.getElementById("savejudged").style.display = n && (Object.keys(c.picks || {}).length || Object.keys(c.flaws || {}).length) ? "" : "none";
   // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
   const picking = c.blind && !c.names;
   const thing = c.what === "checkpoints" ? "checkpoint" : "encoder", both = c.what === "both";
@@ -6791,7 +6857,7 @@ function draw(st) {
   // row has a pick
   const steps = [
     [state === "done", state === "busy", state === "done" ? "All images are in." : "Wait until all images are in (" + n + " of " + c.total + ")."],
-    [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size: arrow keys go through them, a click on the image puts a cross where something is off, F picks; click again to change). " +
+    [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size: arrow keys go through them, a click on the image puts a numbered mark where something is off and asks why, F picks; click again to change). " +
       (left ? (left === 1 ? "1 row" : left + " rows") + " still to pick." : "Every row has a pick.")],
     [false, !left, "Press \u201cShow which is which\u201d to see which " + (both ? "checkpoint and encoder each code is" : thing + " each letter is") + ", and which won your picks."]];
   const stepsBox = document.getElementById("steps");
@@ -6809,10 +6875,10 @@ function draw(st) {
   const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
   // 0.93.0: crosses on the spot of a flaw, set in the full-size view (a click on the image), kept like the picks
   const flaws = c.flaws || {};
-  const cross = (row, l) => (flaws[row.key + "|" + l] || []).map(([x, y]) =>
-    '<span class="spot" style="left:' + (x * 100) + "%; top:" + (y * 100) + '%">\u2717</span>').join("");
+  const cross = (row, l) => (flaws[row.key + "|" + l] || []).map(([x, y, w], i) =>
+    '<span class="spot" title="' + (i + 1) + (w ? " " + esc(w) : "") + '" style="left:' + (x * 100) + "%; top:" + (y * 100) + '%"><i class="n">' + (i + 1) + "</i></span>").join("");
   const cell = (row, l) => { const r = done[row.key + "|" + l];
-    if (!r) return "<td" + gap(l) + '><div class="wait">…</div></td>';
+    if (!r) return "<td" + gap(l) + '><div class="wait"' + (row.size ? ' style="aspect-ratio:' + Number(row.size[0]) + " / " + Number(row.size[1]) + '"' : "") + ">…</div></td>";
     const on = picks[row.key] === l, url = imgUrl(r), at = "'" + esc(row.key) + "','" + esc(l) + "'";
     if (!picking) return "<td" + gap(l) + '><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
       '<img src="' + url + '" onload="ratio(this)" title="Full size (arrow keys to go through them)" onclick="openAt(' + at + ')">' + cross(row, l) + "</div></td>";
@@ -6821,16 +6887,16 @@ function draw(st) {
       '<a class="full" href="' + url + '" title="Full size: arrow keys go through them, a click on the image marks a flaw, F picks" onclick="openAt(' + at + '); return false;">⤢</a>' +
       cross(row, l) + "</div></td>"; };
   document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px' + (gap(l) ? "; padding-left:22px" : "") + '">' + head(l) + "</th>").join("") + "</tr>" +
-    c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + "</td>" +
+    c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + frameNote(row, "<br>") + "</td>" +
       c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
   const fl = [].concat(...Object.entries(flaws).map(([k, v]) => v.map(() => k.split("|")[1]))), per = {};
   fl.forEach(l => per[l] = (per[l] || 0) + 1);
   const axisFlaws = pos => { const t = {}; fl.forEach(l => t[l[pos]] = (t[l[pos]] || 0) + 1);
     return Object.keys(t).sort((x, y) => t[y] - t[x] || (x < y ? -1 : 1)).map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
-  document.getElementById("flawtally").innerHTML = !fl.length ? "" : '<b style="color:var(--bad)">Flaws (\u2717):</b> ' +
+  document.getElementById("flawtally").innerHTML = !fl.length ? "" : '<b style="color:var(--bad)">Flaws (marked):</b> ' +
     Object.keys(per).sort((x, y) => per[y] - per[x] || (x < y ? -1 : 1)).map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + per[l]).join(" &middot; ") +
     (both ? "<br><b>Per checkpoint:</b> " + axisFlaws(0) + "<br><b>Per text encoder:</b> " + axisFlaws(1) : "") +
-    ' <span class="muted">(fewer is better)</span>';
+    ' <span class="muted">(fewer is better)</span>' + consistency(c, done, flaws, both);
   if (lb) lbShow();
   document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
 }
@@ -6843,6 +6909,17 @@ function axisTally(c, picks) {
       .map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
   return per(0, "Per checkpoint") + per(1, "Per text encoder");
 }
+// 0.94.0 (the author): how many images came out without a mark (a cross until 0.95.0), per model; a steady model and one that varies per
+// seed (a base model) show it differently from the picks
+function consistency(c, done, flaws, both) {
+  const tally = (keyOf) => { const t = {};
+    c.rows.forEach(row => c.letters.forEach(l => { if (!done[row.key + "|" + l]) return;
+      const k = keyOf(l), e = t[k] = t[k] || [0, 0]; e[1]++; if (!(flaws[row.key + "|" + l] || []).length) e[0]++; }));
+    return Object.keys(t).sort((x, y) => t[y][0] / t[y][1] - t[x][0] / t[x][1] || (x < y ? -1 : 1))
+      .map(k => esc(k) + (c.names && !both ? " (" + esc(c.names[k]) + ")" : c.axes && both ? " (" + esc(c.axes[k] || "") + ")" : "") + " " + t[k][0] + " of " + t[k][1]).join(" &middot; "); };
+  return "<br><b>Without a mark:</b> " + (both ? "per checkpoint " + tally(l => l[0]) + "<br><b>Without a mark:</b> per text encoder " + tally(l => l[1]) : tally(l => l)) +
+    ' <span class="muted">(more is better: how steady a model is over the seeds)</span>';
+}
 // 0.92.0 (the author): the full-size view goes through the images with the keyboard, marks a flaw and picks
 let lb = null;     // {row, letter, box}
 function lbCells() {
@@ -6854,20 +6931,49 @@ function openAt(row, letter) {
   if (!lb) {
     const box = document.createElement("div");
     box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
-    box.innerHTML = '<div class="panel"><div class="stage"><img alt=""><div class="spots"></div></div><div class="cap"></div><div class="keys">' +
-      "Click the image: a cross where something is off (click a cross to take it away) &middot; \u2190 \u2192 images &middot; " +
-      "\u2191 \u2193 rows &middot; Shift+\u2190 \u2192 blocks &middot; Ctrl+\u2190 \u2192 first / last &middot; X takes the last cross away &middot; " +
+    box.innerHTML = '<div class="panel"><div class="stage"><img alt=""><div class="spots"></div></div><div class="cap"></div><div class="notes"></div>' +
+      '<div class="why"><input id="lbword" maxlength="40" placeholder="Why? A word for the selected mark (optional), Enter to keep">' +
+      '<button id="lbdel" title="Take the selected mark away (or press Delete)">Remove this mark</button></div>' +
+      '<div class="keys">' +
+      "Click the image: a numbered mark where something is off, then type why and press Enter (or just go on with the " +
+      "arrow keys) &middot; click a mark to " +
+      "change its word &middot; Delete removes the selected mark, X the last one &middot; \u2190 \u2192 images &middot; " +
+      "\u2191 \u2193 rows &middot; Shift+\u2190 \u2192 blocks &middot; Ctrl+\u2190 \u2192 first / last &middot; " +
       'F or Enter pick &middot; Esc close</div><button class="x" title="Close">\u00d7</button></div>';
     box.addEventListener("click", e2 => { if (e2.target === box) lbClose(); });
     box.querySelector(".x").addEventListener("click", lbClose);
     box.querySelector(".stage img").addEventListener("click", lbClickImage);
     box.querySelector(".stage img").addEventListener("load", () => lbShow());
+    box.querySelector("#lbword").addEventListener("keydown", e2 => {
+      e2.stopPropagation();
+      if (e2.key === "Escape") { e2.target.blur(); return; }
+      // an empty field has nothing for the arrow keys to move through: they go on to the next image straight away
+      if (!e2.target.value && e2.key.startsWith("Arrow")) { e2.target.blur(); lbKey(e2, true); return; }
+      if (e2.key !== "Enter" || !lb || !last) return;
+      const spots = (last.c.flaws || {})[lb.row + "|" + lb.letter] || [], i = lbSelected(spots);
+      if (i !== null) flaw(lb.row, lb.letter, { index: i, label: e2.target.value });
+      e2.target.blur();
+    });
+    box.querySelector("#lbdel").addEventListener("click", e2 => { e2.stopPropagation(); lbRemoveSelected(); });
     document.addEventListener("keydown", lbKey);
     document.body.appendChild(box);
     lb = { box };
   }
+  if (lb.row !== row || lb.letter !== letter) lb.sel = null;   // a new image: nothing selected
   lb.row = row; lb.letter = letter;
   lbShow();
+}
+// The selected mark: the one clicked last, or else the last one set
+function lbSelected(spots) {
+  if (!spots.length) return null;
+  return lb.sel !== null && lb.sel !== undefined && lb.sel < spots.length ? lb.sel : spots.length - 1;
+}
+function lbRemoveSelected() {
+  if (!lb || !last) return;
+  const spots = (last.c.flaws || {})[lb.row + "|" + lb.letter] || [], i = lbSelected(spots);
+  if (i === null || (last.c.blind && last.c.names)) return;
+  lb.sel = null;
+  flaw(lb.row, lb.letter, { remove: i });
 }
 function lbClose() { if (!lb) return; lb.box.remove(); document.removeEventListener("keydown", lbKey); lb = null; }
 function lbShow() {
@@ -6878,23 +6984,35 @@ function lbShow() {
   const row = c.rows.find(x => x.key === lb.row) || {}, picked = (c.picks || {})[lb.row] === lb.letter;
   const spots = (c.flaws || {})[lb.row + "|" + lb.letter] || [], marking = !(c.blind && c.names);
   const rect = contentRect(img), layer = lb.box.querySelector(".spots");
-  layer.innerHTML = spots.map(([x, y], i) => '<span class="spot" title="' + (marking ? "Click to take this cross away" : "") +
-    '" style="left:' + (rect.left + x * rect.width) + "px; top:" + (rect.top + y * rect.height) + 'px" data-i="' + i + '">\u2717</span>').join("");
+  const sel = lbSelected(spots);
+  layer.innerHTML = spots.map(([x, y, w], i) => '<span class="spot' + (marking && i === sel ? " sel" : "") + '" title="' +
+    (marking ? "Click to select this mark and change its word" : "") + '" style="left:' + (rect.left + x * rect.width) + "px; top:" +
+    (rect.top + y * rect.height) + 'px" data-i="' + i + '"><i class="n">' + (i + 1) + "</i>" +
+    (w ? '<i class="w">' + esc(w) + "</i>" : "") + "</span>").join("");
+  const word = lb.box.querySelector("#lbword"), why = lb.box.querySelector(".why");
+  why.style.visibility = marking && spots.length ? "visible" : "hidden";   // its room is kept, so the image does not jump
+  if (document.activeElement !== word) word.value = (sel !== null && spots[sel][2]) || "";
+  word.placeholder = "Why mark " + (sel === null ? "" : sel + 1) + "? A word (optional), Enter to keep";
   layer.querySelectorAll(".spot").forEach(el => el.addEventListener("click", e2 => { e2.stopPropagation();
-    if (marking) flaw(lb.row, lb.letter, { remove: Number(el.dataset.i) }); }));
+    if (!marking) return;
+    lb.sel = Number(el.dataset.i); lbShow(); word.focus(); word.select(); }));
+  // the reasons in words under the image, so the motivation is there even where a mark is small
+  lb.box.querySelector(".notes").innerHTML = spots.length ? spots.map(([x, y, w], i) => "<b>" + (i + 1) + "</b> " + (w ? esc(w) : '<span class="muted">no word</span>')).join(" &middot; ") : "";
   lb.box.querySelector(".cap").innerHTML = "<b>" + esc(lb.letter) + "</b>" + (c.names ? " " + esc(c.names[lb.letter]) : "") +
-    '<span class="muted">' + esc(row.label || "") + " &middot; seed " + esc(row.seed) + "</span>" +
+    '<span class="muted">' + esc(row.label || "") + " &middot; seed " + esc(row.seed) + frameNote(row, " &middot; ") + "</span>" +
     (picked ? '<span class="tag" style="background:var(--accent)">\u2605 pick</span>' : "") +
-    (spots.length ? '<span class="tag" style="background:var(--bad)">\u2717 ' + spots.length + "</span>" : "");
+    (spots.length ? '<span class="tag" style="background:var(--bad)">' + spots.length + (spots.length === 1 ? " mark" : " marks") + "</span>" : "");
 }
-function lbKey(e) {
+function lbKey(e, fromWord) {
   if (!lb || !last) return;
+  if (!fromWord && e.target && e.target.tagName === "INPUT") return;
   const { c } = last, cells = lbCells(), i = cells.findIndex(x => x.row === lb.row && x.letter === lb.letter);
   if (i < 0) return;
   const here = cells[i], go = x => { if (x) { e.preventDefault(); openAt(x.row, x.letter); } };
   const k = e.key;
   if (k === "Escape") { e.preventDefault(); lbClose(); return; }
-  if (k === "x" || k === "X") { e.preventDefault(); flaw(here.row, here.letter, { undo: true }); return; }
+  if (k === "x" || k === "X") { e.preventDefault(); lb.sel = null; flaw(here.row, here.letter, { undo: true }); return; }
+  if (k === "Delete" || k === "Backspace") { e.preventDefault(); lbRemoveSelected(); return; }
   if (k === "f" || k === "F" || k === "Enter") { e.preventDefault(); if (c.blind && !c.names && (c.picks || {})[here.row] !== here.letter) pick(here.row, here.letter); return; }
   if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "ArrowUp" && k !== "ArrowDown") return;
   const fwd = k === "ArrowRight" || k === "ArrowDown";
@@ -6923,10 +7041,15 @@ function lbClickImage(e) {
   const img = e.currentTarget, r = img.getBoundingClientRect(), rect = contentRect(img);
   const x = (e.clientX - r.left - (rect.left - img.offsetLeft)) / rect.width, y = (e.clientY - r.top - (rect.top - img.offsetTop)) / rect.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
-  flaw(lb.row, lb.letter, { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 });
+  const at = { row: lb.row, letter: lb.letter };
+  flaw(at.row, at.letter, { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }).then(() => {
+    if (!lb || lb.row !== at.row || lb.letter !== at.letter) return;
+    lb.sel = null; lbShow();                          // the new mark is the last one, so it is the selected one
+    const word = lb.box.querySelector("#lbword"); word.value = ""; word.focus();
+  });
 }
 async function flaw(row, letter, how) {
-  try { await act("gen-compare-flaw", Object.assign({ row, letter }, how)); shown = ""; draw(await call("/api/gen/status")); }
+  try { await act("gen-compare-flaw", Object.assign({ row, letter }, how)); shown = ""; draw(await call("/api/gen/status")); return true; }
   catch (e) { document.getElementById("saved").textContent = e.message; }
 }
 async function pick(row, letter) {
@@ -6935,6 +7058,11 @@ async function pick(row, letter) {
   try { await act("gen-compare-pick", { row, letter: (c.picks || {})[row] === letter ? null : letter }); shown = "";
         draw(await call("/api/gen/status")); }
   catch (e) { document.getElementById("saved").textContent = e.message; }
+}
+// 0.96.0: a test prompt made in its own frame says so, with its size
+function frameNote(row, sep) {
+  return row && row.own_frame && row.size ? sep + '<span title="This test prompt was made in the frame it was written for">' +
+    Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", own frame</span>" : "";
 }
 // A place still waiting has the shape of the images that are there already
 function ratio(img) { document.documentElement.style.setProperty("--ratio", img.naturalWidth + " / " + img.naturalHeight); }
@@ -6953,9 +7081,9 @@ async function hideNames() { try { await act("gen-compare-hide"); shown = ""; dr
 // 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
 const SHEET_MAX = 50e6;     // pixels; 16 images of 832 x 1216 are 16 million
 let saving = false;
-async function saveGrid() {
+async function saveGrid(judged) {
   if (!last || saving) return;
-  const btn = document.getElementById("save"), note = document.getElementById("saved");
+  const btn = document.getElementById(judged ? "savejudged" : "save"), label = btn.textContent, note = document.getElementById("saved");
   saving = true; btn.disabled = true; btn.textContent = "Making the image…"; note.textContent = "";
   try {
     const { c, done } = last, imgs = {};
@@ -6963,9 +7091,15 @@ async function saveGrid() {
       i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
     const any = Object.values(imgs)[0];
     if (!any) { note.textContent = "No image could be read."; return; }
-    const cols = c.letters.length, rows = c.rows.length;
-    const scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * rows * any.naturalWidth * any.naturalHeight)));
-    const cw = Math.round(any.naturalWidth * scale), ch = Math.round(any.naturalHeight * scale);
+    const cols = c.letters.length;
+    // 0.96.0: a test in its own frame makes rows of another shape: every row as high as its own images, every column
+    // as wide as the widest image, each image at its own shape (until 0.95.0 all were drawn in the first one's shape)
+    const rowNat = c.rows.map(row => { let w = 0, h = 0;
+      c.letters.forEach(l => { const im = imgs[row.key + "|" + l]; if (im) { w = Math.max(w, im.naturalWidth); h = Math.max(h, im.naturalHeight); } });
+      return w ? [w, h] : (row.size ? [Number(row.size[0]), Number(row.size[1])] : [any.naturalWidth, any.naturalHeight]); });
+    const natW = Math.max(...rowNat.map(x => x[0])), natH = rowNat.reduce((sum, x) => sum + x[1], 0);
+    const scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * natW * natH)));
+    const cw = Math.round(natW * scale), rowH = rowNat.map(x => Math.round(x[1] * scale));
     const u = Math.max(1, cw / 400);                     // letters and labels grow with the images
     const pad = Math.round(8 * u), left = Math.round(130 * u), top = Math.round((c.names ? 46 : 30) * u);
     const cv = document.createElement("canvas");
@@ -6978,7 +7112,18 @@ async function saveGrid() {
     g.font = Math.round(13 * u) + "px sans-serif";
     const legend = [];
     Object.entries(c.legend || {}).forEach(([l, t]) => legend.push(...wrap(l + ": " + t, cv.width - Math.round(24 * u))));
-    const legendTop = top + rows * (ch + pad) + Math.round(8 * u), lh = Math.round(19 * u);
+    // 0.95.0: in "Save with my picks and marks" every image gets its marks' reasons in words underneath, so a row is
+    // as much higher as its longest list of reasons needs
+    const notesOf = (row, l) => ((c.flaws || {})[row.key + "|" + l] || []).map(([fx, fy, w], i) => (i + 1) + " " + (w || "\u2014")).join(" \u00b7 ");
+    const nlh = Math.round(19 * u);
+    g.font = Math.round(14 * u) + "px sans-serif";
+    const widthOf = k => imgs[k] ? Math.round(imgs[k].naturalWidth * scale) : cw;
+    const rowExtra = c.rows.map(row => !judged ? 0 : Math.max(0, ...c.letters.map(l => { const t = notesOf(row, l);
+      return t ? wrap(t, widthOf(row.key + "|" + l) - Math.round(8 * u)).length * nlh + Math.round(8 * u) : 0; })));
+    const rowY = []; let yy = top;
+    c.rows.forEach((row, i) => { rowY.push(yy); yy += rowH[i] + pad + rowExtra[i]; });
+    g.font = Math.round(13 * u) + "px sans-serif";
+    const legendTop = yy + Math.round(8 * u), lh = Math.round(19 * u);
     cv.height = legendTop + (legend.length ? legend.length * lh + Math.round(12 * u) : 0);
     g = cv.getContext("2d");
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
@@ -6987,21 +7132,47 @@ async function saveGrid() {
       g.font = "bold " + Math.round(20 * u) + "px sans-serif"; g.fillText(l, x, Math.round(22 * u));
       if (c.names) { g.font = Math.round(13 * u) + "px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, Math.round(40 * u)); } });
     g.textAlign = "left"; g.font = Math.round(13 * u) + "px sans-serif";
-    c.rows.forEach((row, i) => { const y = top + i * (ch + pad);
+    c.rows.forEach((row, i) => { const y = rowY[i];
       g.font = "bold " + Math.round(13 * u) + "px sans-serif";
       const label = wrap(row.label, left - Math.round(12 * u));
       label.forEach((t, k) => g.fillText(t, Math.round(6 * u), y + Math.round((18 + 17 * k) * u)));
       g.font = Math.round(13 * u) + "px sans-serif";
       g.fillText("seed " + row.seed, Math.round(6 * u), y + Math.round((18 + 17 * label.length) * u));
-      c.letters.forEach((l, j) => { const im = imgs[row.key + "|" + l]; if (im) g.drawImage(im, left + j * (cw + pad), y, cw, ch); }); });
+      if (row.own_frame && row.size) g.fillText(Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", own frame", Math.round(6 * u),
+                                                y + Math.round((35 + 17 * label.length) * u));
+      c.letters.forEach((l, j) => { const im = imgs[row.key + "|" + l]; if (!im) return;
+        const iw = Math.round(im.naturalWidth * scale), ih = Math.round(im.naturalHeight * scale);
+        const x0 = left + j * (cw + pad) + Math.round((cw - iw) / 2); g.drawImage(im, x0, y, iw, ih);
+        if (!judged) return;
+        // 0.94.0: your picks and marks drawn on, only in "Save with my picks and marks"
+        if ((c.picks || {})[row.key] === l) {
+          g.save(); g.strokeStyle = "#5b4bdb"; g.lineWidth = Math.round(8 * u); g.strokeRect(x0 + g.lineWidth / 2, y + g.lineWidth / 2, iw - g.lineWidth, ih - g.lineWidth);
+          g.fillStyle = "#5b4bdb"; g.fillRect(x0, y, Math.round(90 * u), Math.round(28 * u));
+          g.fillStyle = "#ffffff"; g.font = "bold " + Math.round(16 * u) + "px sans-serif"; g.fillText("\u2605 pick", x0 + Math.round(8 * u), y + Math.round(20 * u)); g.restore(); }
+        // 0.95.0: an open ring with its number, so the flaw itself stays visible; the reasons go under the image
+        ((c.flaws || {})[row.key + "|" + l] || []).forEach(([fx, fy, w], k) => {
+          const cx = x0 + fx * iw, cy = y + fy * ih, r = Math.round(18 * u);
+          g.save();
+          [["#ffffff", 7], ["#d92d20", 3.5]].forEach(([col, lw]) => { g.strokeStyle = col; g.lineWidth = Math.round(lw * u);
+            g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.stroke(); });
+          const bx = cx + r * 0.8, by = cy - r * 0.8, br = Math.round(11 * u);
+          g.fillStyle = "#ffffff"; g.beginPath(); g.arc(bx, by, br + Math.round(2 * u), 0, 2 * Math.PI); g.fill();
+          g.fillStyle = "#d92d20"; g.beginPath(); g.arc(bx, by, br, 0, 2 * Math.PI); g.fill();
+          g.fillStyle = "#ffffff"; g.font = "bold " + Math.round(13 * u) + "px sans-serif"; g.textAlign = "center";
+          g.fillText(String(k + 1), bx, by + Math.round(4.5 * u));
+          g.restore(); });
+        const t = notesOf(row, l);
+        if (t) { g.save(); g.fillStyle = "#d92d20"; g.font = Math.round(14 * u) + "px sans-serif";
+          wrap(t, iw - Math.round(8 * u)).forEach((line, k) => g.fillText(line, x0 + Math.round(4 * u), y + rowH[i] + Math.round(16 * u) + k * nlh));
+          g.restore(); } }); });
     legend.forEach((t, k) => g.fillText(t, Math.round(12 * u), legendTop + Math.round(14 * u) + k * lh));
     const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + ".png"; a.click();
+    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + (judged ? "-judged" : "") + ".png"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     note.textContent = "Saved, " + cv.width + " x " + cv.height + " pixels, about " + Math.max(1, Math.round(blob.size / 1e6)) + " MB" +
       (scale < 1 ? ": made smaller (" + Math.round(scale * 100) + "% of the images' own size) to keep the file manageable." : ", at the images' own size.");
-  } finally { saving = false; btn.disabled = false; btn.textContent = "Save as one image"; }
+  } finally { saving = false; btn.disabled = false; btn.textContent = label; }
 }
 poll();
 </script>
@@ -7253,6 +7424,9 @@ GEN_PAGE = r"""<!doctype html>
   @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
   @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
   .saveway { margin-top:2px; }
+  /* 0.96.0: the frame a test prompt was written for, next to its name */
+  .tagframe { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px;
+              white-space:nowrap; }
   .saveway label { display:flex; gap:8px; align-items:flex-start; margin-top:6px; color:var(--muted); font-size:13px; cursor:pointer; }
   .saveway label b { color:var(--fg, inherit); }
   .savefolder { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; }
@@ -7443,7 +7617,13 @@ GEN_PAGE = r"""<!doctype html>
             thing</summary>
             <div id="cmp-tests"></div>
             <div class="muted" style="margin-top:4px">Written for anime models such as Anima (tags and sentences). The
-              negative prompt from the Prompt box goes with every prompt.</div></details>
+              negative prompt from the Prompt box goes with every prompt. "Standing" or "lying": the frame a test was
+              written for; in the other frame a head or feet can fall off the edge.</div></details>
+          <div id="cmp-frame" style="display:none; margin:6px 0; font-size:13px">
+            <div id="cmp-frame-text" style="color:var(--warn)"></div>
+            <label style="display:flex; gap:6px; align-items:center; margin-top:4px"><input type="checkbox"
+              id="cmp-own-frame" onchange="compareFrames()"> Make those in their own frame (width and height swapped:
+              the same number of pixels, so the same time)</label></div>
           <label class="muted" for="cmp-own" style="display:block; margin-top:4px">Own prompts, one per line (optional;
             not saved)</label>
           <textarea id="cmp-own" rows="2" oninput="compareEstimate()"></textarea>
@@ -7814,6 +7994,7 @@ function scaleText() {
   warn.textContent = bw > 4096 || bh > 4096 ? "Too big: at most 4096 per side."
     : "Above about \u00d71.5 many models can start to repeat things (a second figure, an extra head). More room, but a try: an unwanted image is simply deleted.";
   hiresText();
+  compareFrames();
 }
 // 0.82.0: hires fix, one or two passes; each size rounded to a multiple of 16, a half upwards (hires_passes in
 // smacle.py does the same). Empty steps and CFG fields show and use the values above.
@@ -8298,12 +8479,30 @@ function compareOpen() {
   const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
   const kind = what === "encoders" ? "encoders" : "checkpoints";
   const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === kind), other = tests.filter(x => x[2] !== kind);
-  const test = ([name, text]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
+  const test = ([name, text, _kind, frame]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
     'style="flex:none; margin-top:3px" value="' + esc(name) + '"' + (was2.has(name) ? " checked" : "") + ' onchange="compareEstimate()"><span><b>' +
-    esc(name) + '</b> <span class="muted">' + esc(text) + "</span></span></label>";
+    esc(name) + "</b>" + (frame ? ' <span class="tagframe" title="Written for a ' + esc(frame) + ' image">' + esc(frame) + "</span>" : "") +
+    ' <span class="muted">' + esc(text) + "</span></span></label>";
   box.innerHTML = head(kind === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand") +
     mine.map(test).join("") + head("Also useful") + other.map(test).join("");
   compareEstimate();
+}
+// 0.96.0 (the author: "sometimes composition has a big effect"): a ticked test prompt written for the other frame
+// than the size on this screen gets a quiet warning, and the choice to make it in its own frame
+function compareFrames() {
+  const el = document.getElementById("cmp-frame");
+  if (!el || !opts) return;
+  const w = parseInt(document.getElementById("width").value, 10), h = parseInt(document.getElementById("height").value, 10);
+  const have = h > w ? "standing" : w > h ? "lying" : "", ticked = new Set(comparePrompts().tests);
+  const off = ((opts && opts.compare_tests) || []).filter(t => ticked.has(t[0]) && t[3] && have && t[3] !== have).map(t => t[0]);
+  el.style.display = off.length ? "" : "none";
+  if (!off.length) return;
+  const names = off.length === 1 ? off[0] : off.slice(0, -1).join(", ") + " and " + off[off.length - 1];
+  const want = have === "lying" ? "standing" : "lying", text = document.getElementById("cmp-frame-text");
+  text.style.color = document.getElementById("cmp-own-frame").checked ? "var(--muted)" : "var(--warn)";
+  text.textContent = document.getElementById("cmp-own-frame").checked
+    ? names + " will be made at " + h + " \u00d7 " + w + " (" + want + ", " + (off.length === 1 ? "its" : "their") + " own frame); the other prompts at " + w + " \u00d7 " + h + "."
+    : names + (off.length === 1 ? " is" : " are") + " written for a " + want + " image; at " + w + " \u00d7 " + h + (want === "standing" ? " a head or feet may fall off the edge." : " what stands side by side may not fit.");
 }
 function comparePrompts() {
   return { screen: document.getElementById("cmp-screen").checked,
@@ -8311,6 +8510,7 @@ function comparePrompts() {
            own: document.getElementById("cmp-own").value.split("\n").map(l => l.trim()).filter(Boolean) };
 }
 async function compareEstimate() {
+  compareFrames();
   const p = comparePrompts(), prompts = (p.screen ? 1 : 0) + p.tests.length + p.own.length, what = compareWhat();
   const seeds = Number(document.getElementById("cmp-seeds").value), el = document.getElementById("cmp-estimate"), go = document.getElementById("cmp-go");
   const nck = compareTicked("checkpoints").length, nte = compareTicked("encoders").length;
@@ -8345,7 +8545,8 @@ async function compareStart() {
   try {
     await act("gen-compare", Object.assign({ settings: settings(), what, checkpoints: what === "encoders" ? [] : crossed.checkpoints,
                               encoders: what === "checkpoints" ? [] : crossed.encoders, seeds: Number(document.getElementById("cmp-seeds").value),
-                              blind: document.getElementById("cmp-blind").checked }, comparePrompts()));
+                              blind: document.getElementById("cmp-blind").checked,
+                              own_frame: document.getElementById("cmp-own-frame").checked }, comparePrompts()));
   } catch (e) { if (tab) tab.close(); return; }
   document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
   document.getElementById("status").textContent = "Sent to ComfyUI…";

@@ -215,8 +215,9 @@ sm.comfy_request = lambda path, *a, **k: [] if path == "/embeddings" else {
     k2: {"input": {"required": {"ckpt_name": [["m"]], "sampler_name": [["s"]], "scheduler": [["n"]]}}}
     for k2 in ("CheckpointLoaderSimple", "KSampler") if path == "/object_info/" + k2}
 opt = sm.ui_gen_options()
-check(opt["compare_tests"] == [[n, x, sm.COMPARE_TEST_KIND.get(n, "encoders")] for n, x in sm.COMPARE_TESTS]
-      and [n for n, _x, k in opt["compare_tests"] if k == "checkpoints"] == ["Full body", "In motion", "Scenery", "Overlap"]
+check(opt["compare_tests"] == [[n, x, sm.COMPARE_TEST_KIND.get(n, "encoders"), sm.COMPARE_TEST_FRAME.get(n, "")]
+                               for n, x in sm.COMPARE_TESTS]
+      and [n for n, _x, k, _f in opt["compare_tests"] if k == "checkpoints"] == ["Full body", "In motion", "Scenery", "Overlap"]
       and opt["turbo_words"] == list(sm.TURBO_WORDS),
       "the screen gets the test prompts, each marked for encoders or checkpoints, and the words that hint at turbo")
 sm.comfy_request = fake_comfy
@@ -334,7 +335,14 @@ check(sm.ui_gen_status()["compare"]["flaws"] == {row + "|" + l1: [[0.25, 0.5], [
 sm.ui_gen_compare_flaw({"row": row, "letter": l1, "remove": 0})
 sm.ui_gen_compare_flaw({"row": row, "letter": l2, "undo": True})
 check(sm.ui_gen_status()["compare"]["flaws"] == {row + "|" + l1: [[0.75, 0.1]]},
-      "a click on a cross removes it, X removes the last one; an image without crosses drops out")
+      "a mark removed by its number, X removes the last one; an image without marks drops out")
+# 0.94.0: a word per mark, on adding or afterwards by its number (0.95.0: numbered rings, "marks", instead of crosses)
+sm.ui_gen_compare_flaw({"row": row, "letter": l2, "x": 0.3, "y": 0.3, "label": "  hands  "})
+sm.ui_gen_compare_flaw({"row": row, "letter": l1, "index": 0, "label": "hair"})
+check(sm.ui_gen_status()["compare"]["flaws"] == {row + "|" + l1: [[0.75, 0.1, "hair"]], row + "|" + l2: [[0.3, 0.3, "hands"]]},
+      "a word kept with its mark, trimmed")
+sm.ui_gen_compare_flaw({"row": row, "letter": l1, "index": 0, "label": ""})
+check(sm.ui_gen_status()["compare"]["flaws"][row + "|" + l1] == [[0.75, 0.1]], "an empty word takes the word away, not the mark")
 def flaw_why(body):
     try:
         sm.ui_gen_compare_flaw(body)
@@ -346,8 +354,10 @@ def flaw_why(body):
 check("Unknown row" in flaw_why({"row": "9/9", "letter": l1, "x": .5, "y": .5})
       and "Unknown" in flaw_why({"row": row, "letter": "Z9", "x": .5, "y": .5})
       and "spot" in flaw_why({"row": row, "letter": l1, "x": 1.5, "y": .5})
-      and "spot" in flaw_why({"row": row, "letter": l1, "x": "a", "y": .5}),
-      "a cross only on an image of this comparison, and inside it")
+      and "spot" in flaw_why({"row": row, "letter": l1, "x": "a", "y": .5})
+      and "short" in flaw_why({"row": row, "letter": l1, "x": .5, "y": .5, "label": "w" * (sm.COMPARE_MAX_WORD + 1)})
+      and "Unknown mark" in flaw_why({"row": row, "letter": l1, "index": 9, "label": "a"}),
+      "a mark only on an image of this comparison, and inside it, with a short word")
 sm.ui_gen_compare_reveal()
 check("stay as they are" in flaw_why({"row": row, "letter": l2, "x": .5, "y": .5}), "fixed once the names are shown, like the picks")
 r = sm.ui_gen_compare({"settings": O, "what": "checkpoints", "checkpoints": CKS[:2], "seeds": 1, "blind": False})
@@ -355,5 +365,61 @@ st = sm.ui_gen_status()["compare"]
 sm.ui_gen_compare_flaw({"row": st["rows"][0]["key"], "letter": "A", "x": 0.1, "y": 0.9})
 check(sm.ui_gen_status()["compare"]["flaws"] == {st["rows"][0]["key"] + "|A": [[0.1, 0.9]]}, "in a comparison that is not blind, crosses work too")
 check("gen-compare-flaw" in sm.UI_ACTIONS and "function lbKey" in C and "ArrowRight" in C and "shiftKey" in C
-      and "ctrlKey" in C and '"x"' in C and "Flaws" in C and "function lbClickImage" in C and "contentRect" in C, "the screen: keys in the full-size view, X for a cross, a tally of crosses")
+      and "ctrlKey" in C and '"x"' in C and "Flaws" in C and "function lbClickImage" in C and "contentRect" in C
+      and "saveGrid(true)" in C and "Without a mark" in C and ">Save with my picks and marks<" in C and 'id="lbword"' in C
+      and 'id="lbdel"' in C and "function lbSelected" in C and '"Delete"' in C and "notesOf" in C and "g.arc(" in C
+      and "lbKey(e2, true)" in C,
+      "the screen: keys in the full-size view, numbered marks with a word, Delete, X for the last one, a tally, the judged sheet")
+
+# 0.96.0 (the author, 6 Dec: "sometimes composition has a big effect"; Overlap at 1216 x 832 cut off a head): each test
+# prompt has the frame it was written for, and on request it is made in that frame (width and height swapped)
+check(set(sm.COMPARE_TEST_FRAME) <= set(dict(sm.COMPARE_TESTS)) and set(sm.COMPARE_TEST_FRAME.values()) == {"standing", "lying"}
+      and sm.COMPARE_TEST_FRAME["Full body"] == "standing" and sm.COMPARE_TEST_FRAME["Overlap"] == "standing"
+      and sm.COMPARE_TEST_FRAME["Scenery"] == "lying" and "Tags only" not in sm.COMPARE_TEST_FRAME,
+      "a frame per test prompt: standing, lying, or none when either fits")
+L = dict(O, width=1216, height=832)
+TESTS = ["Full body", "Scenery", "Tags only"]
+
+
+def sizes_sent(body):
+    del sent[:]
+    said.clear()
+    builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+    try:
+        sm.ui_gen_compare(body)
+    finally:
+        builtins.print = orig
+    return [(g["5"]["inputs"]["width"], g["5"]["inputs"]["height"]) for g in sent]
+
+
+got = sizes_sent({"settings": L, "what": "checkpoints", "checkpoints": ["a.safetensors", "b.safetensors"], "seeds": 1,
+                  "blind": False, "tests": TESTS})
+rows = sm.ui_gen_status()["compare"]["rows"]
+check(got == [(1216, 832)] * 8 and all(r["size"] == [1216, 832] and "own_frame" not in r for r in rows),
+      "without the tick every prompt keeps the screen's size")
+got = sizes_sent({"settings": L, "what": "checkpoints", "checkpoints": ["a.safetensors", "b.safetensors"], "seeds": 1,
+                  "blind": False, "tests": TESTS, "own_frame": True})
+rows = sm.ui_gen_status()["compare"]["rows"]
+check(got == [(1216, 832), (832, 1216), (1216, 832), (1216, 832)] * 2,
+      "with the tick a standing test is made standing; your prompt, a lying test and one that fits either keep the size")
+check([(r["label"], r["size"], r.get("own_frame", False)) for r in rows]
+      == [("Your prompt", [1216, 832], False), ("Full body", [832, 1216], True), ("Scenery", [1216, 832], False),
+          ("Tags only", [1216, 832], False)],
+      "each row says its size, and which one is in its own frame")
+check(any("1 test prompt(s) in their own frame, at 832x1216 instead of 1216x832" in x for x in said)
+      and not any("a secret prompt text" in x for x in said), "the log says so, never the prompt (rule 5)")
+got = sizes_sent({"settings": dict(O, width=1024, height=1024), "what": "checkpoints", "screen": False,
+                  "checkpoints": ["a.safetensors", "b.safetensors"], "seeds": 1, "tests": TESTS, "own_frame": True})
+check(got == [(1024, 1024)] * 6 and not any("own frame" in x for x in said), "a square size stays square")
+got = sizes_sent({"settings": dict(L, width=832, height=1216, scale=1.5), "what": "checkpoints", "screen": False,
+                  "checkpoints": ["a.safetensors", "b.safetensors"], "seeds": 1, "tests": TESTS, "own_frame": True})
+rows = sm.ui_gen_status()["compare"]["rows"]
+check(got[:3] == [(1248, 1824), (1824, 1248), (1248, 1824)]
+      and [r["size"] for r in rows] == [[1248, 1824], [1824, 1248], [1248, 1824]] and rows[1].get("own_frame"),
+      "a lying test from a standing size turns too, Scale included: the row's size is the size the image is made at")
+check("function compareFrames" in G and 'id="cmp-own-frame"' in G and 'own_frame: document.getElementById("cmp-own-frame").checked' in G
+      and "a head or feet may fall off the edge" in G and "tagframe" in G and "compareFrames();" in G,
+      "Generate's card: the frame next to each test, a warning when it does not fit the size, and the tick")
+check("function frameNote" in C and "own frame" in C and "rowH[i]" in C and "iw - g.lineWidth" in C and "aspect-ratio:" in C,
+      "the comparison's screen and sheet: a row in its own frame says so, and the sheet draws each image in its own shape")
 finish()
