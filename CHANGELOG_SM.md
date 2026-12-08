@@ -22,6 +22,9 @@ code (smacle.py in the same folder).
   model browser counts the model as one you already have.
 - Tested: 3 new checks with a simulated package folder; 257 in all. Not yet seen in Stability Matrix; whether "Auto"
   then picks Anima is read in its source, not run.
+- Seen by the author on 8 December 2026 on a real instance, in a test build from Stability Matrix's developers:
+  Inference's "Auto" workflow worked with the mirror on and did not with `--smacle-no-mirror` (no stand-ins, so no
+  `.cm-info.json`).
 
 ## 0.15.0 - 22 November 2026
 - The minute link look now also links Anima checkpoints SMACLE has just identified (SMACLE 0.69.0 looks up unknown

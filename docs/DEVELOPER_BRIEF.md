@@ -341,7 +341,9 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
    `Data\Models\ESRGAN` empty, Inference listed the instance's two text encoders and its upscaler as present (no
    download icon), and the upscaler in both HiresFix and Upscaler. So in that build the text encoder and upscaler
    lists keep what only the connected ComfyUI has, and the stand-in's files for those two are not needed there.
-   Not checked: VAEs, diffusion models, LoRAs, embeddings.
+   Not checked: VAEs, diffusion models, LoRAs, embeddings. In the same session Inference's "Auto" workflow did not
+   work with `--smacle-no-mirror` and did with the mirror on: "Auto" still needs the stand-in's `.cm-info.json` to
+   know an Anima model (B4).
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
 9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
    go entirely.
