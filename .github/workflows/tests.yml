@@ -50,3 +50,5 @@ jobs:
         run: python tests/test_compare.py
       - name: A speed line in the log per image
         run: python tests/test_speed.py
+      - name: Mechanical checks on the documents
+        run: python tests/test_docs.py

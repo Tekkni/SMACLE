@@ -20,6 +20,7 @@ python tests/test_notes_bases.py
 python tests/test_gguf.py
 python tests/test_compare.py
 python tests/test_speed.py
+python tests/test_docs.py
 ```
 
 Each script loads `smacle.py` from the repository root as a module, points `HOME` at a new
@@ -36,5 +37,10 @@ only to their own host (also after a redirect, tried against small local web ser
 their folder, https-only links, the local screen (host check, button token, no frames), escape sequences kept out
 of the console, which files are brought home, and the SSH address.
 
-What they do not cover: anything that needs a real instance, Stability Matrix itself, or SMACLE's screens.
+`test_docs.py` checks the documents mechanically: versions against the changelogs and CLAUDE.md, SOURCE_REFERENCES
+row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's
+own code. The top of the file says what it does not check; a green result does not mean the documents are right.
+
+What they do not cover: anything that needs a real instance, Stability Matrix itself, or SMACLE's screens in a
+browser (several checks read the pages' source as text).
 Those are tested by hand; `CHANGELOG.md` says per version what was verified on a real instance.

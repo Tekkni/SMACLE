@@ -74,14 +74,25 @@ unnecessary). Do not build anything for it or assume it.
 - A test that needs a temporary setting (a launch argument such as `--smacle-no-mirror` or `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
   it (the author, 29 November 2026: a `--preview-method none` from an earlier test stayed on and hid the live preview).
-- Every change: new version (SemVer) in the `VERSION` constant, an entry in the changelog saying what was and was
-  not tested, and for SMACLE a git tag `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates
-  from tags). File names stay fixed; no version in a file name (that was the rule until 0.47.1).
+- Every change to the program (`smacle.py`, `smacle_sm.py`, `smacle_sm_main.py`): new version (SemVer) in the
+  `VERSION` constant, an entry in the changelog saying what was and was not tested, and for SMACLE a git tag
+  `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates from tags). A change
+  to documents or tests only gets no new version (as in the git history so far); a "Seen" line goes under the version
+  it is about. File names stay fixed; no version in a file name (that was the rule until 0.47.1).
   The assistant's session cannot create tags (pushing a tag and the refs API are refused); the author makes them
   on GitHub under Releases, "Draft a new release", new tag `<version>` on `main`.
   With every new tag the assistant gives the author release notes to paste into the release's description (English,
   short: New / Changed, the number of checks, a pointer to CHANGELOG.md); otherwise the release only shows the
   commit's first line (the author, 17 November 2026).
+- Checklist with every change (what `tests/test_docs.py` cannot judge):
+  1. A "Seen" line in a changelog updates, in the same commit, the README's "What works" cell and CLAUDE.md's
+     "Seen on a real instance".
+  2. A new statement about someone else's code gets a row in `docs/SOURCE_REFERENCES.md` with its commit, and says
+     whether it is the public repository or the author's (or the developers') build.
+  3. What the author has to test: exact steps, and the temporary settings he must switch back afterwards, by name.
+  4. Release notes with every tag (see above).
+  5. Before every tag the author releases, a read-only read-through: the documents against each other, against the
+     code and against the sources; before 1.0.0 a complete one.
 - **The developers work without the author** (the author, 15 November 2026). Whatever is pushed must be usable by
   the Stability Matrix developers (collaborators on the repository) without asking him: complete documents, no
   knowledge that lives only in a conversation. They are encouraged to change things; patches and minor versions are
@@ -341,7 +352,8 @@ included; none needs picking up at once.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py` and `test_speed.py`, 562 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).
