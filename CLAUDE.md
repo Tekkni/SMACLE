@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 6 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 8 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -50,8 +50,11 @@ unnecessary). Do not build anything for it or assume it.
 - **No assumptions about other people's code.** A statement about Stability Matrix, ComfyUI, Vast.ai or Civitai
   names the file, line and commit (or the documentation page), and is checked by searching the source, not recalled.
   Add it to `docs/SOURCE_REFERENCES.md`. This project's assistant has been wrong before; eight corrections are listed
-  there. The public Stability Matrix repository is not the build the author runs (a development build; 2.17.0-dev.3+812b9d8
-  until it updated itself on 13 November 2026): say so.
+  there. The public Stability Matrix repository is not the build the author runs: say so. His development build was
+  2.17.0-dev.3+812b9d8 until it updated itself on 13 November 2026; commit 812b9d8 is public (the merge of pull
+  request #1368, 23 August 2026, in tag v2.17.0), but whether his build was exactly that commit is not known. Test
+  builds from Stability Matrix's developers (B7, B12 to B14 in the brief) are not public; public `main` stood at
+  3e85ca6 (23 November 2026) when last read.
 - Keep three things apart in every report: verified on a real instance / tested with a simulated instance / read in
   the source and not run. Say plainly what is not known.
 - **No claim without a successful check** (the author, 15 November 2026: wrong guesses cost rented GPU time and
@@ -95,7 +98,7 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 6 December 2026
+## State on 8 December 2026
 
 SMACLE 0.96.0; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
@@ -146,8 +149,9 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   workflow knows the base model; the mirror follows its every-minute link look, so Stability Matrix sees a new link
   without a new launch; `--smacle-no-mirror` switches the mirror off per launch.
 
-**Seen on a real instance.** Until 0.64.0 most features were first verified on the Stability Matrix image (last on
-10 Nov); that route is gone, and what counts now is Vast.ai's template. Verified there (11 and 15 Nov 2026): kind
+**Seen on a real instance** (a summary; the source is the entry of each version in `CHANGELOG.md` and
+`CHANGELOG_SM.md`, and what was seen of Stability Matrix itself is in the brief's B items). Until 0.64.0 most
+features were first verified on the Stability Matrix image (last on 10 Nov); that route is gone, and what counts now is Vast.ai's template. Verified there (11 and 15 Nov 2026): kind
 detected, tunnel, downloads into ComfyUI's folders, Generate (Anima + text encoder), live preview, "Straight to this
 PC" and "Via the instance", both with ComfyUI's own output folder empty afterwards. 21 Nov: package mode through the
 stand-in (preview restart, Anima links, the mirror finding the template's custom nodes, the ready line, the live
@@ -179,7 +183,9 @@ model by model; say so in reports.
 - **Anima checkpoints and Inference's workflow choice** (22 Nov): an Anima checkpoint SMACLE did not know got
   Inference's plain workflow ("clip input is invalid: None"). Parked by the author until Stability Matrix's next
   version; re-test with that first. The explanation for the developers is in the brief (B4).
-- **What refreshes Stability Matrix's model index after a generation** was not traced.
+- **What refreshes Stability Matrix's model index after a generation** was not traced. The same question for a
+  package's Stop and Launch is in the brief ("To trace ... when does Inference refresh its model lists?", partly
+  answered on 8 Dec).
 
 ## Before a public release
 
@@ -239,7 +245,8 @@ Nothing here is decided unless it says so; the author picks what comes next.
   one should give way, with its source. One seed tried (the author, 8 Dec, Inference in the developers' test
   build: Diving-Anima v9.0, er_sde, 30 steps, CFG 5, 1024 x 1024, seed 12345): normal and simple gave nearly the same
   picture (normal a little more saturated), beta57 a clearly different one, with worse fingers in that image. One
-  seed and one prompt, so a hint, not a conclusion.
+  seed and one prompt, so a hint, not a conclusion. Also read (public v2.17.0, d497418, not run; SOURCE_REFERENCES
+  82): Stability Matrix's own Anima profile recommends `er_sde` with `simple`, 30 steps, CFG 4.
 
 **Generate**
 - Upscaling an image afterwards (hires fix is in since 0.82.0; "tiled VAE is clearly not needed", the author, 2 Dec).

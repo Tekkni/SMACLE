@@ -443,9 +443,11 @@ first reproduced here, with a real OpenSSH 9.6 client and server and a local web
 - **Every tunnel listens on 127.0.0.1 only**, and reaches ComfyUI on the instance at 127.0.0.1: Open tunnel, package
   mode and the command line. Until now the address to listen on was left to ssh. With `GatewayPorts yes` in the
   user's own ssh settings, ssh then listened on every network interface, which made ComfyUI reachable from the local
-  network. Reproduced: the old form listened on `0.0.0.0`, the new one on `127.0.0.1`. Stability Matrix connects to
-  the address in the ready line, `127.0.0.1` (ComfyUI.cs 662-669 at 3e85ca6); SMACLE's own checks on the instance
-  have always used `127.0.0.1:18188`.
+  network. Reproduced: the old form listened on `0.0.0.0`, the new one on `127.0.0.1`. Stability Matrix's Inference
+  connects to the package's `--host` launch option (empty: `127.0.0.1`) and `--port` (`InferenceClientManager.cs`
+  1037-1052 at 3e85ca6; SOURCE_REFERENCES 4); the ready line only marks the start as complete (`ComfyUI.cs` 662-669).
+  *Corrected on 9 December 2026:* this entry said Inference connects to the address in the ready line. SMACLE's own
+  checks on the instance have always used `127.0.0.1:18188`.
 - **A download in parts from a server that sends the whole file instead of a part**: until now every part downloaded
   the whole file and the download failed at the end ("size mismatch"), after costing several times the file's size.
   Now the first part notices it (no "206 Partial Content"), the other parts stop, and the file is downloaded once,
@@ -538,7 +540,8 @@ that can be checked completely without a rented machine.
 - **SMACLE's images carry the text Stability Matrix's Inference reads.** With "Save the settings, prompt and workflow inside
   each image" ticked, an image also carries `parameters`: the A1111-style text that Inference reads when an image is
   dropped on it (it never uses ComfyUI's workflow), written exactly as Stability Matrix writes its own. Both ways home
-  (straight to this PC and via the instance). By Stability Matrix's source (SOURCE_REFERENCES 53-57), Inference then
+  (straight to this PC and via the instance). By Stability Matrix's source (public `main` 3e85ca6, read, not run;
+  SOURCE_REFERENCES 53-57), Inference then
   fills in the prompt, negative prompt, steps, CFG, seed, size and model (by file name). It fills in the sampler only
   for the 28 names in its own table ("Euler a", "DPM++ 2M Karras", ...); others are written in ComfyUI's names
   ("er_sde simple"), which SMACLE reads back. It does not take LoRAs, text encoder, VAE, CLIP skip or upscaler from

@@ -47,7 +47,7 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    For finer detail, set **Hires fix** (under Size) to 1 or 2 passes: the image is enlarged and painted again at the
    bigger size. Every pass takes extra GPU time; the card shows the size it gives.
 4. Which text encoder suits your model best, or which checkpoint? Open **Compare text encoders or checkpoints** (under
-   Seed and batch), choose which of the two, tick two or more
+   Seed and batch), choose text encoders, checkpoints, or both crossed, tick two or more
    (take the one the model was made with along, as a reference), choose the prompts (the one on the screen, SMACLE's
    **test prompts**, each testing one thing such as colours or counting, and your own, one per line) and press
    **Compare**. Every encoder makes the same images with the same prompts and seeds, side by side in a screen of its
@@ -115,8 +115,8 @@ ComfyUI, while in fact a tunnel to the instance opens.
    "To see the GUI go to: ...", Inference connects and works as usual.
 
 An image made in SMACLE Generate (with "Save the settings, prompt and workflow inside each image" ticked) can be
-dragged from its folder onto Inference's Text to Image tab (seen working on 2 December 2026). By Stability Matrix's
-source, Inference then fills in the prompt, steps, CFG, seed, size, the model and, for the common samplers, the
+dragged from its folder onto Inference's Text to Image tab. By Stability Matrix's source (read in its public
+repository, not run), Inference then fills in the prompt, steps, CFG, seed, size, the model and, for the common samplers, the
 sampler; LoRAs, text encoder and VAE you choose there yourself. An image made with that tick box off carries no
 settings, and Inference says "File does not contain SMProject or Parameters Metadata".
 
@@ -125,8 +125,9 @@ model list (from Comfy-Org's "Wan_2.1_ComfyUI_repackaged" on Hugging Face, folde
 download it to the instance; it gets the type ClipVision by itself. Inference's own download entries in that list
 would put it on your PC instead. Even then, image-to-video does not work this way yet: Stability Matrix names the
 uploaded image with a Windows path that ComfyUI on the instance cannot find ("Invalid image file"); this is with
-Stability Matrix's developers. By Stability Matrix's source the same goes for ControlNet, IP-Adapter and
-image-to-image in Inference (not tried).
+Stability Matrix's developers, and a fix of theirs is not yet in a released version (`docs/DEVELOPER_BRIEF.md`, B12).
+By Stability Matrix's source (read in its public repository, not run) the same goes for ControlNet, IP-Adapter and
+image-to-image in Inference.
 
 What it does besides the tunnel is explained at the top of `smacle_sm.py` and in `docs/DEVELOPER_BRIEF.md`.
 It puts empty stand-in files in Stability Matrix's own model folders (and removes only those again), so use a

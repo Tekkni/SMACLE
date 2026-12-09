@@ -65,8 +65,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   (removed there once they are home), with or without the settings saved inside the image. SMACLE Generate removes
   its own finished jobs from ComfyUI's job history, and a tick box keeps your prompts out of SMACLE's settings (an
   image still carries its prompt when the settings are saved inside it). With the settings saved inside, an image
-  also carries the A1111-style text that Stability Matrix's Inference reads when an image is dropped on it (made by
-  its source; not yet tried in Stability Matrix itself).
+  also carries the A1111-style text that Stability Matrix's Inference reads when an image is dropped on it (see
+  "SMACLE's images in Stability Matrix's Inference" in the table below).
 
 **Stability Matrix's Inference** (package mode, for now through the stand-in `smacle_sm`): you start the instance in
 SMACLE's main screen, then launch from Stability Matrix; SMACLE finds the running instance, opens the tunnel and
@@ -102,29 +102,30 @@ client come from the distribution. macOS was never tried.
 ## What works, and how sure that is
 
 SMACLE works with one kind of instance: **Vast.ai's own "ComfyUI" template** (image `vastai/comfy`). Vast.ai maintains
-it; SMACLE only follows its folders. Tested by the author on real instances from 11 to 29 November 2026:
+it; SMACLE only follows its folders. Tested by the author on real instances since 11 November 2026. This table is a
+summary: the entry of each version in `CHANGELOG.md` says what was seen on a real instance, when, and what was not.
 
 | | Vast.ai's "ComfyUI" template |
 | --- | --- |
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
-| One lasting SSH connection per instance (0.68.0) | yes, seen (22 November: quick tunnel, no time-out; one quiet day, so not proof that the earlier time-outs are gone) |
+| One lasting SSH connection per instance (0.68.0) | yes, seen (no SSH time-out in the author's log from 22 November to 6 December 2026; the cause of the earlier ones was never proven) |
 | SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November) |
 | Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
-| Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | not yet: tested with whole downloads from a local web server only |
+| Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | the check: yes, seen (0.83.0, 3 December). The note for a download that pauses: not yet (tests only) |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
-| Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.0) | mostly: seen on a real instance by the author (3 to 6 Dec): text encoders, prompts as rows, test prompts and picks, checkpoints, both crossed (4 x 4), the full-size view, crosses on the spot (0.93.0), a word per cross, "Without a cross" and the sheet with picks and crosses (0.94.0). the numbered rings (0.95.0, which replace the crosses, 8 Dec). Not yet: test prompts in their own frame (0.96.0) |
-| ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | not yet: the install tested against a local copy, the workflow in the tests |
-| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November) |
+| Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.0) | yes, seen (0.87.0 to 0.96.0, 3 to 8 December; what was seen per version: `CHANGELOG.md`) |
+| ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | yes, seen (0.85.0, 3 December: installed, and an image with a .gguf text encoder). "Look for a newer" (0.86.0): not yet tried against GitHub itself |
+| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
 | Hires fix in SMACLE Generate (0.82.0) | yes, seen (3 December: 1 pass and 2 passes) |
 | SMACLE's images in Stability Matrix's Inference (0.81.0) | yes, seen (2 December: a SMACLE image dropped on Inference's Text to Image tab; only with the settings saved inside the image) |
-| Stability Matrix's image-to-video (Wan) | not yet: Stability Matrix names the input image with a Windows path that ComfyUI on the instance cannot find (with its developers: `docs/DEVELOPER_BRIEF.md`, B12). The CLIP Vision model it asks for can be downloaded since 0.78.0. By Stability Matrix's source the same goes for ControlNet, IP-Adapter and image-to-image there (not tried) |
+| Stability Matrix's image-to-video (Wan) | not yet in a released Stability Matrix: it names the input image with a Windows path that ComfyUI on the instance cannot find (`docs/DEVELOPER_BRIEF.md`, B12; by its source the same goes for ControlNet, IP-Adapter and image-to-image). Seen working on 7 and 8 December in a test build from Stability Matrix's developers (Wan 2.2 image-to-video and inpaint), not yet released. The CLIP Vision model it asks for can be downloaded since 0.78.0 |
 
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 
@@ -140,8 +141,7 @@ would also have had to be rebuilt for every Stability Matrix release.
 
 `CHANGELOG.md` says per version what was verified on a real instance, what was only tested with a simulated one,
 and what was not seen yet. Not yet seen at all: Stability Matrix starting `smacle.py --port <port>` itself (it can
-only do so through the stand-in until a real package exists); bringing home images made outside SMACLE Generate on
-the template; the logs page with a real instance's logs.
+only do so through the stand-in until a real package exists); the logs page with a real instance's logs.
 
 ## Rules this project keeps
 
@@ -175,10 +175,12 @@ meant to be picked up without asking the author first; he can be asked, but noth
 1. `docs/DEVELOPER_BRIEF.md`, sections "Package mode", "SMACLE for Stability Matrix" and "Open questions": what the stand-in does to
    make Inference work against a remote ComfyUI, and what a real package or a small change in Stability Matrix
    would make unnecessary.
-2. `docs/SOURCE_REFERENCES.md`: check the references. They were read in the **public** repository (commit 87dced7,
-   later ones at 54c66e2; each says which), while the author runs a development build that is not public (it was
-   2.17.0-dev.3+812b9d8 and updated itself on 13 November 2026). If a reference is wrong for your code, that is
-   useful to know; please say so.
+2. `docs/SOURCE_REFERENCES.md`: check the references. They were read in the **public** repository, each at the
+   commit its section or row names (87dced7, 54c66e2, 3e85ca6 for `main`; d497418 for the release v2.17.0). The
+   author runs a development build: 2.17.0-dev.3+812b9d8 until it updated itself on 13 November 2026. Commit 812b9d8
+   itself is public (it is in v2.17.0); whether that build was exactly that commit is not known. Test builds from
+   Stability Matrix's developers are not public. If a reference is wrong for your code, that is useful to know;
+   please say so.
 3. To see it run: `GETTING_STARTED.md`, then the section "Optional: Stability Matrix's Inference on the instance".
 
 ## How this is written, and how far to trust it

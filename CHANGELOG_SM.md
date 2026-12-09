@@ -8,10 +8,12 @@ code (smacle.py in the same folder).
 - The stand-in's first line in the launcher's console ("SMACLE for Stability Matrix … (temporary stand-in)") carries
   SMACLE's mark `>> [SMACLE]   ` like SMACLE's own lines (SMACLE 0.77.1), and is printed after SMACLE is loaded.
 - Tested: 1 new check (SMACLE's `tests/test_package.py`). Not yet seen in Stability Matrix.
+- Seen in Stability Matrix on a real instance (29 November 2026, by the author): the marks in the
+  console from the first line on (CHANGELOG.md 0.77.2).
 
 ## 0.16.0 - 28 November 2026
 - **Model information next to the stand-ins, so Inference's "Auto" picks the right workflow.** Read in Stability
-  Matrix 2.17.0 (SOURCE_REFERENCES 39-41): "Auto" decides a model's family from the `.cm-info.json` next to the file
+  Matrix 2.17.0 (public release, d497418; SOURCE_REFERENCES 39-41): "Auto" decides a model's family from the `.cm-info.json` next to the file
   first, and only without it from the name, where an Anima file needs "anima" as a word of its own. "AnimaIka_v51"
   or "...FusedAnimaV2" were taken for plain checkpoints, got no clip type, and Generate said "No Clip Type Selected"
   until Anima -> Auto -> Anima (B4). Now, for every stand-in in DiffusionModels whose base model SMACLE knows (your list,
