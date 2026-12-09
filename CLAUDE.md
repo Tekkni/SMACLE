@@ -171,14 +171,14 @@ log), delete on instance, the Show filter, a large download with percentage and 
 the Civitai search fix (0.89.5), the full-size view on the comparison's screen (0.89.4), the crossed comparison
 (0.90.0), the speed line (0.91.0), "last image" (0.92.3), crosses on the spot (0.93.0), and 0.94.0's word per cross,
 "Without a cross" and the sheet saved with picks and crosses. 8 Dec: 0.95.0's numbered rings and 0.96.0's test
-prompts in their own frame. 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
+prompts in their own frame. 9 Dec: 0.96.1's frame note (other prompts named only when there are any). 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
 removed there ("Brought ... home ... removed them there" in his log). 8 Dec, in the developers' test build: the text
 encoder stand-ins listed in Inference; without stand-ins (`--smacle-no-mirror`) Inference still lists the instance's
 text encoders and upscaler, not its VAE (brief B7).
 Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
 model by model; say so in reports.
 
-**Not yet seen on a real instance:** 0.96.1's wording of the frame note; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
+**Not yet seen on a real instance:** the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 
@@ -344,8 +344,8 @@ included; none needs picking up at once.
   no "last image"), say so under the image ("the same as before: ComfyUI gave the earlier result back"), so it does
   not look like a fault. ComfyUI's caching inferred from its log, not read in its source.
 - With "Make those in their own frame" ticked and no other prompt chosen, the card still ended with "the other prompts
-  at 1216 x 832" (seen 8 Dec on a real instance). Fixed in 0.96.1 (a text check and a one-off run with node outside
-  the repository); not yet seen on a real instance.
+  at 1216 x 832" (seen 8 Dec on a real instance). Fixed in 0.96.1, seen working by the author on a real instance on
+  9 Dec.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.

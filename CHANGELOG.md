@@ -16,6 +16,10 @@ Version numbers: MAJOR.MINOR.PATCH
   repository, the function was also run once with node against a made-up page: only Overlap gave no "other prompts";
   Overlap with the screen's prompt, with "Tags only", with an own prompt or with Colours gave it. Not tested on a real
   instance or on Windows: the author checks it on the screen.
+- Seen by the author on 9 December 2026 on a real instance, on the screen (1216 x 832, only Overlap ticked, "Make
+  those in their own frame" on): with "Your prompt from the Prompt box" off the note ends "(standing, its own
+  frame)." without "the other prompts at ..."; with it on, "; the other prompts at 1216 x 832." follows. Only the
+  note was looked at; nothing was generated.
 
 ## 0.96.0 - 6 December 2026
 - New, in the Compare card of SMACLE Generate (the author: "sometimes composition has a big effect"; seen on a real
