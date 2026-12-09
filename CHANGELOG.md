@@ -5,6 +5,18 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.96.1 - 9 December 2026
+- Fixed, in the Compare card of SMACLE Generate (seen by the author on 8 December 2026 on a real instance): with "Make
+  those in their own frame" ticked and only tests that get turned, the note still ended with "the other prompts at
+  1216 x 832", although there were none. That half of the sentence now shows only when there are other prompts: the
+  prompt from the Prompt box, own prompts, or ticked tests that keep the size (also "Tags only", which fits either).
+- A code comment put right: `COMFY_PORT` is the default local port of a tunnel, not ComfyUI's port on the instance.
+- Tested: 1 new check (562 in all), which failed before the fix. It is a text check of `compareFrames()` in the page
+  source (the count of other prompts and the condition around the half sentence), not run in a browser. Outside the
+  repository, the function was also run once with node against a made-up page: only Overlap gave no "other prompts";
+  Overlap with the screen's prompt, with "Tags only", with an own prompt or with Colours gave it. Not tested on a real
+  instance or on Windows: the author checks it on the screen.
+
 ## 0.96.0 - 6 December 2026
 - New, in the Compare card of SMACLE Generate (the author: "sometimes composition has a big effect"; seen on a real
   instance: the Overlap test at 1216 x 832 cut off a head):

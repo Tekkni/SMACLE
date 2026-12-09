@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.96.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.96.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -426,7 +426,7 @@ def cmd_ssh_attach(instance_id):
     print("SMACLE's key has been attached to instance %s." % instance_id)
 
 
-COMFY_PORT = 8188  # ComfyUI's port on the instance; also the default on this PC
+COMFY_PORT = 8188  # the default local port for a tunnel to ComfyUI (on the instance it is COMFY_REMOTE_PORT)
 READY_TIMEOUT = 180  # seconds to wait for ComfyUI to answer through the tunnel
 
 
@@ -8499,9 +8499,13 @@ function compareFrames() {
   if (!off.length) return;
   const names = off.length === 1 ? off[0] : off.slice(0, -1).join(", ") + " and " + off[off.length - 1];
   const want = have === "lying" ? "standing" : "lying", text = document.getElementById("cmp-frame-text");
+  // 0.96.1: "the other prompts" only when there are any (the screen's prompt, own prompts, tests that are not turned)
+  const p = comparePrompts();
+  const others = (p.screen ? 1 : 0) + p.own.length + p.tests.filter(t => !off.includes(t)).length;
   text.style.color = document.getElementById("cmp-own-frame").checked ? "var(--muted)" : "var(--warn)";
   text.textContent = document.getElementById("cmp-own-frame").checked
-    ? names + " will be made at " + h + " \u00d7 " + w + " (" + want + ", " + (off.length === 1 ? "its" : "their") + " own frame); the other prompts at " + w + " \u00d7 " + h + "."
+    ? names + " will be made at " + h + " \u00d7 " + w + " (" + want + ", " + (off.length === 1 ? "its" : "their") + " own frame)"
+      + (others ? "; the other prompts at " + w + " \u00d7 " + h : "") + "."
     : names + (off.length === 1 ? " is" : " are") + " written for a " + want + " image; at " + w + " \u00d7 " + h + (want === "standing" ? " a head or feet may fall off the edge." : " what stands side by side may not fit.");
 }
 function comparePrompts() {

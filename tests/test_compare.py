@@ -2,6 +2,7 @@
 one image each; blind by default (letters in a random order, names only when asked). ComfyUI is a fake here."""
 import builtins
 import itertools
+import re
 
 from _helpers import check, finish, fresh_home, load
 
@@ -422,4 +423,14 @@ check("function compareFrames" in G and 'id="cmp-own-frame"' in G and 'own_frame
       "Generate's card: the frame next to each test, a warning when it does not fit the size, and the tick")
 check("function frameNote" in C and "own frame" in C and "rowH[i]" in C and "iw - g.lineWidth" in C and "aspect-ratio:" in C,
       "the comparison's screen and sheet: a row in its own frame says so, and the sheet draws each image in its own shape")
+
+# 0.96.1 (seen on 8 Dec 2026: with only Overlap ticked and "own frame" on, the card still said "the other prompts at
+# 1216 x 832"). A text check of compareFrames() in the page source, not run in a browser: the half sentence about the
+# other prompts must depend on a count of them (the screen's prompt, own prompts, and ticked tests that are not turned).
+fn = G[G.index("function compareFrames"):G.index("function comparePrompts")]
+others = re.search(r"const others = ([^;]+);", fn)
+tail = fn[fn.index("the other prompts at") - 60:fn.index("the other prompts at")] if "the other prompts at" in fn else ""
+check(others is not None and "p.screen" in others.group(1) and "p.own.length" in others.group(1)
+      and "p.tests" in others.group(1) and "off" in others.group(1) and "(others ?" in tail,
+      "Generate's card: 'the other prompts at ...' only when there are other prompts (text check of the page source)")
 finish()

@@ -118,7 +118,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships) |
-| Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.0) | yes, seen (0.87.0 to 0.96.0, 3 to 8 December; what was seen per version: `CHANGELOG.md`) |
+| Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.1) | yes, seen (0.87.0 to 0.96.0, 3 to 8 December; what was seen per version: `CHANGELOG.md`). 0.96.1 (the frame note's wording): not yet |
 | ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | yes, seen (0.85.0, 3 December: installed, and an image with a .gguf text encoder). "Look for a newer" (0.86.0): not yet tried against GitHub itself |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |

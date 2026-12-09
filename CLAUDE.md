@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 8 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 9 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -98,9 +98,9 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 8 December 2026
+## State on 9 December 2026
 
-SMACLE 0.96.0; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
+SMACLE 0.96.1; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -142,7 +142,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   makes a neutral sheet (no names, picks or settings); "Save with my picks and marks" draws your judgement on it, with
   the reasons under each image, on your click. In the code a mark is still a "flaw" (`ui_gen_compare_flaw`). Each
   test prompt has the frame it was written for (`COMPARE_TEST_FRAME`, standing or lying); a warning when it does not
-  fit the size, and an opt-in "own frame" that swaps width and height for those tests (0.96.0).
+  fit the size, and an opt-in "own frame" that swaps width and height for those tests (0.96.0; the note's "the other
+  prompts at ..." only when there are others since 0.96.1).
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
   console every line is marked `>> [SMACLE]` or `<< [instance]`.
 - **Stand-in** (`smacle_sm` 0.16.1): writes `.cm-info.json` next to DiffusionModels stand-ins, so Inference's "Auto"
@@ -166,7 +167,7 @@ text encoders and upscaler, not its VAE (brief B7).
 Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
 model by model; say so in reports.
 
-**Not yet seen on a real instance:** the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
+**Not yet seen on a real instance:** 0.96.1's wording of the frame note; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 
@@ -331,15 +332,16 @@ included; none needs picking up at once.
   after dropping an image on Generate; seen 6 Dec: "Prompt executed in 0.02 seconds", no steps, so no speed line and
   no "last image"), say so under the image ("the same as before: ComfyUI gave the earlier result back"), so it does
   not look like a fault. ComfyUI's caching inferred from its log, not read in its source.
-- With "Make those in their own frame" ticked and no other prompt chosen, the card still ends with "the other prompts
-  at 1216 x 832" (seen 8 Dec on a real instance); that half of the sentence should only show when there are others.
+- With "Make those in their own frame" ticked and no other prompt chosen, the card still ended with "the other prompts
+  at 1216 x 832" (seen 8 Dec on a real instance). Fixed in 0.96.1 (a text check and a one-off run with node outside
+  the repository); not yet seen on a real instance.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py` and `test_speed.py`, 561 checks.
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py` and `test_speed.py`, 562 checks.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
 before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).
