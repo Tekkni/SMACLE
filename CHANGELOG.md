@@ -5,6 +5,27 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.96.2 - 9 December 2026
+- Fixed (seen by the author on 9 December 2026 on a real instance): with SageAttention chosen, the first start of
+  ComfyUI on a new instance used PyTorch attention; after "Restart ComfyUI" it used sage. Read in Vast.ai's service
+  script (base-image 99db19e, public repository; SOURCE_REFERENCES 84; not run): it reads its `.env` file once and
+  then waits until the new instance has set itself up, so SMACLE's attention line, written during that wait, missed
+  the first start. Whether the image on the instance is exactly that commit is not known.
+- Now, once ComfyUI first answers (SMACLE's own tunnel, and package mode before the ready line), SMACLE reads the
+  arguments ComfyUI was started with. When the chosen attention flag is missing and nothing is queued, ComfyUI is
+  restarted once, with one line in the log ("ComfyUI on instance ... was restarted once so the chosen attention ...
+  takes effect"). No restart when the flag is there, when no flag is chosen (ComfyUI's default), or when ComfyUI is
+  busy (then a line in the log; "Restart ComfyUI" stays the way by hand). At most one attempt per start. The same
+  happens when the attention was changed while ComfyUI ran and the tunnel is opened again (until now that needed
+  "Restart ComfyUI" by hand; followed in the code, not in a test).
+- When the instance does not confirm that the attention line was written (no `ENV_OK`), the log says so.
+- Tested: `tests/test_attention_start.py` (new, 10 checks): a local bash plays the instance, with a stand-in service
+  script in the same order as Vast.ai's (read `.env`, wait for provisioning, start), a fake `supervisorctl` and a fake
+  ComfyUI answer. On 0.96.1, 8 of the 10 failed for the expected reason (ComfyUI ended up without the flag, nothing
+  restarted); with the fix all pass: the tunnel's route and package mode each restart once and end with the flag;
+  no restart when the flag is there, when busy or with "auto"; the `ENV_OK` line. 577 checks in all. Not tested on a
+  real instance or on Windows.
+
 ## 0.96.1 - 9 December 2026
 - Fixed, in the Compare card of SMACLE Generate (seen by the author on 8 December 2026 on a real instance): with "Make
   those in their own frame" ticked and only tests that get turned, the note still ended with "the other prompts at

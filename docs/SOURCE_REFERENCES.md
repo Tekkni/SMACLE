@@ -288,6 +288,12 @@ The author runs a development build; the public repository may differ from it.
 | 82 | Stability Matrix's own Anima workflow profile recommends sampler `er_sde`, scheduler `simple`, 30 steps, CFG 4. | `StabilityMatrix.Avalonia/Models/Inference/InferenceWorkflowProfile.Profiles.cs` 200 (`RecommendedDefaults`) (v2.17.0, d497418) |
 | 83 | Choosing a language sets the culture only on the current thread (`Thread.CurrentThread.CurrentCulture` / `CurrentUICulture`); `DefaultThreadCurrentCulture` is not set anywhere in the repository. Suspicion, not run: text written on another thread would then use the default culture instead of the chosen one, which might explain why the author's test build wrote `CFG scale: 4.5` with German chosen (brief B14). Which thread writes the `parameters` text was not traced. | `StabilityMatrix.Avalonia/Languages/Cultures.cs` 129-130; search of the whole tree (public `main` 3e85ca6) |
 
+## Vast.ai's ComfyUI service and the first start (public repository vast-ai/base-image; read 9 December 2026, not run)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 84 | The service script reads `${WORKSPACE}/.env` once, near its top (line 6, through `utils/environment.sh` 1-4), then waits while `/.provisioning` exists (25-28), and only then sets `COMFYUI_ARGS` to its default (30) and starts ComfyUI (34-36). So a line SMACLE writes to `.env` while the script waits on a new instance does not reach that first start; a restart reads `.env` again. Seen to fit on a real instance on 9 Dec 2026 (sage chosen, the first start used pytorch, a restart used sage); whether the image on the instance is exactly this commit is not known. | `derivatives/pytorch/derivatives/comfyui/ROOT/opt/supervisor-scripts/comfyui.sh` 6, 25-36; `ROOT/opt/supervisor-scripts/utils/environment.sh` 1-4 (99db19e; unchanged at 8e7cd4b, 8 Dec 2026) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

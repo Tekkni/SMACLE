@@ -111,7 +111,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 9 December 2026
 
-SMACLE 0.96.1; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
+SMACLE 0.96.2; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -121,7 +121,9 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   their own. Every tunnel on 127.0.0.1 only, the known-hosts path in quotes; on Linux and macOS `~/.smacle` and its
   secret files for their owner only. Automatic stop after idle minutes (only while SMACLE runs). RES4LYF and
   ComfyUI-GGUF are opt-ins, each pinned to one commit, with a "Look for a newer" button; moving a pin is a deliberate
-  change, tried on a real instance first. A choice of attention, applied when SMACLE starts ComfyUI.
+  change, tried on a real instance first. A choice of attention, applied when SMACLE starts ComfyUI; on a new
+  instance, whose service reads its `.env` before SMACLE's line is there, ComfyUI is restarted once when it first
+  answers without the chosen flag and is idle (0.96.2, `settle_attention`).
 - **Models.** The model list lives on this PC: sets (one default set, ticked by itself on a new instance), a search
   box, Show and From filters, a label for where each model comes from, CLIP Vision as a type. Downloads go in parts
   and fall back to one go when a server ignores parts; the log notes when a part stops and is picked up again.
@@ -178,7 +180,7 @@ text encoders and upscaler, not its VAE (brief B7).
 Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
 model by model; say so in reports.
 
-**Not yet seen on a real instance:** the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
+**Not yet seen on a real instance:** 0.96.2's one restart for the attention on a new instance; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 
@@ -352,7 +354,7 @@ included; none needs picking up at once.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all

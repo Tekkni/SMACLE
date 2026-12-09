@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.96.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.96.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1379,6 +1379,9 @@ def vast_prepare_script():
 
 
 def _vast_prepare_report(instance_id, out):
+    if "ENV_OK" not in out:                # 0.96.2: say so, guess nothing (the line was not written or not confirmed)
+        print("The attention choice could not be written to ComfyUI's settings on instance %s; ComfyUI starts with "
+              "what was there before." % instance_id)
     if "NOATTN" in out:
         print("Attention '%s' is not installed on instance %s; ComfyUI starts with its default." % (attention_choice(), instance_id))
     if "R4LINSTALLED" in out:
@@ -1431,6 +1434,66 @@ def start_comfy(instance_id):
         print("Starting ComfyUI on instance %s failed (code %s): %s"
               % (instance_id, code, out.strip()[-300:] or "no answer"), flush=True)
     return state
+
+
+# 0.96.2 (seen on a real instance on 9 Dec 2026: sage chosen, the first start on a new instance used pytorch).
+# Vast.ai's service script reads ${WORKSPACE}/.env once and then waits while the instance provisions (comfyui.sh 6 and
+# 25-30, base-image 99db19e; SOURCE_REFERENCES 84), so a line SMACLE writes during that wait misses the first start.
+# Once ComfyUI answers, its start arguments are read (as VAST_PREVIEW_CHECK does): when the chosen flag is missing and
+# nothing is queued, ComfyUI is restarted once; it reads .env again then.
+def vast_attention_settle_script():
+    flag, module = ATTENTIONS.get(attention_choice(), ("", "", ""))[1:3]
+    return "\n".join([
+        "ATTN=%s; ATTN_MOD=%s; P=%s" % (shlex.quote(flag), shlex.quote(module), shlex.quote(COMFY_PYTHON)),
+        '[ -n "$ATTN" ] || { echo NOFLAG; exit 0; }',
+        'if [ -n "$ATTN_MOD" ] && ! "$P" -c "import $ATTN_MOD" 2>/dev/null; then echo NOFLAG; exit 0; fi',
+        "s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }",
+        '[ -n "$s" ] || { echo NOTRUNNING; exit 0; }',
+        "printf '%s' \"$s\" | \"$P\" -c 'import json,sys; a=json.load(sys.stdin)[\"system\"][\"argv\"]; "
+        "print(\"HASFLAG\" if sys.argv[1] in a else \"MISSING\")' \"$ATTN\" || { echo UNKNOWN; exit 0; }",
+        "q=$(curl -s -m 5 http://127.0.0.1:18188/queue)",
+        "printf '%s' \"$q\" | \"$P\" -c 'import json,sys; d=json.load(sys.stdin); "
+        "print(\"QUEUE=%d\" % (len(d.get(\"queue_running\") or []) + len(d.get(\"queue_pending\") or [])))'",
+    ]) + "\n"
+
+
+def settle_attention(instance_id):
+    """Once ComfyUI answers: make sure it runs with the chosen attention flag, restarting it at most once. Returns
+    'not-yet' (ComfyUI does not answer yet), 'none' (no flag to check), 'ok', 'restarted', 'busy' or 'unknown'."""
+    code, out = run_remote(instance_id, vast_attention_settle_script(), timeout=60)
+    if "NOFLAG" in out:
+        return "none"
+    if "NOTRUNNING" in out:
+        return "not-yet"
+    if "HASFLAG" in out:
+        return "ok"
+    if "MISSING" not in out:
+        print("Which attention ComfyUI started with on instance %s could not be read; left as it is." % instance_id)
+        return "unknown"
+    if _last_line(out, lambda l: l.startswith("QUEUE=")) != "QUEUE=0":
+        print("ComfyUI on instance %s started without the chosen attention (%s) and is busy; the choice takes effect "
+              "with the next Restart ComfyUI." % (instance_id, ATTENTIONS[attention_choice()][0]))
+        return "busy"
+    run_remote(instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true", timeout=60)
+    print("ComfyUI on instance %s was restarted once so the chosen attention (%s) takes effect; it had started "
+          "without it (on a new instance it starts before SMACLE's setting can reach it)."
+          % (instance_id, ATTENTIONS[attention_choice()][0]))
+    return "restarted"
+
+
+def _settle_attention_for_tunnel(instance_id):
+    """Tunnel route: wait until ComfyUI answers, then settle the attention once (at most one restart per start)."""
+    while _tunnel["instance"] == instance_id and _tunnel.get("comfy") not in ("failed", "crashed") \
+            and time.time() - _tunnel.get("opened", time.time()) < READY_TIMEOUT:
+        try:
+            result = settle_attention(instance_id)
+        except (Exception, SystemExit):
+            result = "not-yet"
+        if result == "restarted" and _tunnel["instance"] == instance_id:
+            _tunnel.update(ready=False, opened=time.time(), comfy="started", problem=None)
+        if result != "not-yet":
+            return
+        time.sleep(10)
 
 
 # Accepted per installation: the note lives next to the program, not in .smacle, so a new
@@ -1584,6 +1647,8 @@ def _start_comfy_for_tunnel(instance_id):
             _tunnel["comfy"] = start_comfy(instance_id)
         _tunnel["problem"] = None
         threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
+        if _tunnel.get("comfy") not in ("failed", "notemplate"):
+            threading.Thread(target=_settle_attention_for_tunnel, args=(instance_id,), daemon=True).start()
     except BaseException as err:     # SystemExit from ssh_target included
         _tunnel["comfy"] = "failed"
         print("Starting ComfyUI failed: %s" % err)
@@ -10402,14 +10467,26 @@ def _run_package(argv, before_ready):
         print("The instance is still setting itself up (first start: installing and downloading). ComfyUI starts "
               "there by itself when that is done; this can take several minutes. Please wait.", flush=True)
     waited = 0
-    while proc.poll() is None and not comfy_answers(port):
-        time.sleep(1)
-        waited += 1
-        if waited % 15 == 0:
-            print("Still waiting for ComfyUI on the instance (%d s) ..." % waited, flush=True)
-    if proc.poll() is not None:
-        sys.exit("The tunnel stopped (ssh exit code %s). Is port %d already in use, for example by "
-                 "SMACLE's own tunnel?" % (proc.returncode, port))
+    for attempt in (1, 2):                    # 0.96.2: a second wait only after the one attention restart
+        while proc.poll() is None and not comfy_answers(port):
+            time.sleep(1)
+            waited += 1
+            if waited % 15 == 0:
+                print("Still waiting for ComfyUI on the instance (%d s) ..." % waited, flush=True)
+        if proc.poll() is not None:
+            sys.exit("The tunnel stopped (ssh exit code %s). Is port %d already in use, for example by "
+                     "SMACLE's own tunnel?" % (proc.returncode, port))
+        if attempt == 2:
+            break
+        try:
+            settled = settle_attention(iid)
+        except (Exception, SystemExit):
+            settled = "unknown"
+        if settled != "restarted":
+            break
+        flush_wait = time.time() + 30         # the restart takes ComfyUI down first; wait until it is gone
+        while comfy_answers(port) and time.time() < flush_wait:
+            time.sleep(1)
     if before_ready:
         try:
             before_ready(iid, port)

@@ -20,6 +20,7 @@ python tests/test_notes_bases.py
 python tests/test_gguf.py
 python tests/test_compare.py
 python tests/test_speed.py
+python tests/test_attention_start.py
 python tests/test_docs.py
 ```
 
@@ -29,6 +30,8 @@ in a local bash, or are answered by a fake), prints `PASS` / `FAIL` per check an
 No network, no Vast.ai account, no GPU. `test_core.py` needs `setsid` and `pkill` (Linux), for the checks that
 download processes are stopped without the stopping shell killing itself. `test_download_checks.py` runs whole
 downloads from a local web server with the real downloader, started with `setsid` as on the instance (Linux).
+`test_attention_start.py` plays a new instance in a local bash (a stand-in for Vast.ai's ComfyUI service, started with
+`setsid`; Linux) and runs SMACLE's tunnel route and package mode against it.
 
 GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
 
