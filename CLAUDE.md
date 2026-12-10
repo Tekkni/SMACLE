@@ -384,6 +384,10 @@ included; none needs picking up at once.
 - With "Make those in their own frame" ticked and no other prompt chosen, the card still ended with "the other prompts
   at 1216 x 832" (seen 8 Dec on a real instance). Fixed in 0.96.1, seen working by the author on a real instance on
   9 Dec.
+- The CLIP skip line in SMACLE Generate's Model card ("Pony's model card asks for 2; check your model's page") is one
+  fixed text for every checkpoint (the author, 10 Dec, seen with an Illustrious checkpoint; read in the code, not
+  changed). Better: follow the base model: Pony "the card asks for 2"; Illustrious and NoobAI "the cards name none, the
+  community mostly uses 2" (their lists of starting settings already say so); others "check your model's page".
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
