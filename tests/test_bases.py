@@ -36,8 +36,14 @@ head = getattr(sm, "COMPARE_TEST_HEAD", "best quality, score_7, newest, safe, ")
 body = {n: t[len(head):] for n, t in sm.COMPARE_TESTS}
 pony = text_of and all(text_of(n, "Pony") == "score_9, score_8_up, score_7_up, rating_safe, " + body[n] for n in body)
 ill = text_of and all(text_of(n, "Illustrious") == "masterpiece, best quality, good quality, " + body[n] for n in body)
-plain = text_of and all(text_of(n, b) == body[n] for n in body for b in ("NoobAI", "Krea 2", "MOSS Image", "", None))
-check(pony and ill and plain, "Pony and Illustrious get their own prefix; NoobAI, Krea 2, MOSS Image and unknown none")
+noob = text_of and all(text_of(n, "NoobAI") == "masterpiece, best quality, newest, absurdres, highres, safe, " + body[n]
+                       for n in body)
+plain = text_of and all(text_of(n, b) == body[n] for n in body for b in ("Krea 2", "MOSS Image", "", None))
+check(pony and ill and plain, "Pony and Illustrious get their own prefix; Krea 2, MOSS Image and unknown none")
+check(noob, "NoobAI gets the prompt start of its model card (1.0)")
+check("masterpiece, best quality, newest, absurdres, highres, safe," in " ".join(tips.get("NoobAI", {}).get("lines", []))
+      and "negative prompt" in " ".join(tips.get("NoobAI", {}).get("lines", [])),
+      "NoobAI's tip names its card's prompt start and points to the card's negative prompt")
 safe = text_of and all("nsfw" not in text_of(n, b).lower() for n in body for b in SIX)
 check(safe, "every test prompt stays safe for work, whatever the base model")
 # the comparison itself uses the chosen base model's text; without one (an older screen) Anima's as before

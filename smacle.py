@@ -3300,12 +3300,14 @@ COMPARE_TEST_FRAME = {"Colours": "lying", "Counting": "lying", "Left and right":
 # 0.97.0 (the author, 10 Dec 2026: tips and test prompts for more base models than Anima). Every test prompt above
 # starts with Anima's head (its model card's quality, score, period and safety tags); for another base model that head
 # is swapped for its own, or left off. Anima's prompts stay exactly as they were. Pony: its model card's score tags
-# and its rating_safe tag; Illustrious: quality tags its model card lists; NoobAI, Krea 2, MOSS Image and an unknown
-# base model: none (the rest of each prompt is the same tags and sentences). All stay safe for work.
+# and its rating_safe tag; Illustrious: quality tags its model card lists; NoobAI: the prompt start its model card
+# (1.0) gives; Krea 2, MOSS Image and an unknown base model: none (the rest of each prompt is the same tags and
+# sentences). All stay safe for work.
 COMPARE_TEST_HEAD = "best quality, score_7, newest, safe, "
 COMPARE_TEST_PREFIX = {"Anima": COMPARE_TEST_HEAD,
                        "Pony": "score_9, score_8_up, score_7_up, rating_safe, ",
-                       "Illustrious": "masterpiece, best quality, good quality, "}
+                       "Illustrious": "masterpiece, best quality, good quality, ",
+                       "NoobAI": "masterpiece, best quality, newest, absurdres, highres, safe, "}
 
 
 def compare_test_text(name, base="Anima"):
@@ -3338,6 +3340,8 @@ COMPARE_TIPS = {
     "NoobAI": {"src": "https://huggingface.co/Laxhar/noobai-XL-1.0", "lines": [
         "<b>NoobAI-XL's model card (1.0, based on Illustrious):</b> sampler <b>Euler a</b>, <b>25 to 30</b> steps, CFG "
         "<b>5 to 6</b>. It knows Danbooru and e621 tags.",
+        "The card starts a prompt with <b>masterpiece, best quality, newest, absurdres, highres, safe,</b> and also gives a "
+        "negative prompt: see the model card.",
         "NoobAI also has V-prediction versions: check your model's page for those."]},
     "Krea 2": {"src": "https://huggingface.co/krea/Krea-2-Turbo", "lines": [
         "<b>Krea 2 Turbo's model card:</b> <b>8</b> steps, guidance <b>0</b> (the card does not explain it); no sampler or "
