@@ -28,6 +28,19 @@ Version numbers: MAJOR.MINOR.PATCH
   a changed copy loaded by the stand-in from another folder (its own fingerprint) and an unreadable file ("unknown").
   `tests/test_template.py` now leaves out the background looks after a start (they could land in its list of remote
   commands; seen as an occasional failure). 589 checks in all. Not seen on a real instance or on Windows.
+- Seen by the author on 10 December 2026 on a real instance of Vast.ai's ComfyUI template, on Windows (the assistant
+  read his screenshot and his `terminal.txt`; his smacle.py had the same SHA256 start, 9d22e391, as the repository):
+  - The line once ComfyUI is up, once in the log and on the screen: "ComfyUI on instance ... is up: version 0.46.0,
+    attention SageAttention (--use-sage-attention), live preview ComfyUI's default, GPU NVIDIA GeForce RTX 4070 Ti
+    SUPER (from its start arguments); SMACLE 0.96.3 (file 9d22e391)." The version and the GPU matched ComfyUI's own
+    log of that instance; the file part matched the SHA256 of smacle.py on his PC.
+  - The speed line with the new fields: "... 35 steps at 2.23 it/s; 16.0 s in all, on RTX 4070 Ti SUPER, 832x1216,
+    er_sde/normal, attention sage, model ..., text encoder ..., encoder type cosmos, VAE qwen_image_vae.safetensors."
+    No prompt in it.
+  - Not seen: the number of LoRAs, the upscaler, Scale and hires in the speed line (not used in that image); whether
+    "Restart ComfyUI" gives exactly one new "is up:" line; the logs page.
+- Known, not fixed (wording, for a later version): "(from its start arguments)" stands after the GPU, but the GPU
+  comes from ComfyUI's list of devices; only the attention and the preview come from its start arguments.
 
 ## 0.96.2 - 9 December 2026
 - Fixed (seen by the author on 9 December 2026 on a real instance): with SageAttention chosen, the first start of
@@ -51,6 +64,9 @@ Version numbers: MAJOR.MINOR.PATCH
   restarted); with the fix all pass: the tunnel's route and package mode each restart once and end with the flag;
   no restart when the flag is there, when busy or with "auto"; the `ENV_OK` line. 577 checks in all. Not tested on a
   real instance or on Windows.
+- Not yet seen on its own (10 December 2026, with 0.96.3 on a real instance): ComfyUI first started with PyTorch
+  attention and later with sage, after RES4LYF and ComfyUI-GGUF had been installed; the log has no line about a
+  restart for the attention, so what caused that restart was not established.
 
 ## 0.96.1 - 9 December 2026
 - Fixed, in the Compare card of SMACLE Generate (seen by the author on 8 December 2026 on a real instance): with "Make

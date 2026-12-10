@@ -178,7 +178,9 @@ the Civitai search fix (0.89.5), the full-size view on the comparison's screen (
 "Without a cross" and the sheet saved with picks and crosses. 8 Dec: 0.95.0's numbered rings and 0.96.0's test
 prompts in their own frame. 9 Dec: 0.96.1's frame note (other prompts named only when there are any), and an
 Illustrious checkpoint in Generate (0.96.1, its Civitai fingerprint recognised; hires fix, "Upscale with" and its
-maker's notes block not seen). 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
+maker's notes block not seen). 10 Dec: 0.96.3's line once ComfyUI is up (ComfyUI's version and GPU matched its own
+log, the file part matched smacle.py on his PC) and the speed line's encoder type and VAE (the assistant read his
+screenshot and `terminal.txt`). 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
 removed there ("Brought ... home ... removed them there" in his log). 8 Dec, in the developers' test build: the text
 encoder stand-ins listed in Inference; without stand-ins (`--smacle-no-mirror`) Inference still lists the instance's
 text encoders and upscaler, not its VAE (brief B7).
@@ -189,7 +191,10 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.96.3's longer speed line and the line once ComfyUI is up; 0.96.2's one restart for the attention on a new instance; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
+**Not yet seen on a real instance:** 0.96.3's LoRAs, upscaler, Scale and hires in the speed line, and the "is up:"
+line after "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
+pytorch to sage after RES4LYF and ComfyUI-GGUF were installed, with no log line about an attention restart, so the
+cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 
@@ -229,7 +234,8 @@ image route removed, one lasting SSH connection, two security read-throughs with
   copies as possible, nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with
   Stability Matrix too).
 - Known gaps: `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for Stability Matrix's
-  local-only lists; `known_hosts_<id>` files are never removed; helper code exists twice in the two pages; maker's
+  local-only lists; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
+  arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
 
 ## Parked ideas
