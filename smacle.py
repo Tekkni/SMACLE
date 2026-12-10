@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.96.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.97.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2478,6 +2478,8 @@ def ui_gen_options():
             "compare_tests": [[name, text, COMPARE_TEST_KIND.get(name, "encoders"), COMPARE_TEST_FRAME.get(name, "")]
                               for name, text in COMPARE_TESTS],
             "turbo_words": list(TURBO_WORDS),
+            "compare_head": COMPARE_TEST_HEAD, "compare_prefixes": COMPARE_TEST_PREFIX, "compare_tips": COMPARE_TIPS,
+            "compare_tip_neutral": COMPARE_TIP_NEUTRAL,
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
             "default_folder": str(default_pictures_folder())}
 
@@ -3295,6 +3297,62 @@ COMPARE_TEST_KIND = {"Full body": "checkpoints", "In motion": "checkpoints", "Sc
 COMPARE_TEST_FRAME = {"Colours": "lying", "Counting": "lying", "Left and right": "lying", "Two figures": "standing",
                       "Long sentences": "lying", "Full body": "standing", "In motion": "lying", "Scenery": "lying",
                       "Overlap": "standing"}
+# 0.97.0 (the author, 10 Dec 2026: tips and test prompts for more base models than Anima). Every test prompt above
+# starts with Anima's head (its model card's quality, score, period and safety tags); for another base model that head
+# is swapped for its own, or left off. Anima's prompts stay exactly as they were. Pony: its model card's score tags
+# and its rating_safe tag; Illustrious: quality tags its model card lists; NoobAI, Krea 2, MOSS Image and an unknown
+# base model: none (the rest of each prompt is the same tags and sentences). All stay safe for work.
+COMPARE_TEST_HEAD = "best quality, score_7, newest, safe, "
+COMPARE_TEST_PREFIX = {"Anima": COMPARE_TEST_HEAD,
+                       "Pony": "score_9, score_8_up, score_7_up, rating_safe, ",
+                       "Illustrious": "masterpiece, best quality, good quality, "}
+
+
+def compare_test_text(name, base="Anima"):
+    """A shipped test prompt for one base model: Anima's head swapped for that model's prefix (or none)."""
+    text = dict(COMPARE_TESTS)[name]
+    return COMPARE_TEST_PREFIX.get(base or "", "") + text[len(COMPARE_TEST_HEAD):]
+
+
+# 0.97.0: the Compare card's tips per base model, each from the model's card (src); what is not on the card is called
+# the community's or SMACLE's own. Anima's lines are the ones the card showed until 0.96.3. Shipped text, no user input.
+ANIMA_CARD = "https://huggingface.co/circlestone-labs/Anima"
+COMPARE_TIPS = {
+    "Anima": {"src": ANIMA_CARD, "lines": [
+        "<b>Anima's model card:</b> sampler <b>er_sde</b>, <b>30 to 50</b> steps, CFG <b>4 to 5</b>, text encoder "
+        "<b>qwen_3_06b_base</b>, VAE <b>qwen_image_vae</b>.<br><b>Scheduler: simple</b> (the card names none; comparisons of "
+        "Anima checkpoints in the community use simple).",
+        "<b>Negative prompt</b> from the model card (put it in the Negative prompt box yourself: SMACLE adds "
+        'nothing to a prompt; one click selects it all):<br><code style="user-select:all; overflow-wrap:anywhere">worst quality, '
+        "low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration</code>"]},
+    "Illustrious": {"src": "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0", "lines": [
+        "<b>Illustrious's model card (v0.1):</b> sampler <b>Euler a</b>, <b>20 to 28</b> steps, CFG <b>5 to 7.5</b>. The card "
+        "lists quality tags such as <b>masterpiece, best quality, good quality</b>; composition tags such as "
+        "<i>upper body</i> or <i>full body</i> help. <b>CLIP skip 2</b> comes from the community, not from the card.",
+        "Version 1.0 mixes plain sentences with tags; check your model's page for its own settings."]},
+    "Pony": {"src": "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL", "lines": [
+        "<b>Pony's model card:</b> sampler <b>Euler a</b>, <b>25</b> steps, <b>CLIP skip 2</b>, about <b>1024 px</b>. Start "
+        "the prompt with <b>score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up</b>; special tags such as "
+        "<b>rating_safe</b> work too. It understands plain sentences and tags.",
+        "<b>No negative prompt needed</b> in most cases, says the card. It gives no CFG and no scheduler: try your own."]},
+    "NoobAI": {"src": "https://huggingface.co/Laxhar/noobai-XL-1.0", "lines": [
+        "<b>NoobAI-XL's model card (1.0, based on Illustrious):</b> sampler <b>Euler a</b>, <b>25 to 30</b> steps, CFG "
+        "<b>5 to 6</b>. It knows Danbooru and e621 tags.",
+        "NoobAI also has V-prediction versions: check your model's page for those."]},
+    "Krea 2": {"src": "https://huggingface.co/krea/Krea-2-Turbo", "lines": [
+        "<b>Krea 2 Turbo's model card:</b> <b>8</b> steps, guidance <b>0</b> (the card does not explain it); no sampler or "
+        "scheduler. Plain sentences.",
+        "<b>From the community, not the card:</b> for Turbo <b>er_sde</b>, <b>simple</b>, 8 steps, CFG <b>1</b>; for Raw "
+        "52 steps, CFG 3.5. Text encoder <b>Qwen3-VL 4B</b> with encoder type <b>krea2</b>, VAE <b>qwen_image_vae</b>."]},
+    "MOSS Image": {"src": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT", "lines": [
+        "<b>MOSS Image's model card:</b> sampler <b>Euler</b> (flow matching), <b>50</b> steps, CFG <b>3</b>, shift 5 "
+        "(ComfyUI's own model already uses 5), <b>1024 x 1024</b>, sizes in multiples of 16. Plain sentences, tags and JSON "
+        "layouts; the negative prompt is empty by default; no quality tags. VAE: the FLUX.2 small decoder.",
+        "<b>Not on the card:</b> the scheduler (<b>simple</b> is SMACLE's own choice) and the text encoder (the community "
+        "uses <b>Qwen3.5 9B</b>, encoder type <b>moss</b>, VAE <b>flux2-vae</b>)."]},
+}
+COMPARE_TIP_NEUTRAL = ["SMACLE has no tips for this base model: check your model's page for its own settings and "
+                       "negative prompt. The test prompts are used without a quality prefix."]
 _compare = {}
 
 
@@ -3320,11 +3378,13 @@ def _compare_prompts(body, o):
             raise UiError("The Prompt box is empty: type a prompt there, or untick \"Your prompt from the Prompt box\".")
         rows.append(("Your prompt", o["positive"]))
     tests = dict(COMPARE_TESTS)
+    base = body.get("base", "Anima")        # 0.97.0: the base model chosen in the card; an older screen sends none
     for name in body.get("tests") or []:
         if name not in tests:
             raise UiError("Unknown test prompt: %s." % name)
-        if (name, tests[name]) not in rows:
-            rows.append((name, tests[name]))
+        text = compare_test_text(name, base if isinstance(base, str) else "")
+        if (name, text) not in rows:
+            rows.append((name, text))
     own = body.get("own") or []
     if isinstance(own, str):
         own = own.splitlines()
@@ -3375,8 +3435,8 @@ def ui_gen_compare(body):
     prompts = _compare_prompts(body, o)
     # 0.96.0: a test prompt in the frame it was written for, when asked; never the screen's or an own prompt
     own_frame, w0, h0 = bool(body.get("own_frame")), int(o["width"]), int(o["height"])
-    sizes = [_test_size(label, w0, h0, own_frame) if (label, text) in COMPARE_TESTS else (w0, h0)
-             for label, text in prompts]
+    tests = dict(COMPARE_TESTS)
+    sizes = [_test_size(label, w0, h0, own_frame) if label in tests else (w0, h0) for label, _text in prompts]
     pairs = [(ck, te) for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
     total = len(pairs) * len(prompts) * count
     if total > COMPARE_MAX_IMAGES:
@@ -3416,7 +3476,7 @@ def ui_gen_compare(body):
         _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=rows, picks={}, what=what,
                         names=names, axes=axes, flaws={},
                         # the shipped test prompts used, to show under the grid; never a user's own prompt
-                        legend={label: text for label, text in prompts if (label, text) in COMPARE_TESTS})
+                        legend={label: text for label, text in prompts if label in tests})
     n = 0
     for ck, te in pairs:
         for pi, (_label, text) in enumerate(prompts):
@@ -6263,6 +6323,7 @@ def ui_save_civitai_site(body):
 
 _base_models = {"list": None}
 POPULAR_BASES = ["Illustrious", "NoobAI", "Pony", "SDXL 1.0", "SD 1.5", "Anima", "ZImageTurbo", "Flux.1 D", "Qwen"]
+POPULAR_BASE_STARTS = ("Krea", "MOSS")
 
 
 TYPE_LABELS = {"Checkpoint": "Checkpoints", "LORA": "LoRAs", "LoCon": "LoCon / LyCORIS", "DoRA": "DoRA",
@@ -6288,6 +6349,8 @@ def ui_civitai_bases():
     names = _base_models["list"]
     types = _base_models.get("types") or list(TYPE_LABELS)
     popular = [n for n in POPULAR_BASES if n in names]
+    # 0.97.0: Krea 2 and MOSS Image in Civitai's own spelling, which SMACLE could not look up: taken by their start
+    popular += [n for n in names if n.startswith(POPULAR_BASE_STARTS) and n not in popular]
     # only types SMACLE can put in a model folder, with readable names, in Civitai's exact spelling
     return {"popular": popular, "other": sorted(n for n in names if n not in popular), "site": civitai_site(),
             "types": [[t, TYPE_LABELS[t]] for t in TYPE_LABELS if t in types] or [[k, v] for k, v in TYPE_LABELS.items()]}
@@ -8281,20 +8344,23 @@ async function reloadLists(quiet) {
 // Starting points per base model. Where a model card gives settings, the text says so and links it;
 // the others are plain starting points, not official advice. Your model's own page always comes first.
 const PONY_CARD = "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL";
-const NOOB_CARD = "https://huggingface.co/Laxhar/noobai-XL-0.77";
+const NOOB_CARD = "https://huggingface.co/Laxhar/noobai-XL-1.0";
+const ILLUSTRIOUS_CARD = "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0";
+const KREA_TURBO_CARD = "https://huggingface.co/krea/Krea-2-Turbo";
+const MOSS_CARD = "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT";
 const ANIMA_CARD = "https://huggingface.co/circlestone-labs/Anima";
 const PRESETS_BY_BASE = {
   "Illustrious": [
-    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 5.5, clip: 2,
-      why: "A starting point, not an official recommendation: check your model's page for the maker's own settings." },
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 5.5, clip: 2, src: ILLUSTRIOUS_CARD,
+      why: "Illustrious's model card (v0.1): Euler a, 20-28 steps, CFG 5-7.5. CLIP skip 2 and the scheduler come from the community, not the card. Check your model's page for the maker's own settings." },
     { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 28, cfg: 5, clip: 2,
       why: "Not ancestral: no fresh noise every step, so the image settles as steps go up (Euler a keeps changing)." }],
   "NoobAI": [
     { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 28, cfg: 5, clip: 2, src: NOOB_CARD,
-      why: "NoobAI-XL's model card (v0.77): Euler a, 25-30 steps, CFG 5-6. NoobAI also has V-prediction versions; check your model's page." }],
+      why: "NoobAI-XL's model card (1.0, based on Illustrious): Euler a, 25-30 steps, CFG 5-6. CLIP skip 2 and the scheduler come from the community. NoobAI also has V-prediction versions; check your model's page." }],
   "Pony": [
     { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 7, clip: 2, src: PONY_CARD,
-      why: "Pony's model card: Euler a, 25 steps, CLIP skip 2, about 1024 px, score tags (score_9, score_8_up, …). The card gives no CFG; 7 is a guess." }],
+      why: "Pony's model card: Euler a, 25 steps, CLIP skip 2, about 1024 px, score tags (score_9, score_8_up, …), no negative prompt needed. The card gives no CFG or scheduler; 7 is a guess." }],
   "SDXL 1.0": [
     { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 30, cfg: 7, clip: 1,
       why: "A starting point, not an official recommendation: check your model's page." },
@@ -8313,12 +8379,24 @@ const PRESETS_BY_BASE = {
       why: "Not from the model card: a combination from the community (res_multistep with RES4LYF's beta57)." },
     { name: "Turbo: er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 10, cfg: 1, clip: 1, src: ANIMA_CARD,
       why: "Only for Anima Turbo. Its model card: CFG 1 and 8-12 steps." }],
+  // 0.97.0: Krea 2 and MOSS Image
+  "Krea 2": [
+    { name: "Turbo: er_sde, simple", sampler: "er_sde", scheduler: "simple", steps: 8, cfg: 1, clip: 1, src: KREA_TURBO_CARD,
+      why: "Krea 2 Turbo's model card: 8 steps, guidance 0 (not explained), no sampler or scheduler. er_sde, simple and CFG 1 come from the community (a ComfyUI package)." },
+    { name: "Raw: er_sde, simple", sampler: "er_sde", scheduler: "simple", steps: 52, cfg: 3.5, clip: 1,
+      why: "From the community, not an official card: 52 steps, CFG 3.5 for Krea 2 Raw. er_sde, simple is SMACLE's own choice." }],
+  "MOSS Image": [
+    { name: "Euler, simple", sampler: "euler", scheduler: "simple", steps: 50, cfg: 3, clip: 1, src: MOSS_CARD,
+      why: "MOSS Image's model card (SFT): flow-matching Euler, 50 steps, CFG 3, shift 5 (ComfyUI's own model already uses 5), 1024 x 1024, sizes in multiples of 16, negative prompt empty. The card names no scheduler: simple is SMACLE's own choice." }],
 };
-const NEEDS_OWN_FLOW = ["Anima", "Flux", "ZImage", "Qwen", "Wan", "HiDream", "Chroma", "Lumina", "SD 3"];
+const NEEDS_OWN_FLOW = ["Anima", "Flux", "ZImage", "Qwen", "Wan", "HiDream", "Chroma", "Lumina", "SD 3", "Krea", "MOSS"];
 function baseKey(base) {
   if (!base) return null;
   if (PRESETS_BY_BASE[base]) return base;
   for (const k of Object.keys(PRESETS_BY_BASE)) if (base.startsWith(k)) return k;
+  // 0.97.0: Civitai's exact names for these were not looked up, so their start decides
+  if (/^Krea\s*2/i.test(base)) return "Krea 2";
+  if (/^MOSS/i.test(base)) return "MOSS Image";
   if (/^SDXL/.test(base)) return "SDXL 1.0";
   if (/^SD 1/.test(base)) return "SD 1.5";
   return null;
@@ -8346,6 +8424,9 @@ function suggestParts(base) {
   else if (/^Flux/i.test(base)) rules = { te: [/t5xxl/i, /t5/i], type: [/^flux$/i], vae: [/^ae\./i, /flux/i] };
   else if (/^ZImage|^Z-Image/i.test(base)) rules = { te: [/qwen.?3/i, /qwen/i], type: [/lumina/i, /qwen/i], vae: [/^ae\./i, /flux/i] };
   else if (/^Qwen/i.test(base)) rules = { te: [/qwen.?2\.?5/i, /qwen/i], type: [/qwen.?image/i, /qwen/i], vae: [/qwen.?image/i] };
+  // 0.97.0: the encoder type is matched in the instance's own list (MOSS showed as "moss" there, "moss_image" in its docs)
+  else if (/^Krea/i.test(base)) rules = { te: [/qwen3.?vl/i], type: [/krea2/i, /krea/i], vae: [/qwen.?image/i] };
+  else if (/^MOSS/i.test(base)) rules = { te: [/qwen3\.?5/i], type: [/moss/i], vae: [/flux.?2/i] };
   if (!rules) return;
   let changed = false;
   if (!te.value) { const f = pick(opts.text_encoders, rules.te); if (f) { te.value = f; changed = true; } }
@@ -8359,6 +8440,8 @@ function modelInfo() {
   const k = (opts.known || {})[name];
   document.getElementById("presets").style.display = "none";
   document.getElementById("notes").style.display = "none";
+  const box = document.getElementById("cmp-box");
+  if (cmpTipBase === null && box && box.open && opts) compareOpen();   // 0.97.0: the Compare tips follow the model
   if (!k) {
     el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
     return;
@@ -8630,29 +8713,44 @@ function compareOpen() {
   // 0.90.1 (the author: "a bit of a wall of text"): the tip in short blocks, the settings in bold, the negative prompt
   // selected whole with one click
   const tipPart = html => '<div style="margin-top:6px">' + html + "</div>";
-  document.getElementById("cmp-tip").innerHTML = what === "encoders"
+  // 0.97.0: tips per base model (from the model on this screen, or chosen by hand); shipped text from the server
+  const tips = (opts && opts.compare_tips) || {}, base = cmpBase(), tip = base ? tips[base] : null;
+  const choose = '<div style="margin-bottom:4px">Tips for: <select onchange="cmpSetBase(this.value)">' +
+    Object.keys(tips).map(k => '<option value="' + esc(k) + '"' + (k === base ? " selected" : "") + ">" + esc(k) + "</option>").join("") +
+    '<option value=""' + (base ? "" : " selected") + ">Other / not sure</option></select>" +
+    (cmpTipBase === null ? ' <span class="muted">(from the model on this screen)</span>' : "") + "</div>";
+  const baseTips = tip ? tip.lines.map(tipPart).join("") + tipPart('<a href="' + esc(tip.src) + '" target="_blank">model card &#8599;</a>')
+    : ((opts && opts.compare_tip_neutral) || []).map(tipPart).join("");
+  document.getElementById("cmp-tip").innerHTML = choose + (what === "encoders"
     ? "<b>Tip:</b> tick the text encoder the model was made with as well, as a reference." +
-      tipPart("Encoders of one kind often differ only a little; several prompts and seeds show it better than one image.")
+      tipPart("Encoders of one kind often differ only a little; several prompts and seeds show it better than one image.") + baseTips
     : "<b>Tip:</b> tick the <b>base model</b> as well (for Anima: Anima's own checkpoint), as a reference, and use the " +
-      "base model's settings above." +
-      tipPart("<b>Anima's model card:</b> sampler <b>er_sde</b>, <b>30 to 50</b> steps, CFG <b>4 to 5</b>, text encoder " +
-        "<b>qwen_3_06b_base</b>, VAE <b>qwen_image_vae</b>.<br><b>Scheduler: simple</b> (the card names none; comparisons of " +
-        "Anima checkpoints in the community use simple).") +
-      tipPart("<b>Negative prompt</b> from the model card (put it in the Negative prompt box yourself: SMACLE adds " +
-        'nothing to a prompt; one click selects it all):<br><code style="user-select:all; overflow-wrap:anywhere">worst quality, ' +
-        "low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration</code>") +
+      "base model's settings above." + baseTips +
       tipPart("<b>Turbo or distilled</b> checkpoints want their own steps and CFG: compare those apart.") +
-      (what === "both" ? tipPart("<b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed.") : "");
+      (what === "both" ? tipPart("<b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed.") : ""));
   const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
   const kind = what === "encoders" ? "encoders" : "checkpoints";
   const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === kind), other = tests.filter(x => x[2] !== kind);
   const test = ([name, text, _kind, frame]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
     'style="flex:none; margin-top:3px" value="' + esc(name) + '"' + (was2.has(name) ? " checked" : "") + ' onchange="compareEstimate()"><span><b>' +
     esc(name) + "</b>" + (frame ? ' <span class="tagframe" title="Written for a ' + esc(frame) + ' image">' + esc(frame) + "</span>" : "") +
-    ' <span class="muted">' + esc(text) + "</span></span></label>";
+    ' <span class="muted">' + esc(cmpTestText(text)) + "</span></span></label>";
   box.innerHTML = head(kind === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand") +
     mine.map(test).join("") + head("Also useful") + other.map(test).join("");
   compareEstimate();
+}
+// 0.97.0: which base model the Compare card's tips and test prompts are for (null: from the model on this screen)
+let cmpTipBase = null;
+function cmpBase() {
+  if (cmpTipBase !== null) return cmpTipBase;
+  const k = ((opts && opts.known) || {})[document.getElementById("model").value], key = baseKey(k && k.base);
+  return key && ((opts && opts.compare_tips) || {})[key] ? key : "";
+}
+function cmpSetBase(v) { cmpTipBase = v; compareOpen(); }
+// a shipped test prompt as it is sent: Anima's head swapped for the chosen base model's prefix (or none)
+function cmpTestText(text) {
+  const head = (opts && opts.compare_head) || "", pre = ((opts && opts.compare_prefixes) || {})[cmpBase()] || "";
+  return head && text.startsWith(head) ? pre + text.slice(head.length) : text;
 }
 // 0.96.0 (the author: "sometimes composition has a big effect"): a ticked test prompt written for the other frame
 // than the size on this screen gets a quiet warning, and the choice to make it in its own frame
@@ -8717,7 +8815,7 @@ async function compareStart() {
     await act("gen-compare", Object.assign({ settings: settings(), what, checkpoints: what === "encoders" ? [] : crossed.checkpoints,
                               encoders: what === "checkpoints" ? [] : crossed.encoders, seeds: Number(document.getElementById("cmp-seeds").value),
                               blind: document.getElementById("cmp-blind").checked,
-                              own_frame: document.getElementById("cmp-own-frame").checked }, comparePrompts()));
+                              own_frame: document.getElementById("cmp-own-frame").checked, base: cmpBase() }, comparePrompts()));
   } catch (e) { if (tab) tab.close(); return; }
   document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
   document.getElementById("status").textContent = "Sent to ComfyUI…";

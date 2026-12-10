@@ -52,5 +52,7 @@ jobs:
         run: python tests/test_speed.py
       - name: The attention choice on a new instance
         run: python tests/test_attention_start.py
+      - name: Tips and test prompts per base model
+        run: python tests/test_bases.py
       - name: Mechanical checks on the documents
         run: python tests/test_docs.py

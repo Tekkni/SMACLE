@@ -21,6 +21,7 @@ python tests/test_gguf.py
 python tests/test_compare.py
 python tests/test_speed.py
 python tests/test_attention_start.py
+python tests/test_bases.py
 python tests/test_docs.py
 ```
 

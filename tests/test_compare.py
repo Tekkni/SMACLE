@@ -206,8 +206,10 @@ try:
 except sm.UiError:
     hide_refused = True
 check(hide_refused, "nor names to hide")
+# 0.97.0: the tips per base model are shipped data the page shows (COMPARE_TIPS), no longer text inside the page
+GT = G + " ".join(line for tip in sm.COMPARE_TIPS.values() for line in tip["lines"])
 check('id="cmp-screen" checked' in G and 'id="cmp-tests"' in G and 'id="cmp-own"' in G and "comparePrompts()" in G
-      and "opts.compare_tests" in G and "<b>Tip:</b> tick the text encoder the model was made with" in G and "user-select:all" in G and "at most 64" in G,
+      and "opts.compare_tests" in G and "<b>Tip:</b> tick the text encoder the model was made with" in G and "user-select:all" in GT and "at most 64" in G,
       "Generate's card: the prompt above, the test prompts, own prompts, the tip, and the limit before starting")
 check('"gen-compare-pick"' in C and "pick(" in C and "leaves your picks off" in C and 'id="legend"' in C and "Your blind picks" in C
       and "c.rows.forEach" in C and "c.legend" in C and "gen-compare-pick" in sm.UI_ACTIONS,
@@ -272,8 +274,8 @@ check("at least two checkpoints" in ck_why({"what": "checkpoints", "checkpoints"
       and "at most 6 text encoders" in ck_why({"encoders": ["e%d" % i for i in range(7)]}) and not sent,
       "too few or too many checkpoints, or something else to compare: refused, nothing sent")
 check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: how they look" in G
-      and "crossed.checkpoints" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in G
-      and "score_1, score_2, score_3, artist name, " in G and "chromatic aberration" in G and "SMACLE adds " in G,
+      and "crossed.checkpoints" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in GT
+      and "score_1, score_2, score_3, artist name, " in GT and "chromatic aberration" in GT and "SMACLE adds " in GT,
       "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
 check("function openAt(row, letter)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("openAt(") >= 4,
       "0.89.4: full size floats over the comparison's screen, as in Generate, instead of opening a tab")
