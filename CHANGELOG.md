@@ -37,8 +37,13 @@ Version numbers: MAJOR.MINOR.PATCH
   - The speed line with the new fields: "... 35 steps at 2.23 it/s; 16.0 s in all, on RTX 4070 Ti SUPER, 832x1216,
     er_sde/normal, attention sage, model ..., text encoder ..., encoder type cosmos, VAE qwen_image_vae.safetensors."
     No prompt in it.
-  - Not seen: the number of LoRAs, the upscaler, Scale and hires in the speed line (not used in that image); whether
-    "Restart ComfyUI" gives exactly one new "is up:" line; the logs page.
+  - Later the same day, with an Anima checkpoint, hires fix 1 pass and Scale x1.00: "upscaled with <model>" (a 2x
+    upscale model), "hires 1 pass (x1.25, denoise 0.3, 35 steps)" and the speed of the hires pass in the speed line.
+    The upscale model's progress per tile also showed as one more "hires pass N" (ComfyUI reports it as a progress
+    bar of its own, SOURCE_REFERENCES 86); left as it is on purpose (the author, 10 December 2026): the whole time
+    and the real passes are right.
+  - Not seen: the number of LoRAs and the Scale field in the speed line (not used); whether "Restart ComfyUI" gives
+    exactly one new "is up:" line; the logs page.
 - Known, not fixed (wording, for a later version): "(from its start arguments)" stands after the GPU, but the GPU
   comes from ComfyUI's list of devices; only the attention and the preview come from its start arguments.
 

@@ -298,6 +298,7 @@ The author runs a development build; the public repository may differ from it.
 
 | # | Statement | Where |
 | --- | --- | --- |
+| 86 | ComfyUI's `ImageUpscaleWithModel` works in tiles of 512 with an overlap of 32 (halved after running out of memory) and makes a progress bar of its own with one step per tile (`get_tiled_scale_steps`); `tiled_scale` updates it once per tile, and the progress bar sends ComfyUI's websocket "progress" message. So an upscale after sampling shows as one more progress series. Read in the public repository, not the ComfyUI on the author's instances; not run. | `comfy_extras/nodes_upscale_model.py` 85-95 (also at 74eb0c4: 85, 86, 94); `comfy/utils.py` 1174-1177, 1245, 1291, 1296-1297; `main.py` 515-531 (master at 9088485, 10 Dec 2026) |
 | 85 | ComfyUI's `GET /system_stats` answers with `system.comfyui_version`, `system.argv` (its start arguments) and `devices`, each with a `name`, the primary device first. Read in the public repository; the ComfyUI on the author's instances is Vast.ai's, whose version is not known. Used by the line once ComfyUI is up (SMACLE 0.96.3). | ComfyUI `server.py` 775-823 (74eb0c4) |
 
 ## Not re-checked on 11 November
