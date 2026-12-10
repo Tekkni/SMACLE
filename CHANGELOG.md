@@ -5,6 +5,46 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.97.0 - 10 December 2026
+- New: the Compare card's tips and its ready-made test prompts follow the base model, not only Anima (the author, 10
+  December 2026; the six are the ones he chose after Civitai's own figures, SOURCE_REFERENCES 93: Illustrious, Anima,
+  Pony, NoobAI, Krea 2 and MOSS Image):
+  - At the top of the tips: "Tips for: <base model>", taken from the checkpoint on the screen or chosen by hand;
+    "Other / not sure" shows a neutral block that sends you to the model's own page. Each tip names its model card, and
+    what is not on the card is called the community's or SMACLE's own. Anima's lines are those of 0.96.3.
+  - The ready-made test prompts: Anima's own head ("best quality, score_7, newest, safe") is swapped for the chosen
+    model's. Pony: `score_9, score_8_up, score_7_up, rating_safe`; Illustrious: `masterpiece, best quality, good
+    quality`; NoobAI: the start its 1.0 card gives (`masterpiece, best quality, newest, absurdres, highres, safe`);
+    none for Krea 2, MOSS Image and an unknown model (their cards name no quality tags). Anima's prompts are exactly as
+    before. The card shows each prompt in full, head included. Shipped helper prompts only: nothing is read from or
+    added to a prompt the user typed (rule 5), and a page that sends no base model (an older screen) keeps Anima's.
+  - Generate's lists of starting settings: Krea 2 (Turbo and Raw) and MOSS Image are new; Illustrious, NoobAI and Pony
+    now name their card and what is the community's. NoobAI's source is its 1.0 card (the 0.77 page gave no card text
+    when read on 10 December). For Krea 2 and MOSS Image the text encoder, its type and the VAE are suggested, matched
+    in the instance's own lists (the type list of the author's instance showed MOSS as "moss", its documentation says
+    "moss_image").
+  - Civitai's own spelling of the base names "Krea 2" and "MOSS Image" was not established (Civitai refused the
+    assistant's lookups, SOURCE_REFERENCES 92), so they are recognised by the start of the name, also in the Civitai
+    search's base-model filter.
+- Values come from the models' public Hugging Face cards, read on 10 December 2026 (SOURCE_REFERENCES 87 to 91), not run.
+  Not on any card, so the community's or SMACLE's own: CLIP skip 2 for Illustrious and NoobAI, the schedulers (normal
+  for those two, simple for Krea 2 and MOSS Image), Krea 2's sampler, CFG 1 for its Turbo, Raw's 52 steps and CFG 3.5,
+  and the text encoders and VAEs of Krea 2 and MOSS Image.
+- Tested with a simulated instance and made-up answers: `tests/test_bases.py` (15 checks, new): each of the six has a
+  tip with a source and its test-prompt head; Anima's ten prompts are byte for byte as before; the neutral block for an
+  unknown model; the prefix per model; and a developers' check that lists the popular base models without a tip block
+  of their own (SDXL 1.0, SD 1.5, ZImageTurbo, Flux.1 D and Qwen show the neutral block). Red on 0.96.3 (the first 13 of
+  them all; two more, about NoobAI's prefix, were red until it was added), green now. Two checks in
+  `tests/test_compare.py` now look in the tips table instead of the page's text. 604 checks in all. The coding assistant
+  also ran the page's JavaScript through `node --check` and ran the functions that choose the base model and the
+  prompt text on a pretended page (outside the repository, not a test).
+- Not seen: the screen in a real browser, and any of this on a real instance. Krea 2 and MOSS Image have not been run
+  with these settings (MOSS Image was seen working in Generate on 10 December with the author's own choices; SMACLE's
+  version was not recorded then). Not built and not tried: models that sit only in ComfyUI's `diffusion_models`
+  folder (the official Krea 2 and MOSS Image files). Generate lists and loads its models with `CheckpointLoaderSimple`
+  (read in the code), so such a file probably does not show there; the Anima and MOSS Image models seen working so
+  far were chosen from Generate's own model list.
+
 ## 0.96.3 - 10 December 2026
 - New, so the log can stand as evidence instead of a screenshot (the author, 10 December 2026):
   - The speed line per finished image also names the encoder type (with a separate text encoder), the VAE (or "the

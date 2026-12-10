@@ -54,7 +54,7 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   own) and up to four seeds, in one grid on a screen of its own; blind by default (A, B, C… in a random order until
   you ask), with a pick per row and their tally. A full-size view where the arrow keys go through the images, F picks,
   and a click puts a numbered red ring around what looks off (several per image, each with an optional word why,
-  listed under the image), counted per model, with how many images came out without a mark. Test prompts can be made
+  listed under the image), counted per model, with how many images came out without a mark. Tips and test prompts follow the base model (six are covered, a neutral block for others). Test prompts can be made
   in the frame they were written for (standing or lying). Saved as one full-size sheet without names, or with your
   picks and marks drawn on and the reasons under each image.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
@@ -119,6 +119,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships). On a new instance, one restart so the chosen attention takes effect (0.96.2): not yet |
 | Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.1) | yes, seen (0.87.0 to 0.96.1, 3 to 9 December; what was seen per version: `CHANGELOG.md`) |
+| Tips and test prompts per base model in Compare, starting settings for Krea 2 and MOSS Image (0.97.0) | not yet seen (tested with a simulated instance only; Illustrious, Anima, Pony, NoobAI, Krea 2 and MOSS Image; where a value is from the model's card and where from the community is said in the screen and in `docs/SOURCE_REFERENCES.md`) |
 | ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | yes, seen (0.85.0, 3 December: installed, and an image with a .gguf text encoder). "Look for a newer" (0.86.0): not yet tried against GitHub itself |
 | Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |

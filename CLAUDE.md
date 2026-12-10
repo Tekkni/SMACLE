@@ -123,7 +123,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 10 December 2026
 
-SMACLE 0.96.3; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
+SMACLE 0.97.0; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -169,7 +169,11 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   the reasons under each image, on your click. In the code a mark is still a "flaw" (`ui_gen_compare_flaw`). Each
   test prompt has the frame it was written for (`COMPARE_TEST_FRAME`, standing or lying); a warning when it does not
   fit the size, and an opt-in "own frame" that swaps width and height for those tests (0.96.0; the note's "the other
-  prompts at ..." only when there are others since 0.96.1).
+  prompts at ..." only when there are others since 0.96.1). Since 0.97.0 the tips and the ready-made prompts follow the
+  base model (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image; "Tips for:" at the top, from the checkpoint on the
+  screen or chosen by hand, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
+  the chosen model's prefix or left off (`COMPARE_TEST_PREFIX`, `COMPARE_TIPS`), and Generate's starting settings
+  have entries for the same six; each says what is from the model's card and what is the community's. Not seen yet.
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
   console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
   with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
@@ -203,7 +207,9 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after
+**Not yet seen on a real instance:** 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
+and MOSS Image with them, and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
+code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
 pytorch to sage after RES4LYF and ComfyUI-GGUF were installed, with no log line about an attention restart, so the
 cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
@@ -232,7 +238,9 @@ cause was not established); the upscaler stand-in (0.9.1) listed with the mirror
 Done (0.64.0 to 0.82.2; see the History): downloads that ride out a moment without an answer, the Stability Matrix
 image route removed, one lasting SSH connection, two security read-throughs with automated checks
 (`tests/test_security.py`), the five points of an outside review. Still to do:
-- Work for other base models as well as for Anima (see "Universal instead of Anima-first" below).
+- Work for other base models as well as for Anima: 0.97.0 has tips, starting settings and test-prompt heads for six
+  (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image), not yet seen on a real instance; SDXL 1.0, SD 1.5, Z-Image,
+  Flux and Qwen show a neutral block (`tests/test_bases.py` lists them). The rest is for the community to report.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
 - The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
 
@@ -278,9 +286,10 @@ Nothing here is decided unless it says so; the author picks what comes next.
   Catches: a blind sheet must stay blind (settings inside would show which letter is which), and rule 5. Way out: a
   separate "test setup" file on the user's click (shipped test prompts always, own prompts only with the "settings
   inside each image" tick), or the setup inside the sheet only once the names are shown.
-- Universal instead of Anima-first (6 Dec): the tip, the test prompts and the checkpoint advice are written around
-  Anima because the author likes it; before a public release they should work for other base models too (tips and
-  test prompts per base model, from that model's own card).
+- Universal instead of Anima-first (6 Dec): the tip, the test prompts and the checkpoint advice were written around
+  Anima because the author likes it. Done in 0.97.0 for six base models, from each model's own card (SOURCE_REFERENCES
+  87 to 93); the others show a neutral block. The checkpoint advice in the Civitai search and the maker's notes was
+  not changed.
 - An inconsistency to put right (6 Dec): the maker's-notes suggestion "er_sde, normal" (Anima's card names no
   scheduler, so "normal" is SMACLE's own filling-in) against the Compare tip's "simple" from community comparisons;
   one should give way, with its source. One seed tried (the author, 8 Dec, Inference in the developers' test
@@ -381,7 +390,7 @@ included; none needs picking up at once.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
