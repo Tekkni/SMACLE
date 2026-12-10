@@ -103,6 +103,18 @@ unnecessary). Do not build anything for it or assume it.
   useless to anyone but him). A `Co-Authored-By` line is fine.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
+- **The way of working since 10 December 2026** (the author's revised approach, for developers and assistants alike):
+  open points are done one at a time and tested live on a real instance, without extra layers of process or large
+  plan documents; what stays guarded is that the author and the assistant have *seen* it together (the three kinds of
+  evidence above). With every new version, when more than one assistant works on the repository, the work is split by
+  file, not by kind of work: **code** (`smacle.py`, `smacle_sm.py`, `smacle_sm_main.py`, `tests/`, the `VERSION`
+  constant, pushing) is written by a coding assistant, which reports what it changed, which tests went from red to
+  green (with the numbers), what was simulated, read in the source or not checked, and for a statement about someone
+  else's code the file, line and commit; the **documents** (`CHANGELOG.md`, `CHANGELOG_SM.md`, `README.md`, this
+  file, `docs/`, the release notes) are written by the conversation assistant from that report, and it reads the
+  code diff itself before it writes. The read-through before every tag (checklist point 5) is the conversation
+  assistant's job; the author reads the release notes and the "Seen" lines he gave the evidence for. A change to
+  documents only gets no new version.
 - Shell commands sent to the instance: quote every name with `shlex.quote`; file names from websites, links and
   imported lists go through `_safe_filename`. `pkill -f` patterns must not match their own shell (`_not_self`).
 - Settings are changed only through `changing_settings()` / `set_settings()` / `_change_models()` (lock, atomic write).
