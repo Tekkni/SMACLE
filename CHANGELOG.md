@@ -5,6 +5,30 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.96.3 - 10 December 2026
+- New, so the log can stand as evidence instead of a screenshot (the author, 10 December 2026):
+  - The speed line per finished image also names the encoder type (with a separate text encoder), the VAE (or "the
+    checkpoint's own VAE"), how many LoRAs were chosen (never their names or weights), the upscale model, Scale (when
+    not 1) and each hires pass (factor, denoise, steps, upscaler). Its beginning is unchanged.
+  - Once ComfyUI answers after a start or restart (SMACLE's own tunnel, "Restart ComfyUI", and package mode before the
+    ready line), one line: "ComfyUI on instance ... is up: version ..., attention ..., live preview ..., GPU ... (from
+    its start arguments); SMACLE 0.96.3 (file 1a2b3c4d)". The attention and preview are the flags ComfyUI was started
+    with, not proof that they work; the file part is the first 8 hex digits of the SHA256 of the smacle.py that runs
+    (also when the stand-in loads it), worked out once at start, "unknown" when the file cannot be read. Only logged:
+    no restart or other change of behaviour.
+- Nothing near rule 5: the speed line is built from a fixed list of settings (`SPEED_KEYS`) and the line once ComfyUI
+  is up only from ComfyUI's own answer; neither reads the prompt, not even to count something in it (the author).
+- Read in ComfyUI's public repository at 74eb0c4 (not the ComfyUI on the instance, whose version is not known), not
+  run: `/system_stats` answers with `system.comfyui_version`, `system.argv` and `devices[].name` (SOURCE_REFERENCES 85).
+- Tested with a simulated instance and made-up ComfyUI answers (`tests/test_speed.py`, `tests/test_attention_start.py`,
+  `tests/test_security.py`): the new fields with and without VAE, LoRAs, upscaler, Scale and hires; the same speed line
+  whatever the prompt says; options that fail on any look at the prompt pass through the speed line's path; one line
+  once ComfyUI is up, on the tunnel's route, after "Restart ComfyUI" and in package mode; the code of these lines
+  names no prompt. The version and fingerprint: red on the 0.96.2 working copy (3 checks), green on 0.96.3, including
+  a changed copy loaded by the stand-in from another folder (its own fingerprint) and an unreadable file ("unknown").
+  `tests/test_template.py` now leaves out the background looks after a start (they could land in its list of remote
+  commands; seen as an occasional failure). 589 checks in all. Not seen on a real instance or on Windows.
+
 ## 0.96.2 - 9 December 2026
 - Fixed (seen by the author on 9 December 2026 on a real instance): with SageAttention chosen, the first start of
   ComfyUI on a new instance used PyTorch attention; after "Restart ComfyUI" his speed line said "attention sage"

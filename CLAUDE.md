@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 9 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 10 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -109,9 +109,9 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 9 December 2026
+## State on 10 December 2026
 
-SMACLE 0.96.2; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
+SMACLE 0.96.3; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -144,7 +144,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   looked for. SMACLE's images carry `parameters` so Inference can open them; with the tick box off an image carries no
   text. A tick box keeps the prompt out of the settings file. Generate removes its own finished jobs from ComfyUI's
   job history. The live preview is calm by default (rule 10). Per finished image the log has a speed line (it/s per
-  sampling pass, GPU, size, sampler, attention, models; never the prompt), and "last image" counts the whole job.
+  sampling pass, GPU, size, sampler, attention, models; since 0.96.3 also encoder type, VAE, how many LoRAs, upscaler,
+  Scale and hires, from a fixed list of settings, `SPEED_KEYS`; never the prompt), and "last image" counts the whole job.
 - **Compare** (in Generate, results on `/compare`). Text encoders (up to 6), checkpoints (up to 12) or both crossed
   (up to 4 x 4, "C2" = checkpoint C with encoder 2); up to 6 prompts (the screen's, ten shipped test prompts in
   `COMPARE_TESTS`, own ones), up to 4 seeds, at most 64 images. Blind by default; a pick per row, tallied (per
@@ -158,7 +159,9 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   fit the size, and an opt-in "own frame" that swaps width and height for those tests (0.96.0; the note's "the other
   prompts at ..." only when there are others since 0.96.1).
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
-  console every line is marked `>> [SMACLE]` or `<< [instance]`.
+  console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
+  with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
+  digits of its file's SHA256 (0.96.3, `comfy_up_report`, `OWN_FILE_HASH`); only logged.
 - **Stand-in** (`smacle_sm` 0.16.1): writes `.cm-info.json` next to DiffusionModels stand-ins, so Inference's "Auto"
   workflow knows the base model; the mirror follows its every-minute link look, so Stability Matrix sees a new link
   without a new launch; `--smacle-no-mirror` switches the mirror off per launch.
@@ -186,7 +189,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.96.2's one restart for the attention on a new instance; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
+**Not yet seen on a real instance:** 0.96.3's longer speed line and the line once ComfyUI is up; 0.96.2's one restart for the attention on a new instance; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
 ## Open puzzles
 

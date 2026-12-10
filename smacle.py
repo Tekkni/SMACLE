@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.96.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.96.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1481,6 +1481,67 @@ def settle_attention(instance_id):
     return "restarted"
 
 
+# (10 Dec 2026, the author: evidence in the log instead of a screenshot) Once ComfyUI is up after a (re)start, one
+# line with what it says about itself in /system_stats (ComfyUI server.py 775-823 at 74eb0c4: comfyui_version, argv,
+# devices): its version, the attention flag and preview method it was started with, and the GPU. Only logged.
+VAST_UP_REPORT = r"""
+s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }
+[ -n "$s" ] || { echo NOTRUNNING; exit 0; }
+printf '%s' "$s" | /venv/main/bin/python -c 'import json,sys; d=json.load(sys.stdin); s=d.get("system") or {}; print("UP=" + json.dumps({"version": s.get("comfyui_version"), "argv": s.get("argv") or [], "gpu": ((d.get("devices") or [{}])[0] or {}).get("name")}))' || echo UNKNOWN
+"""
+
+
+def _own_file_hash():
+    """0.96.3: the first 8 hex digits of the SHA256 of the smacle.py that runs (also when the stand-in loads it as a
+    module), so a log shows which file was tested (17 Nov 2026: an old copy was tested without anyone knowing).
+    'unknown' when the file cannot be read; never an error."""
+    try:
+        import hashlib
+        with open(__file__, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:8]
+    except Exception:
+        return "unknown"
+
+
+OWN_FILE_HASH = _own_file_hash()          # once, when SMACLE starts
+
+
+def comfy_up_report(instance_id):
+    """One line in the log about the ComfyUI that just came up. True when it answered (the line is written)."""
+    code, out = run_remote(instance_id, VAST_UP_REPORT, timeout=60)
+    line = _last_line(out, lambda l: l.startswith("UP="))
+    if not line:
+        return False
+    try:
+        info = json.loads(line[3:])
+    except ValueError:
+        return False
+    argv = [str(a) for a in info.get("argv") or []]
+    flags = {v[1]: v[0] for v in ATTENTIONS.values() if v[1]}
+    attn = [a for a in argv if a in flags]
+    method = next((argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "--preview-method"), None)
+    gpu = re.sub(r"^cuda:\d+\s*|\s*:\s*\w+$", "", str(info.get("gpu") or "")).strip()
+    print("ComfyUI on instance %s is up: version %s, attention %s, live preview %s%s (from its start arguments); "
+          "SMACLE %s (file %s)." % (
+              instance_id, info.get("version") or "unknown",
+              "%s (%s)" % (flags[attn[-1]], attn[-1]) if attn else "ComfyUI's default (no flag)",
+              method or "ComfyUI's default", ", GPU " + gpu if gpu else "", VERSION, OWN_FILE_HASH))
+    return True
+
+
+def _report_when_up(instance_id, seconds=READY_TIMEOUT):
+    """Wait until ComfyUI answers, then write the one line (once per start). A look every 10 s, a fixed number of them."""
+    for _ in range(max(1, int(seconds) // 10)):
+        if _tunnel["instance"] != instance_id:
+            return
+        try:
+            if comfy_up_report(instance_id):
+                return
+        except (Exception, SystemExit):
+            pass
+        time.sleep(10)
+
+
 def _settle_attention_for_tunnel(instance_id):
     """Tunnel route: wait until ComfyUI answers, then settle the attention once (at most one restart per start)."""
     while _tunnel["instance"] == instance_id and _tunnel.get("comfy") not in ("failed", "crashed") \
@@ -1492,6 +1553,7 @@ def _settle_attention_for_tunnel(instance_id):
         if result == "restarted" and _tunnel["instance"] == instance_id:
             _tunnel.update(ready=False, opened=time.time(), comfy="started", problem=None)
         if result != "not-yet":
+            _report_when_up(instance_id)
             return
         time.sleep(10)
 
@@ -1664,6 +1726,7 @@ def ui_comfy_restart(instance_id):
     if _tunnel["instance"] == instance_id:
         _tunnel.update(ready=False, opened=time.time(), comfy="started", problem=None)
         threading.Thread(target=_watch_comfy_start, args=(instance_id,), daemon=True).start()
+        threading.Thread(target=_report_when_up, args=(instance_id,), daemon=True).start()
     print("ComfyUI restarted on instance %s." % instance_id)
     return "ComfyUI is restarting on the instance (usually under a minute)."
 
@@ -3123,11 +3186,7 @@ def _queue_job(o, seed, n, cmp=None):
             _gen["cmp"][pid] = cmp
         # 0.91.0 (the author: "nowhere is it kept which instance was fastest"): what the speed line in the log names
         spec = _gen.setdefault("spec", {})
-        spec[pid] = {"size": "%dx%d" % (round(int(o.get("width") or 0) * float(o.get("scale") or 1)),
-                                        round(int(o.get("height") or 0) * float(o.get("scale") or 1))),
-                     "sampler": "%s/%s" % (o.get("sampler") or "?", o.get("scheduler") or "?"),
-                     "model": o.get("model") or "?", "te": o.get("text_encoder") or "",
-                     "hires": int(o.get("hires_passes") or 0)}
+        spec[pid] = _speed_spec(o)
         while len(spec) > 200:
             del spec[next(iter(spec))]
         if not o.get("keep_meta", True):
@@ -3785,6 +3844,49 @@ def _on_ws_text(msg):
                   % (data.get("node_type") or "a node", (data.get("exception_message") or "no details").strip()))
 
 
+# Only these settings may reach the speed line (the author, 10 Dec 2026: nothing near rule 5, not even a count taken
+# from the prompt; LoRA names and weights stay out too, only how many were chosen).
+SPEED_KEYS = ("width", "height", "scale", "sampler", "scheduler", "model", "text_encoder", "te_type", "vae",
+              "upscaler", "loras", "hires_passes", "hires", "steps", "cfg")
+
+
+def _speed_spec(o):
+    """What the speed line names for one job, taken from a copy that holds only SPEED_KEYS: the prompts never get in."""
+    o = {k: o[k] for k in SPEED_KEYS if k in o}
+    scale = float(o.get("scale") or 1)
+    try:
+        hires = hires_passes(o)
+    except (UiError, KeyError):
+        hires = []
+    return {"size": "%dx%d" % (round(int(o.get("width") or 0) * scale), round(int(o.get("height") or 0) * scale)),
+            "sampler": "%s/%s" % (o.get("sampler") or "?", o.get("scheduler") or "?"),
+            "model": o.get("model") or "?", "te": o.get("text_encoder") or "", "hires": len(hires),
+            "extra": _speed_extra(te_type=o.get("te_type") if o.get("text_encoder") else "", vae=o.get("vae") or "",
+                                  loras=len(o.get("loras") or []), upscaler=o.get("upscaler") or "", scale=scale,
+                                  hires=hires)}
+
+
+def _speed_extra(te_type, vae, loras, upscaler, scale, hires):
+    """(10 Dec 2026, the author: evidence in the log instead of a screenshot) What else the speed line names, from
+    explicit fields only: the encoder type, the VAE, how many LoRAs were chosen, the upscale model, Scale and the
+    hires passes. Empty parts are left out."""
+    parts = []
+    if te_type:
+        parts.append("encoder type %s" % te_type)
+    parts.append("VAE %s" % vae if vae else "the checkpoint's own VAE")
+    if loras:
+        parts.append("%d LoRA%s" % (loras, "" if loras == 1 else "s"))
+    if upscaler:
+        parts.append("upscaled with %s" % upscaler)
+    if abs(scale - 1) > 1e-6:
+        parts.append("scale x%g" % scale)
+    if hires:
+        parts.append("hires %d pass%s (%s)" % (len(hires), "" if len(hires) == 1 else "es", "; ".join(
+            "x%g, denoise %g, %d steps%s" % (hp["factor"], hp["denoise"], hp["steps"],
+                                             ", " + hp["upscaler"] if hp.get("upscaler") else "") for hp in hires)))
+    return ", ".join(parts)
+
+
 def _speed_line(passes, total, spec):
     """0.91.0: one line per finished image with how fast it went, so instances can be compared afterwards (the logs
     page, or terminal.txt). Steps per second of each sampling pass, the GPU, size, sampler, attention and models;
@@ -3800,10 +3902,10 @@ def _speed_line(passes, total, spec):
             parts.append("%s%d steps at %.2f it/s" % ("hires pass %d: " % i if i else "", steps, timed / secs))
     if not parts:
         return
-    print("Generate: speed: %s; %.1f s in all, on %s, %s, %s%s, model %s%s." % (
+    print("Generate: speed: %s; %.1f s in all, on %s, %s, %s%s, model %s%s%s." % (
         ", ".join(parts), total, gpu or "an unknown GPU", spec["size"], spec["sampler"],
         ", attention " + _gpu["attention"] if _gpu.get("attention") else "", spec["model"],
-        ", text encoder " + spec["te"] if spec["te"] else ""))
+        ", text encoder " + spec["te"] if spec["te"] else "", ", " + spec["extra"] if spec.get("extra") else ""))
 
 
 def _on_ws_binary(data):
@@ -10487,6 +10589,10 @@ def _run_package(argv, before_ready):
         flush_wait = time.time() + 30         # the restart takes ComfyUI down first; wait until it is gone
         while comfy_answers(port) and time.time() < flush_wait:
             time.sleep(1)
+    try:
+        comfy_up_report(iid)                  # one line about the ComfyUI that is up (only logged)
+    except (Exception, SystemExit):
+        pass
     if before_ready:
         try:
             before_ready(iid, port)

@@ -55,10 +55,12 @@ sm.ssh_target = lambda i: (["-p", "22"], "root@h")
 REAL_START = threading.Thread.start
 threading.Thread.start = lambda self: None
 calls.clear()
+# looks that run in the background after a start (0.96.2: the attention check and the line once ComfyUI is up)
+BACKGROUND = {sm.vast_attention_settle_script(), sm.VAST_UP_REPORT}
 sm.ui_open_tunnel("1")
 sm.ui_close_tunnel()
 sm.ui_open_tunnel("1")
-check("127.0.0.1:8189:127.0.0.1:18188" in seen["cmd"] and [c for c in calls if "tail -n 80" not in c] == [sm.TEMPLATE_PROBE],
+check("127.0.0.1:8189:127.0.0.1:18188" in seen["cmd"] and [c for c in calls if "tail -n 80" not in c and c not in BACKGROUND] == [sm.TEMPLATE_PROBE],
       "the tunnel goes to 18188, after one look that this is the template (once per instance)")
 print("     ", sm.ui_comfy_restart("1"))
 check(any("supervisorctl restart comfyui" in c for c in calls), "restart via the template's supervisor")

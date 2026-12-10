@@ -102,4 +102,77 @@ finally:
 line = next((s for s in said if "speed:" in s), "")
 check(sm._gen["last_duration"] >= 12, "\"last image\" is the whole job, not the last short step (%r s)" % sm._gen["last_duration"])
 check("30 steps at 2.50 it/s;" in line and "hires" not in line, "no extra pass in the speed line (%r)" % line)
+
+# What else the speed line says (the author, 10 Dec 2026: evidence in terminal.txt instead of a screenshot): the
+# encoder type, the VAE, how many LoRAs were chosen, the upscale model, Scale and the hires passes. Nothing taken from
+# the prompt, not even a count (the author: nothing near rule 5).
+def one_line(o, seed):
+    said.clear()
+    builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+    try:
+        pid = sm._queue_job(o, seed, seed)
+        sent.append(pid)
+        for step in range(1, 31):
+            sm._on_ws_text({"type": "progress", "data": {"value": step, "max": 30, "prompt_id": pid}})
+            clock[0] += 0.4
+        sm._on_ws_text({"type": "execution_success", "data": {"prompt_id": pid}})
+        end = real_time.time() + 2
+        while real_time.time() < end and not any("speed:" in s for s in said):
+            real_time.sleep(0.02)
+    finally:
+        builtins.print = builtins_print
+    return next((s for s in said if "speed:" in s), "")
+
+
+FULL = dict(O, te_type="moss", vae="flux2-vae.safetensors", upscaler="4x_foolhardy_Remacri.pth", scale=1.5,
+            loras=[{"name": "a.safetensors", "weight": 0.8}, {"name": "b.safetensors", "weight": 1.0}],
+            hires_passes=1, hires=[{"upscaler": "", "factor": 1.5, "denoise": 0.35, "steps": "", "cfg": ""}])
+full = one_line(FULL, 4)
+check("encoder type moss" in full and "VAE flux2-vae.safetensors" in full and "2 LoRAs" in full
+      and "upscaled with 4x_foolhardy_Remacri.pth" in full and "scale x1.5" in full
+      and "hires 1 pass" in full and "x1.5" in full and "denoise 0.35" in full
+      and "a.safetensors" not in full and "0.8" not in full and "embedding" not in full,
+      "the speed line names encoder type, VAE, how many LoRAs (no names or weights), upscaler, Scale and hires (%r)" % full)
+other = one_line(dict(FULL, positive="something else entirely, embedding:x", negative="other words"), 6)
+check(other == full, "the speed line is the same whatever the prompt says (%r)" % other)
+
+
+class NoPrompt(dict):
+    """Options whose prompts may not be read: any look at them is a failure."""
+    def __getitem__(self, key):
+        if key in ("positive", "negative"):
+            raise AssertionError("the prompt was read")
+        return dict.__getitem__(self, key)
+
+    def get(self, key, default=None):
+        if key in ("positive", "negative"):
+            raise AssertionError("the prompt was read")
+        return dict.get(self, key, default)
+
+    def __iter__(self):
+        raise AssertionError("all options were walked through")
+
+    def items(self):
+        raise AssertionError("all options were walked through")
+
+    def values(self):
+        raise AssertionError("all options were walked through")
+
+
+said.clear()
+builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+try:
+    spec = sm._speed_spec(NoPrompt(FULL))
+    sm._speed_line([(30, 29, 11.6)], 12.0, spec)
+    ok = True
+except AssertionError as err:
+    ok = str(err)
+finally:
+    builtins.print = builtins_print
+check(ok is True and any("speed:" in s and "encoder type moss" in s for s in said),
+      "the speed line's path never reads the prompt: options that fail on any look at it go through (%s)" % ok)
+bare = one_line(dict(O, te_type="", text_encoder="", vae="", upscaler="", scale=1, loras=[]), 5)
+check("the checkpoint's own VAE" in bare and "LoRA" not in bare and "upscaled" not in bare
+      and "scale" not in bare and "hires" not in bare and "encoder type" not in bare and bare.endswith("."),
+      "without VAE, LoRAs, upscaler, Scale or hires the line stays short and tidy (%r)" % bare)
 finish()

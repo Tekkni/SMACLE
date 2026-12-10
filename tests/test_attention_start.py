@@ -16,6 +16,7 @@ import sys
 import threading
 import time as real_time
 import types
+from pathlib import Path
 
 from _helpers import check, finish, fresh_home, load
 
@@ -65,7 +66,7 @@ def make_instance(name):
     (tools / "curl").write_text(
         "#!/bin/bash\n"
         "case \"$*\" in\n"
-        "  *system_stats*) [ -f %(ARGV)s ] || exit 7; printf '{\"system\": {\"argv\": %%s}}' \"$(cat %(ARGV)s)\";;\n"
+        "  *system_stats*) [ -f %(ARGV)s ] || exit 7; printf '{\"system\": {\"comfyui_version\": \"0.4.1\", \"argv\": %%s}, \"devices\": [{\"name\": \"cuda:0 NVIDIA Test GPU : cudaMallocAsync\"}]}' \"$(cat %(ARGV)s)\";;\n"
         "  *queue*) [ -f %(ARGV)s ] || exit 7; if [ -f %(BUSY)s ]; then printf '{\"queue_running\": [[1]], \"queue_pending\": []}';"
         " else printf '{\"queue_running\": [], \"queue_pending\": []}'; fi;;\n"
         "  *) exit 7;;\n"
@@ -161,6 +162,19 @@ try:
     check(any("restarted once" in s and "attention" in s for s in said),
           "the console says once, in plain words, that ComfyUI was restarted for the attention choice: %r"
           % [s for s in said if "attention" in s.lower()][-3:])
+    # 0.96.2 + (10 Dec): one line once ComfyUI is up after the restart, with what it says about itself
+    up = [s for s in said if "is up:" in s]
+    check(len(up) == 1 and "0.4.1" in up[0] and FLAG in up[0] and "live preview" in up[0] and "Test GPU" in up[0],
+          "tunnel: one line once ComfyUI is up, with its version, attention flag, preview and GPU: %r" % up)
+    # a manual Restart ComfyUI: again one such line, and no extra restart
+    said.clear()
+    before = restarts(tun)
+    sm.ui_comfy_restart("2")
+    wait_for(lambda: any("is up:" in s for s in said), 20)
+    real_time.sleep(1.0)
+    up = [s for s in said if "is up:" in s]
+    check(len(up) == 1 and FLAG in up[0] and restarts(tun) == before + 1,
+          "after Restart ComfyUI: one line once it is up, and only the one restart asked for: %r" % up)
 finally:
     sm._tunnel.update(instance=None)
     stop(tun)
@@ -179,15 +193,20 @@ seen_at_ready = []
 
 def before_ready(iid, port):
     seen_at_ready.append(argv_of(pkg))
+    seen_at_ready.append([s for s in said if "is up:" in s])
     raise KeyboardInterrupt                                           # enough: stop package mode here
 
 
 threading.Timer(1.0, lambda: pkg["PROV"].unlink()).start()
+said.clear()
 try:
     try:
         sm._run_package(["--port", "8199"], before_ready)
     except KeyboardInterrupt:
         pass
+    up = seen_at_ready[1] if len(seen_at_ready) > 1 else []
+    check(len(up) == 1 and FLAG in up[0] and "0.4.1" in up[0],
+          "package mode: one line before the ready line once ComfyUI is up, after the restart: %r" % up)
     check(seen_at_ready and seen_at_ready[0] and FLAG in seen_at_ready[0] and restarts(pkg) == 1,
           "a new instance, package mode: before the ready line ComfyUI runs with %s, after one restart (argv %s; restarts %d)"
           % (FLAG, seen_at_ready, restarts(pkg)))
@@ -220,6 +239,60 @@ for case, want in (("already", "ok"), ("busy", "busy"), ("auto", "none")):
     finally:
         sm.set_settings(attention="sage")
         stop(inst)
+
+# The line once ComfyUI is up takes no options at all (only the instance), so no prompt can reach it
+import inspect
+check(list(inspect.signature(sm.comfy_up_report).parameters) == ["instance_id"]
+      and not any(w in inspect.getsource(sm.comfy_up_report) + sm.VAST_UP_REPORT for w in ("positive", "negative", "_gen")),
+      "the line once ComfyUI is up is built from ComfyUI's own answer only, never from Generate's settings or prompt")
+
+# 0.96.3: the line once ComfyUI is up also names SMACLE's version and the first 8 hex digits of the SHA256 of the
+# smacle.py that runs, so a log shows which file was tested (the bridge mix-up of 17 Nov 2026)
+import hashlib
+import importlib.util
+import shutil
+import tempfile
+
+
+def up_line(mod):
+    lines = []
+    old = mod.__dict__.get("print"), mod.run_remote
+    mod.run_remote = lambda iid, cmd, timeout=None: (0, 'UP={"version": "0.4.1", "argv": ["main.py"], "gpu": "x"}\n')
+    mod.print = lambda *a, **k: lines.append(" ".join(str(x) for x in a))
+    try:
+        mod.comfy_up_report("9")
+    finally:
+        mod.run_remote = old[1]
+        if old[0] is None:
+            del mod.print
+        else:
+            mod.print = old[0]
+    return next((l for l in lines if "is up:" in l), "")
+
+
+ROOT_FILE = sm.__file__
+own = hashlib.sha256(open(ROOT_FILE, "rb").read()).hexdigest()[:8]
+line = up_line(sm)
+check(("SMACLE %s (file %s)" % (sm.VERSION, own)) in line,
+      "the line once ComfyUI is up names SMACLE's version and its file's fingerprint %s: %r" % (own, line))
+# the stand-in route: smacle_sm.py loads smacle.py next to it as a module; a changed file gives another fingerprint
+side = Path(tempfile.mkdtemp(prefix="smacle-side-"))
+shutil.copy(ROOT_FILE, side / "smacle.py")
+shutil.copy(Path(ROOT_FILE).with_name("smacle_sm.py"), side / "smacle_sm.py")
+with open(side / "smacle.py", "a") as f:
+    f.write("\n# a changed copy (test)\n")
+spec = importlib.util.spec_from_file_location("smacle_sm_side", side / "smacle_sm.py")
+stand_in = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stand_in)
+changed = stand_in.load_smacle()
+other = hashlib.sha256((side / "smacle.py").read_bytes()).hexdigest()[:8]
+line2 = up_line(changed)
+check(other != own and ("(file %s)" % other) in line2,
+      "loaded by the stand-in from another folder, a changed smacle.py shows its own fingerprint %s: %r" % (other, line2))
+# no file to read: "file unknown", never an error
+changed.__dict__["__file__"] = str(side / "gone.py")
+check(getattr(changed, "_own_file_hash", lambda: None)() == "unknown",
+      "without a readable file the fingerprint is 'unknown', and nothing fails")
 
 # 7. The attention line could not be written (no ENV_OK): the log says so, nothing is guessed
 said.clear()

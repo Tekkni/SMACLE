@@ -294,6 +294,12 @@ The author runs a development build; the public repository may differ from it.
 | --- | --- | --- |
 | 84 | The service script reads `${WORKSPACE}/.env` once, near its top (line 6, through `utils/environment.sh` 1-4), then waits while `/.provisioning` exists (25-28), and only then sets `COMFYUI_ARGS` to its default (30) and starts ComfyUI (34-36). So a line SMACLE writes to `.env` while the script waits on a new instance does not reach that first start; a restart reads `.env` again. Seen to fit on a real instance on 9 Dec 2026 (sage chosen, the first start used pytorch, a restart used sage); whether the image on the instance is exactly this commit is not known. | `derivatives/pytorch/derivatives/comfyui/ROOT/opt/supervisor-scripts/comfyui.sh` 6, 25-36; `ROOT/opt/supervisor-scripts/utils/environment.sh` 1-4 (99db19e; unchanged at 8e7cd4b, 8 Dec 2026) |
 
+## ComfyUI's answer about itself (public repository Comfy-Org/ComfyUI; read 9 December 2026, not run)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 85 | ComfyUI's `GET /system_stats` answers with `system.comfyui_version`, `system.argv` (its start arguments) and `devices`, each with a `name`, the primary device first. Read in the public repository; the ComfyUI on the author's instances is Vast.ai's, whose version is not known. Used by the line once ComfyUI is up (SMACLE 0.96.3). | ComfyUI `server.py` 775-823 (74eb0c4) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

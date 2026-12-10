@@ -352,4 +352,14 @@ check(known == ['UserKnownHostsFile="%s"' % (sm.SSH_KEY.parent / "known_hosts_7"
 check(tunnel[tunnel.index("-L") + 1] == "127.0.0.1:8189:127.0.0.1:%d" % sm.COMFY_REMOTE_PORT
       and sm.__dict__["_SRC"].count('"127.0.0.1:%d:127.0.0.1:%d"') == 3 and ":localhost:%d" not in sm.__dict__["_SRC"],
       "every tunnel (package mode, Open tunnel, the command line) listens on 127.0.0.1 and reaches ComfyUI at 127.0.0.1")
+
+# The log lines with evidence (speed line, the line once ComfyUI is up; 10 Dec 2026) never read the prompt, not even to
+# count something in it (rule 5; the author: nothing near it). Only listed settings reach the speed line.
+import inspect
+evidence = "".join(inspect.getsource(f) for f in (sm._speed_spec, sm._speed_extra, sm._speed_line, sm.comfy_up_report,
+                                                  sm._report_when_up, getattr(sm, "_own_file_hash", lambda: None))) \
+    + sm.VAST_UP_REPORT
+check(not set(sm.SPEED_KEYS) & {"positive", "negative"}
+      and not any(w in evidence for w in ("positive", "negative", "embedding:", "_prompt")),
+      "the log's evidence lines take nothing from the prompt: no prompt key in their settings, no prompt in their code")
 finish()
