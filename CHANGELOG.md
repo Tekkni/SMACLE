@@ -7,10 +7,12 @@ Version numbers: MAJOR.MINOR.PATCH
 
 ## 0.96.2 - 9 December 2026
 - Fixed (seen by the author on 9 December 2026 on a real instance): with SageAttention chosen, the first start of
-  ComfyUI on a new instance used PyTorch attention; after "Restart ComfyUI" it used sage. Read in Vast.ai's service
-  script (base-image 99db19e, public repository; SOURCE_REFERENCES 84; not run): it reads its `.env` file once and
-  then waits until the new instance has set itself up, so SMACLE's attention line, written during that wait, missed
-  the first start. Whether the image on the instance is exactly that commit is not known.
+  ComfyUI on a new instance used PyTorch attention; after "Restart ComfyUI" his speed line said "attention sage"
+  (that much was seen, with 0.96.0 and 0.96.1). The explanation was read in Vast.ai's service script (base-image
+  99db19e, public repository; SOURCE_REFERENCES 84; not run) and reproduced with a simulated instance, not confirmed
+  on a real one: the script reads its `.env` file once and then waits until the new instance has set itself up, so
+  SMACLE's attention line, written during that wait, missed the first start. Whether the image on the instance is
+  exactly that commit is not known.
 - Now, once ComfyUI first answers (SMACLE's own tunnel, and package mode before the ready line), SMACLE reads the
   arguments ComfyUI was started with. When the chosen attention flag is missing and nothing is queued, ComfyUI is
   restarted once, with one line in the log ("ComfyUI on instance ... was restarted once so the chosen attention ...
@@ -41,6 +43,11 @@ Version numbers: MAJOR.MINOR.PATCH
   those in their own frame" on): with "Your prompt from the Prompt box" off the note ends "(standing, its own
   frame)." without "the other prompts at ..."; with it on, "; the other prompts at 1216 x 832." follows. Only the
   note was looked at; nothing was generated.
+- Seen by the author on 9 December 2026 on a real instance, in SMACLE Generate (from his `terminal.txt`): an image
+  made with an Illustrious checkpoint (WAI-Mature-illustrious-3), whose Civitai fingerprint SMACLE recognised; the
+  speed line read "35 steps at 4.75 it/s", sampler res_multistep with beta57, attention pytorch (the first start on
+  a new instance, see 0.96.2). Not seen with this checkpoint: hires fix, "Upscale with", the maker's notes block for
+  Illustrious.
 
 ## 0.96.0 - 6 December 2026
 - New, in the Compare card of SMACLE Generate (the author: "sometimes composition has a big effect"; seen on a real

@@ -109,7 +109,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | --- | --- |
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
 | One lasting SSH connection per instance (0.68.0) | yes, seen (no SSH time-out in the author's log from 22 November to 6 December 2026; the cause of the earlier ones was never proven) |
-| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November) |
+| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November; an Illustrious checkpoint, 0.96.1, 9 December) |
 | Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
@@ -130,9 +130,10 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 
 **Which models were tried:** testing so far was done mostly with Anima models (a diffusion model with a separate text
-encoder). The expectation is that other image models work too, both in
-SMACLE Generate and through Stability Matrix's Inference; that has not been checked model by model yet. Reports are
-welcome.
+encoder). Also seen working in SMACLE Generate: an Illustrious checkpoint (9 December 2026) and MOSS-Image with its
+own text encoder set to the encoder type "moss" (10 December 2026; see `CLAUDE.md`). The expectation is that other
+image models work too, both in SMACLE Generate and through Stability Matrix's Inference; that has not been checked
+model by model yet. Reports are welcome.
 
 Until 0.64.0 SMACLE also worked with a Stability Matrix image with an SSH server (with the instance's own desktop).
 That route is gone since 0.65.0 (the author's decision, 21 November 2026): Vast.ai's template on the rented machine,

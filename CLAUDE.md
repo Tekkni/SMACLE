@@ -173,12 +173,18 @@ log), delete on instance, the Show filter, a large download with percentage and 
 the Civitai search fix (0.89.5), the full-size view on the comparison's screen (0.89.4), the crossed comparison
 (0.90.0), the speed line (0.91.0), "last image" (0.92.3), crosses on the spot (0.93.0), and 0.94.0's word per cross,
 "Without a cross" and the sheet saved with picks and crosses. 8 Dec: 0.95.0's numbered rings and 0.96.0's test
-prompts in their own frame. 9 Dec: 0.96.1's frame note (other prompts named only when there are any). 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
+prompts in their own frame. 9 Dec: 0.96.1's frame note (other prompts named only when there are any), and an
+Illustrious checkpoint in Generate (0.96.1, its Civitai fingerprint recognised; hires fix, "Upscale with" and its
+maker's notes block not seen). 7 Dec: images made in Inference (the author) brought home from Vast.ai's template and
 removed there ("Brought ... home ... removed them there" in his log). 8 Dec, in the developers' test build: the text
 encoder stand-ins listed in Inference; without stand-ins (`--smacle-no-mirror`) Inference still lists the instance's
 text encoders and upscaler, not its VAE (brief B7).
-Models tried (the author, 22 Nov): mostly Anima models; other image models are expected to work but were not checked
-model by model; say so in reports.
+Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
+Generate (9 Dec, 0.96.1, above); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
+should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_convrot and VAE flux2-vae, with
+"Encoder type" set to moss, not cosmos as for Anima (Generate offers the types ComfyUI's own CLIPLoader lists on the
+instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
+reports.
 
 **Not yet seen on a real instance:** 0.96.2's one restart for the attention on a new instance; the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
 
