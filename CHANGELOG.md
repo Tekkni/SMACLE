@@ -6,6 +6,18 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.98.2 - 13 December 2026
+- Changed: the disclaimer's sentence about Stability Matrix. It said SMACLE was "made to work with Stability Matrix's
+  Inference"; since 0.98.0 no stand-in is shipped and no Stability Matrix package exists yet, so that promised more than
+  there is. It now says SMACLE is its own program, to be used by itself as a simple text-to-image tool (SMACLE
+  Generate), and built so that Stability Matrix's Inference can use it through a package of its own, which does not
+  exist yet. The same sentence stands in the first-start window, at the bottom of every page and in DISCLAIMER.md.
+  Nobody has to accept the disclaimer again: acceptance is the presence of `disclaimer_accepted.txt`, whatever the text
+  says (read in the code, `DISCLAIMER_FILE`).
+- Tested: 1 new check in `tests/test_package.py` (both places carry the sentence, neither the old words), first seen
+  failing; 606 checks in all, all passing. Not looked at on the screen (the first-start window and the page bottom were
+  checked in the code only).
+
 ## 0.98.1 - 12 December 2026
 - Fixed (five points from an outside review of 0.96.3, `d1d36c8`, by a reviewer who read the code and ran the tests; each
   checked against the code by the assistants before it was built; 1 and 2 are from reading the source, 3 was
