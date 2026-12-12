@@ -4,6 +4,7 @@ local web servers, the instance is a local bash in a temporary folder."""
 import http.client
 import http.server
 import subprocess
+import os
 import threading
 import urllib.request
 
@@ -264,7 +265,10 @@ calls.clear()
 sm._civitai_by_hash("0" * 60 + "cccc")
 check(calls == [False], "without a token set, a file Civitai does not know is asked once")
 sm._web = real_web
-check(not any("by-hash" in line and "token=_token" in line for line in open(sm.__file__, encoding="utf-8")),
+_PAGES_SRC = (lambda p: open(p, encoding="utf-8").read() if os.path.isfile(p) else "")(
+    os.path.join(os.path.dirname(sm.__file__), "smacle_pages.py"))      # 0.98.3: the pages live there
+check(not any("by-hash" in line and "token=_token" in line
+              for line in open(sm.__file__, encoding="utf-8").read().splitlines() + _PAGES_SRC.splitlines()),
       "no look-up by fingerprint sends the token directly any more (all go through _by_hash)")
 
 asked_remote = []
@@ -336,7 +340,7 @@ check(mode(folder) == 0o700, "every start of SMACLE closes the folder too (insta
 # file named after the part before the space ("C:\\Users\\First"); quoted, it is one path. (b) "-L port:localhost:port"
 # left the address to listen on to ssh, which listens on every network interface when the user's own ssh settings
 # say GatewayPorts yes (ComfyUI open to the whole network); 127.0.0.1 on both sides keeps it on this PC.
-sm._SRC = open(sm.__file__, encoding="utf-8").read()
+sm._SRC = open(sm.__file__, encoding="utf-8").read() + _PAGES_SRC
 real_which, real_get, real_addr = sm.shutil.which, sm.get_instances, sm.ssh_address
 sm.shutil.which = lambda name: "/usr/bin/" + name
 sm.get_instances = lambda: [{"id": 7}]

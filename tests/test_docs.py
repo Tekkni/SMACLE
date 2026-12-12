@@ -18,7 +18,8 @@ sm = load()
 DOCS = ["CLAUDE.md", "README.md", "GETTING_STARTED.md", "CHANGELOG.md", "CHANGELOG_SM.md", "DISCLAIMER.md",
         "docs/DEVELOPER_BRIEF.md", "docs/SOURCE_REFERENCES.md", "tests/README.md"]
 text = {d: (ROOT / d).read_text(encoding="utf-8") for d in DOCS if (ROOT / d).is_file()}
-code = {"smacle.py": (ROOT / "smacle.py").read_text(encoding="utf-8")}
+# smacle.py and, since 0.98.3, the pages it uses (smacle_pages.py)
+code = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("smacle.py", "smacle_pages.py") if (ROOT / f).is_file()}
 
 
 def line_of(t, pos):

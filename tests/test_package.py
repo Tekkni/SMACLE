@@ -938,7 +938,33 @@ check(">> [SMACLE]   Starting" in kept.getvalue(), "terminal.txt (and the logs p
 # 34. 0.98.0 (the author, 12 December 2026): smacle.py in package mode is the only program; the temporary stand-in
 # (smacle_sm.py, smacle_sm_main.py) is no longer shipped, and nothing that is shipped refers to it
 _gone = [f for f in ("smacle_sm.py", "smacle_sm_main.py") if (ROOT / f).exists()]
-_naming = [f for f in ("smacle.py", "smacle.bat", "smacle.sh", ".github/workflows/tests.yml")
-           if any(w in (ROOT / f).read_text(encoding="utf-8") for w in ("smacle_sm", "stand-in"))]
+_naming = [f for f in ("smacle.py", "smacle_pages.py", "smacle.bat", "smacle.sh", ".github/workflows/tests.yml")
+           if (ROOT / f).is_file() and any(w in (ROOT / f).read_text(encoding="utf-8") for w in ("smacle_sm", "stand-in"))]
 check(not _gone and not _naming, "only smacle.py ships: no stand-in files (%s) and nothing names them (%s)" % (_gone, _naming))
+# 35. 0.98.3 (the author, 13 December 2026): the five pages live in smacle_pages.py, next to smacle.py; that file holds
+# only the pages (no logic), and smacle.py uses them under the same names, so nothing else changes
+import ast as _ast
+_pages = sys.modules.get("smacle_pages")
+_names = ("LOGS_PAGE", "COMPARE_PAGE", "TEKK_PAGE", "GEN_PAGE", "UI_PAGE")
+check(_pages is not None and all(getattr(sm, n) is getattr(_pages, n) for n in _names)
+      and getattr(_pages, "__file__", "") and os.path.samefile(_pages.__file__, ROOT / "smacle_pages.py"),
+      "smacle.py's five pages are those of smacle_pages.py next to it (%s)" % getattr(_pages, "__file__", None))
+_main_src = (ROOT / "smacle.py").read_text(encoding="utf-8")
+_pages_src = (ROOT / "smacle_pages.py").read_text(encoding="utf-8") if (ROOT / "smacle_pages.py").is_file() else ""
+_body = _ast.parse(_pages_src).body if _pages_src else []
+_only = bool(_body) and isinstance(_body[0], _ast.Expr) and isinstance(_body[0].value, _ast.Constant) and all(
+    isinstance(n, _ast.Assign) and len(n.targets) == 1 and isinstance(n.value, _ast.Constant)
+    and isinstance(n.value.value, str) for n in _body[1:])
+check("<!doctype html>" not in _main_src.lower() and _only
+      and [n.targets[0].id for n in _body[1:]] == list(_names) and "TheTekknician" in _pages_src,
+      "smacle.py holds no page any more, and smacle_pages.py holds only a docstring and the five pages, in their order")
+# package mode started from another folder, in Python's isolated mode (no script folder on the path by itself): the
+# pages are still found; without a key it stops with its usual sentence
+_other = HOME / "elsewhere"
+_other.mkdir(exist_ok=True)
+_run = subprocess.run([sys.executable, "-I", str(ROOT / "smacle.py"), "--port", "8196"], cwd=str(_other),
+                      capture_output=True, text=True, timeout=60, env=dict(os.environ, HOME=str(HOME / "nokey")))
+check(_run.returncode == 1 and "no Vast.ai API key" in _run.stderr and "Traceback" not in _run.stderr,
+      "package mode from another folder with python -I finds the pages and stops on the missing key (code %s, %r)"
+      % (_run.returncode, _run.stderr.strip()[-200:]))
 finish()

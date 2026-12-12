@@ -272,27 +272,48 @@ def up_line(mod):
 
 
 ROOT_FILE = sm.__file__
+PAGES_FILE = Path(ROOT_FILE).with_name("smacle_pages.py")
 own = hashlib.sha256(open(ROOT_FILE, "rb").read()).hexdigest()[:8]
+own_pages = hashlib.sha256(PAGES_FILE.read_bytes()).hexdigest()[:8] if PAGES_FILE.is_file() else None
 line = up_line(sm)
-check(("SMACLE %s (file %s)" % (sm.VERSION, own)) in line,
+check(("SMACLE %s (file %s" % (sm.VERSION, own)) in line,
       "the line once ComfyUI is up names SMACLE's version and its file's fingerprint %s: %r" % (own, line))
-# a copy of smacle.py loaded as a module from another folder (as a launcher may run it): a changed file gives another
-# fingerprint
+# 0.98.3: the pages live in smacle_pages.py, so the line names that file's fingerprint too
+check(own_pages and ("SMACLE %s (file %s, pages %s)" % (sm.VERSION, own, own_pages)) in line,
+      "the line also names the fingerprint of smacle_pages.py (%s): %r" % (own_pages, line))
+# a copy of smacle.py (and its pages) loaded as a module from another folder (as a launcher may run it): changed files
+# give other fingerprints
 side = Path(tempfile.mkdtemp(prefix="smacle-side-"))
 shutil.copy(ROOT_FILE, side / "smacle.py")
 with open(side / "smacle.py", "a") as f:
     f.write("\n# a changed copy (test)\n")
-spec = importlib.util.spec_from_file_location("smacle_side", side / "smacle.py")
-changed = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(changed)
+if PAGES_FILE.is_file():
+    shutil.copy(PAGES_FILE, side / "smacle_pages.py")
+    with open(side / "smacle_pages.py", "a") as f:
+        f.write("\n# a changed copy (test)\n")
+_cached_pages = sys.modules.pop("smacle_pages", None)      # so the copy imports the pages next to it
+try:
+    spec = importlib.util.spec_from_file_location("smacle_side", side / "smacle.py")
+    changed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(changed)
+finally:
+    if _cached_pages is not None:
+        sys.modules["smacle_pages"] = _cached_pages
 other = hashlib.sha256((side / "smacle.py").read_bytes()).hexdigest()[:8]
+other_pages = hashlib.sha256((side / "smacle_pages.py").read_bytes()).hexdigest()[:8] \
+    if (side / "smacle_pages.py").is_file() else None
 line2 = up_line(changed)
-check(other != own and ("(file %s)" % other) in line2,
+check(other != own and ("(file %s" % other) in line2,
       "loaded from another folder, a changed smacle.py shows its own fingerprint %s: %r" % (other, line2))
+check(other_pages and other_pages != own_pages and ("(file %s, pages %s)" % (other, other_pages)) in line2,
+      "loaded from another folder, the pages next to that copy are used and named (%s): %r" % (other_pages, line2))
 # no file to read: "file unknown", never an error
 changed.__dict__["__file__"] = str(side / "gone.py")
 check(getattr(changed, "_own_file_hash", lambda: None)() == "unknown",
       "without a readable file the fingerprint is 'unknown', and nothing fails")
+changed.__dict__["_PAGES_MODULE"] = types.SimpleNamespace(__file__=str(side / "gone_pages.py"))
+check(getattr(changed, "_pages_file_hash", lambda: None)() == "unknown",
+      "without a readable pages file its fingerprint is 'unknown', and nothing fails")
 # 0.98.1 (outside review): with --preview-method twice in ComfyUI's arguments, the last one counts (as for ComfyUI
 # itself and VAST_PREVIEW_CHECK), so the line names that one
 _lines = []

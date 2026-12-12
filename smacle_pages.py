@@ -1,0 +1,3314 @@
+"""
+SMACLE's pages - the five HTML pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page
+and the easter egg), with the JavaScript and CSS inside them.
+Copyright (C) 2026 TheTekknician. Licensed under the GNU Affero General Public License v3 (see LICENSE).
+
+Nothing in this file is logic: only text constants, which smacle.py imports under the same names and fills in before
+it serves them (the __TOKEN__, __SESSION__, __VERSION__, __DISCLAIMER__ and __KOFI__ placeholders). Moved here word for
+word from smacle.py in 0.98.3, so smacle.py is easier to read; keep this file next to smacle.py. Standard library only
+(nothing is imported at all).
+"""
+
+
+# An easter egg (0.70.0; the author's wish, 22 Nov 2026): `smacle.bat -tekk` opens a little snake game next to the
+# screen. It runs in the browser on this PC only: no instance, no cost. Calm on purpose (rule 10): it moves in steps,
+# nothing flashes, and the game-over notice simply appears.
+LOGS_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE logs</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:22px; margin:4px 0 2px; }
+  .sub { color:var(--muted); margin:0 0 14px; font-size:13px; }
+  a { color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 220px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .bad { color:var(--bad); }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:4px 10px; cursor:pointer; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr)); gap:14px; margin-top:14px; }
+  .wide { grid-column:1 / -1; }
+  .pane h2 { font-size:15px; margin:0; }
+  .pane .about { margin:2px 0 8px; }
+  pre.log { margin:0; height:300px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:7px;
+            padding:8px 10px; font:12px/1.45 ui-monospace, Consolas, "Cascadia Mono", monospace;
+            white-space:pre-wrap; overflow-wrap:anywhere; }
+  .wide pre.log { height:380px; }
+  footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
+  @media (max-width:520px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE logs</h1>
+  <p class="sub">version __VERSION__ &middot; <a href="/">Main SMACLE screen</a></p>
+  <div class="card">
+    <div class="row">
+      <label class="row" style="gap:6px"><input type="checkbox" id="pause"> Pause updates</label>
+      <button onclick="refreshAll(true)">Refresh now</button>
+      <span class="muted grow" id="status">Loading…</span>
+    </div>
+    <p class="muted" style="margin:8px 0 0">SMACLE's own log is updated every 3 seconds, the instance's logs every 15
+      seconds, and only while this page is in view. Each box keeps your place when you scroll up; at the bottom it
+      follows the newest lines. Logs can contain instance numbers, addresses and model names: read them before you
+      share them. Tokens and keys are shown as [hidden], your prompts as &lt;prompt&gt;.</p>
+  </div>
+  <div class="grid" id="panes"></div>
+  <footer>__DISCLAIMER__</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const SESSION = "__SESSION__";
+async function act(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+const panes = {};
+function pane(key, title, about, wide) {
+  if (panes[key]) return panes[key];
+  const card = document.createElement("section");
+  card.className = "card pane" + (wide ? " wide" : "");
+  const head = document.createElement("div"); head.className = "row";
+  const h = document.createElement("h2"); h.className = "grow"; h.textContent = title;
+  const copy = document.createElement("button"); copy.textContent = "Copy";
+  const end = document.createElement("button"); end.textContent = "To the newest";
+  head.append(h, copy, end);
+  const p = document.createElement("div"); p.className = "muted about"; p.textContent = about;
+  const pre = document.createElement("pre"); pre.className = "log"; pre.textContent = "…";
+  copy.onclick = () => navigator.clipboard.writeText(pre.textContent).then(() => { copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); }, () => {});
+  end.onclick = () => { pre.scrollTop = pre.scrollHeight; };
+  card.append(head, p, pre);
+  document.getElementById("panes").appendChild(card);
+  return (panes[key] = { card, pre });
+}
+function setText(key, text) {
+  const pre = panes[key].pre;
+  const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30 || pre.textContent === "…";
+  if (pre.textContent !== text) { pre.textContent = text; if (atEnd) pre.scrollTop = pre.scrollHeight; }
+}
+function dropInstancePanes(keep) {
+  for (const key of Object.keys(panes))
+    if (key.startsWith("i:") && !keep.has(key)) { panes[key].card.remove(); delete panes[key]; }
+}
+let localAt = "", instAt = "", instProblem = "";
+function showStatus() {
+  document.getElementById("status").innerHTML = (localAt ? "This PC: " + localAt : "") +
+    (instAt ? " &middot; instance: " + instAt : "") + (instProblem ? ' &middot; <span class="bad"></span>' : "");
+  if (instProblem) document.querySelector("#status .bad").textContent = instProblem;
+}
+async function loadLocal() {
+  pane("local", "SMACLE on this PC", "SMACLE's own log (terminal.txt next to smacle.py): what it did, and why something did not work.", true);
+  try {
+    const r = await act("logs-local");
+    setText("local", r.text || r.note || "(empty)");
+    localAt = new Date().toLocaleTimeString();
+  } catch (e) { localAt = "no answer (" + e.message + ")"; }
+  showStatus();
+}
+async function loadInstance() {
+  try {
+    const r = await act("logs-instance");
+    if (!r.instance) {
+      dropInstancePanes(new Set(["i:none"]));
+      pane("i:none", "The instance", "The logs on the rented machine.", true);
+      setText("i:none", r.note);
+    } else {
+      const keep = new Set(r.sections.map(s => "i:" + s.key));
+      dropInstancePanes(keep);
+      for (const s of r.sections) {
+        pane("i:" + s.key, s.title, s.about, s.key === "comfyui");
+        setText("i:" + s.key, s.text || "(empty)");
+      }
+    }
+    instAt = new Date().toLocaleTimeString() + (r.instance ? " (instance " + r.instance + ")" : "");
+    instProblem = "";
+  } catch (e) { instProblem = e.message + " The boxes show the last answer."; }
+  showStatus();
+}
+let tick = 0;
+async function refreshAll(force) {
+  if (!force && (document.hidden || document.getElementById("pause").checked)) return;
+  tick += 1;
+  await loadLocal();
+  if (force || tick === 1 || tick % 5 === 0) await loadInstance();
+}
+refreshAll(true);
+setInterval(() => refreshAll(false), 3000);
+</script>
+</body>
+</html>
+"""
+
+
+# The comparison's own screen (0.87.1, the author: in Generate's right-hand column the grid did not fit). Opened by
+# itself in a tab of its own when a comparison starts, and from a link in Generate's Compare card.
+COMPARE_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE comparison</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1800px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:22px; margin:4px 0 2px; }
+  .sub { color:var(--muted); margin:0 0 14px; font-size:13px; }
+  a { color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 220px; }
+  .muted { color:var(--muted); font-size:13px; }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:4px 10px; cursor:pointer; }
+  #grid { overflow-x:auto; }
+  #grid table { border-collapse:collapse; margin:0 auto; }
+  #grid th { padding:4px; text-align:center; font-size:18px; }
+  #grid th .name { font-weight:normal; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  #grid td { padding:4px; vertical-align:top; }
+  #grid td.seed { color:var(--muted); font-size:12px; padding-right:8px; max-width:120px; }
+  #grid td.seed b { color:var(--ink); font-size:13px; }
+  #grid img { display:block; width:100%; border-radius:6px; cursor:zoom-in; }
+  #grid .cell { position:relative; }
+  #grid .pickable img { cursor:pointer; }
+  #grid .full { position:absolute; top:6px; right:6px; background:rgba(0,0,0,.55); color:#fff; border-radius:5px;
+                padding:0 7px; text-decoration:none; font-size:15px; line-height:24px; }
+  #grid .picked img { outline:4px solid var(--accent); outline-offset:-4px; }
+  #grid .badge { position:absolute; left:6px; top:6px; background:var(--accent); color:#fff; border-radius:5px;
+                 padding:0 7px; font-size:12px; line-height:22px; }
+  #legend p { margin:4px 0; font-size:13px; }
+  /* 0.92.0: the full-size view with a caption and keys; a red cross per image */
+  .lightbox .cap { margin-top:8px; font-size:13px; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+  .lightbox .keys { color:var(--muted); font-size:12px; margin-top:4px; }
+  .lightbox .tag { border-radius:5px; padding:0 7px; color:#fff; font-size:12px; line-height:22px; }
+  /* 0.95.0 (the author: "the crosses cover the problem"): an open, numbered ring around the spot, so the flaw stays
+     visible; the reason goes in words next to it and under the image */
+  .spot { position:absolute; transform:translate(-50%, -50%); width:26px; height:26px; border:3px solid var(--bad);
+          border-radius:50%; box-shadow:0 0 0 2px #fff, inset 0 0 0 1px #fff; pointer-events:none; }
+  .spot .n { position:absolute; right:-12px; top:-13px; min-width:17px; height:17px; padding:0 4px; border-radius:9px;
+             background:var(--bad); color:#fff; font:bold 11px/17px system-ui, sans-serif; text-align:center; font-style:normal; }
+  #grid .spot { width:16px; height:16px; border-width:2px; }
+  #grid .spot .n { right:-9px; top:-10px; min-width:13px; height:13px; font-size:9px; line-height:13px; padding:0 2px; }
+  .lightbox .spot { width:46px; height:46px; pointer-events:auto; cursor:pointer; }
+  .lightbox .spot.sel { box-shadow:0 0 0 2px #fff, 0 0 0 5px var(--accent); }
+  .spot .w { position:absolute; left:100%; top:50%; transform:translateY(-50%); margin-left:10px; font-size:13px;
+             font-weight:600; white-space:nowrap; background:rgba(255,255,255,.9); color:var(--bad); border-radius:4px;
+             padding:0 5px; font-style:normal; }
+  #grid .spot .w { display:none; }
+  .lightbox .stage { position:relative; display:inline-block; }
+  .lightbox .stage img { cursor:crosshair; }
+  /* the caption, the reasons and the keys wrap to the image's width instead of widening the panel */
+  .lightbox .cap, .lightbox .keys { width:0; min-width:100%; }
+  .lightbox .why { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; width:0; min-width:100%; }
+  .lightbox .notes { margin-top:4px; font-size:13px; color:var(--bad); width:0; min-width:100%; min-height:1.5em; }
+  #lbword { flex:1 1 220px; max-width:360px; }
+  /* 0.89.4 (the author): full size floats over the page, as in SMACLE Generate */
+  .lightbox { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.4); display:flex; align-items:center;
+              justify-content:center; }
+  .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
+              padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 150px); height:calc(92vh - 150px); width:auto;
+              object-fit:contain; display:block; border-radius:6px; }
+  .lightbox .x { position:absolute; top:-12px; right:-12px; width:28px; height:28px; border-radius:50%; padding:0;
+              line-height:26px; text-align:center; font-size:18px; }
+  #steps { margin:8px 0 0; padding-left:20px; font-size:14px; }
+  #steps li { margin:3px 0; color:var(--muted); }
+  #steps li.now { color:var(--ink); font-weight:600; }
+  #steps li.ok { color:var(--ok); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .wait { border:1px dashed var(--line); border-radius:6px; display:flex; align-items:center; justify-content:center;
+          color:var(--muted); font-size:13px; aspect-ratio:var(--ratio, 2 / 3); }
+  footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE comparison</h1>
+  <p class="sub">version __VERSION__ &middot; <a href="/generate">SMACLE Generate</a> &middot; <a href="/">Main SMACLE screen</a></p>
+  <div class="card">
+    <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
+      <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
+      <button onclick="hideNames()" id="hide" style="display:none" title="Blind again: the letters lose their names, and you can pick again">Hide the names again</button>
+      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button>
+      <button onclick="saveGrid(true)" id="savejudged" style="display:none" title="The same, with your picks and numbered marks drawn on it and the reasons under each image: to keep, or to hand to someone or to a language model">Save with my picks and marks</button></div>
+    <ol id="steps" style="display:none"></ol>
+    <div class="muted" id="key" style="margin-top:6px"></div>
+    <div id="tally" style="margin-top:6px; font-size:14px"></div>
+    <div id="flawtally" style="margin-top:4px; font-size:14px"></div>
+    <div class="muted" id="saved" style="margin-top:4px"></div>
+  </div>
+  <div class="card"><div id="grid"></div><div id="legend" class="muted"></div></div>
+  <footer>__DISCLAIMER__</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const SESSION = "__SESSION__";
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+async function call(path, opts) {
+  const r = await fetch(path, opts);
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+const act = (name, body) => call("/api/" + name, { method: "POST",
+  headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+let shown = "", last = null;
+function imgUrl(r) { return "/api/gen/image?path=" + encodeURIComponent(r.path); }
+const cellKey = (r) => (r.cmp.row || "0/" + r.cmp.seed) + "|" + r.cmp.letter;
+function draw(st) {
+  const c = st.compare;
+  if (!c) { document.getElementById("progress").textContent = "No comparison yet: start one in SMACLE Generate, under Compare " +
+    "text encoders or checkpoints. (SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; return; }
+  const done = {};
+  st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[cellKey(r)] = r; });
+  last = { c, done };
+  const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 170) / c.letters.length) - 8));
+  // 0.87.2 (the author: "I can't see whether it is done"): done, busy or stopped, also in the tab's title
+  const state = n >= c.total ? "done" : c.waiting ? "busy" : "stopped";
+  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + (c.peeked ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks) + ":" + JSON.stringify(c.flaws || {});
+  if (key === shown) return;
+  shown = key;
+  const pr = document.getElementById("progress");
+  pr.textContent = state === "done" ? "Done: all " + c.total + " images are in." : state === "busy" ? n + " of " + c.total +
+    " done · making the rest…" : "Stopped at " + n + " of " + c.total + ": the rest was not made (stopped, or an error; SMACLE Generate says which).";
+  pr.style.color = state === "done" ? "var(--ok)" : state === "stopped" ? "var(--warn)" : "";
+  document.title = (state === "done" ? "✓ " : state === "busy" ? "(" + n + "/" + c.total + ") " : "") + "SMACLE comparison";
+  document.getElementById("reveal").style.display = c.names ? "none" : "";
+  document.getElementById("hide").style.display = c.names && c.blind ? "" : "none";
+  document.getElementById("save").style.display = n ? "" : "none";
+  document.getElementById("savejudged").style.display = n && (Object.keys(c.picks || {}).length || Object.keys(c.flaws || {}).length) ? "" : "none";
+  // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
+  const picking = c.blind && !c.names;
+  const thing = c.what === "checkpoints" ? "checkpoint" : "encoder", both = c.what === "both";
+  document.getElementById("key").textContent = picking ? (both ? "A letter is a checkpoint and a digit a text encoder, each in a " +
+    "random order: C2 is checkpoint C with encoder 2. One block per encoder. " : "The letters A, B, C… are the " + thing + "s in a random order. ") +
+    "\u201cSave as one image\u201d keeps it blind and leaves your picks off; the images in your folder carry their settings." +
+    (c.peeked ? " (The names were shown once in between, so this is no longer fully blind.)" : "") : "";
+  const picks = c.picks || {}, tally = {};
+  c.letters.forEach(l => tally[l] = 0);
+  Object.values(picks).forEach(l => tally[l] = (tally[l] || 0) + 1);
+  const picked = Object.keys(picks).length, left = c.rows.length - picked;
+  // 0.88.4 (the author pressed "Show which is which" too early): the steps in order, and that button only once every
+  // row has a pick
+  const steps = [
+    [state === "done", state === "busy", state === "done" ? "All images are in." : "Wait until all images are in (" + n + " of " + c.total + ")."],
+    [!left, state === "done" && left > 0, "Click the best image in each row (\u2922 opens it full size: arrow keys go through them, a click on the image puts a numbered mark where something is off and asks why, F picks; click again to change). " +
+      (left ? (left === 1 ? "1 row" : left + " rows") + " still to pick." : "Every row has a pick.")],
+    [false, !left, "Press \u201cShow which is which\u201d to see which " + (both ? "checkpoint and encoder each code is" : thing + " each letter is") + ", and which won your picks."]];
+  const stepsBox = document.getElementById("steps");
+  stepsBox.style.display = picking ? "" : "none";
+  stepsBox.innerHTML = steps.map(([ok, now, t]) => '<li class="' + (ok ? "ok" : now ? "now" : "") + '">' + (ok ? "\u2713 " : "") + esc(t) + "</li>").join("");
+  const rv = document.getElementById("reveal");
+  rv.disabled = picking && left > 0;
+  rv.textContent = picking && left > 0 ? "Show which is which (pick " + left + " more first)" : "Show which is which";
+  document.getElementById("tally").innerHTML = !c.blind ? "" : !picked ? (picking ? "" : "No picks were made before the names were shown.") :
+    "<b>" + (c.names ? "Your blind picks" : "Your picks") + ":</b> " + c.letters.slice().sort((x, y) => tally[y] - tally[x])
+      .map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + tally[l]).join(" &middot; ") +
+    ' <span class="muted">(' + picked + " of " + c.rows.length + " rows)</span>" + (both ? axisTally(c, picks) : "");
+  // 0.90.0: in a crossed comparison a gap before each new encoder's block
+  const gap = l => both && c.letters.indexOf(l) > 0 && c.letters[c.letters.indexOf(l) - 1].slice(1) !== l.slice(1) ? ' style="padding-left:22px"' : "";
+  const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
+  // 0.93.0: crosses on the spot of a flaw, set in the full-size view (a click on the image), kept like the picks
+  const flaws = c.flaws || {};
+  const cross = (row, l) => (flaws[row.key + "|" + l] || []).map(([x, y, w], i) =>
+    '<span class="spot" title="' + (i + 1) + (w ? " " + esc(w) : "") + '" style="left:' + (x * 100) + "%; top:" + (y * 100) + '%"><i class="n">' + (i + 1) + "</i></span>").join("");
+  const cell = (row, l) => { const r = done[row.key + "|" + l];
+    if (!r) return "<td" + gap(l) + '><div class="wait"' + (row.size ? ' style="aspect-ratio:' + Number(row.size[0]) + " / " + Number(row.size[1]) + '"' : "") + ">…</div></td>";
+    const on = picks[row.key] === l, url = imgUrl(r), at = "'" + esc(row.key) + "','" + esc(l) + "'";
+    if (!picking) return "<td" + gap(l) + '><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
+      '<img src="' + url + '" onload="ratio(this)" title="Full size (arrow keys to go through them)" onclick="openAt(' + at + ')">' + cross(row, l) + "</div></td>";
+    return "<td" + gap(l) + '><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
+      '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(' + at + ')">' +
+      '<a class="full" href="' + url + '" title="Full size: arrow keys go through them, a click on the image marks a flaw, F picks" onclick="openAt(' + at + '); return false;">⤢</a>' +
+      cross(row, l) + "</div></td>"; };
+  document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px' + (gap(l) ? "; padding-left:22px" : "") + '">' + head(l) + "</th>").join("") + "</tr>" +
+    c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + frameNote(row, "<br>") + "</td>" +
+      c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
+  const fl = [].concat(...Object.entries(flaws).map(([k, v]) => v.map(() => k.split("|")[1]))), per = {};
+  fl.forEach(l => per[l] = (per[l] || 0) + 1);
+  const axisFlaws = pos => { const t = {}; fl.forEach(l => t[l[pos]] = (t[l[pos]] || 0) + 1);
+    return Object.keys(t).sort((x, y) => t[y] - t[x] || (x < y ? -1 : 1)).map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
+  document.getElementById("flawtally").innerHTML = !fl.length ? "" : '<b style="color:var(--bad)">Flaws (marked):</b> ' +
+    Object.keys(per).sort((x, y) => per[y] - per[x] || (x < y ? -1 : 1)).map(l => esc(l) + (c.names ? " (" + esc(c.names[l]) + ")" : "") + " " + per[l]).join(" &middot; ") +
+    (both ? "<br><b>Per checkpoint:</b> " + axisFlaws(0) + "<br><b>Per text encoder:</b> " + axisFlaws(1) : "") +
+    ' <span class="muted">(fewer is better)</span>' + consistency(c, done, flaws, both);
+  if (lb) lbShow();
+  document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
+}
+// 0.90.0: in a crossed comparison the picks also added up per checkpoint (letter) and per text encoder (digit)
+function axisTally(c, picks) {
+  const per = (pos, label) => { const t = {};
+    c.letters.forEach(l => t[l[pos]] = 0);
+    Object.values(picks).forEach(l => t[l[pos]] = (t[l[pos]] || 0) + 1);
+    return "<br><b>" + label + ":</b> " + Object.keys(t).sort((x, y) => t[y] - t[x] || (x < y ? -1 : 1))
+      .map(k => esc(k) + (c.axes ? " (" + esc(c.axes[k]) + ")" : "") + ": " + t[k]).join(" &middot; "); };
+  return per(0, "Per checkpoint") + per(1, "Per text encoder");
+}
+// 0.94.0 (the author): how many images came out without a mark (a cross until 0.95.0), per model; a steady model and one that varies per
+// seed (a base model) show it differently from the picks
+function consistency(c, done, flaws, both) {
+  const tally = (keyOf) => { const t = {};
+    c.rows.forEach(row => c.letters.forEach(l => { if (!done[row.key + "|" + l]) return;
+      const k = keyOf(l), e = t[k] = t[k] || [0, 0]; e[1]++; if (!(flaws[row.key + "|" + l] || []).length) e[0]++; }));
+    return Object.keys(t).sort((x, y) => t[y][0] / t[y][1] - t[x][0] / t[x][1] || (x < y ? -1 : 1))
+      .map(k => esc(k) + (c.names && !both ? " (" + esc(c.names[k]) + ")" : c.axes && both ? " (" + esc(c.axes[k] || "") + ")" : "") + " " + t[k][0] + " of " + t[k][1]).join(" &middot; "); };
+  return "<br><b>Without a mark:</b> " + (both ? "per checkpoint " + tally(l => l[0]) + "<br><b>Without a mark:</b> per text encoder " + tally(l => l[1]) : tally(l => l)) +
+    ' <span class="muted">(more is better: how steady a model is over the seeds)</span>';
+}
+// 0.92.0 (the author): the full-size view goes through the images with the keyboard, marks a flaw and picks
+let lb = null;     // {row, letter, box}
+function lbCells() {
+  const { c, done } = last, out = [];
+  c.rows.forEach((row, ri) => c.letters.forEach((l, li) => { if (done[row.key + "|" + l]) out.push({ row: row.key, letter: l, ri, li }); }));
+  return out;
+}
+function openAt(row, letter) {
+  if (!lb) {
+    const box = document.createElement("div");
+    box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
+    box.innerHTML = '<div class="panel"><div class="stage"><img alt=""><div class="spots"></div></div><div class="cap"></div><div class="notes"></div>' +
+      '<div class="why"><input id="lbword" maxlength="40" placeholder="Why? A word for the selected mark (optional), Enter to keep">' +
+      '<button id="lbdel" title="Take the selected mark away (or press Delete)">Remove this mark</button></div>' +
+      '<div class="keys">' +
+      "Click the image: a numbered mark where something is off, then type why and press Enter (or just go on with the " +
+      "arrow keys) &middot; click a mark to " +
+      "change its word &middot; Delete removes the selected mark, X the last one &middot; \u2190 \u2192 images &middot; " +
+      "\u2191 \u2193 rows &middot; Shift+\u2190 \u2192 blocks &middot; Ctrl+\u2190 \u2192 first / last &middot; " +
+      'F or Enter pick &middot; Esc close</div><button class="x" title="Close">\u00d7</button></div>';
+    box.addEventListener("click", e2 => { if (e2.target === box) lbClose(); });
+    box.querySelector(".x").addEventListener("click", lbClose);
+    box.querySelector(".stage img").addEventListener("click", lbClickImage);
+    box.querySelector(".stage img").addEventListener("load", () => lbShow());
+    box.querySelector("#lbword").addEventListener("keydown", e2 => {
+      e2.stopPropagation();
+      if (e2.key === "Escape") { e2.target.blur(); return; }
+      // an empty field has nothing for the arrow keys to move through: they go on to the next image straight away
+      if (!e2.target.value && e2.key.startsWith("Arrow")) { e2.target.blur(); lbKey(e2, true); return; }
+      if (e2.key !== "Enter" || !lb || !last) return;
+      const spots = (last.c.flaws || {})[lb.row + "|" + lb.letter] || [], i = lbSelected(spots);
+      if (i !== null) flaw(lb.row, lb.letter, { index: i, label: e2.target.value });
+      e2.target.blur();
+    });
+    box.querySelector("#lbdel").addEventListener("click", e2 => { e2.stopPropagation(); lbRemoveSelected(); });
+    document.addEventListener("keydown", lbKey);
+    document.body.appendChild(box);
+    lb = { box };
+  }
+  if (lb.row !== row || lb.letter !== letter) lb.sel = null;   // a new image: nothing selected
+  lb.row = row; lb.letter = letter;
+  lbShow();
+}
+// The selected mark: the one clicked last, or else the last one set
+function lbSelected(spots) {
+  if (!spots.length) return null;
+  return lb.sel !== null && lb.sel !== undefined && lb.sel < spots.length ? lb.sel : spots.length - 1;
+}
+function lbRemoveSelected() {
+  if (!lb || !last) return;
+  const spots = (last.c.flaws || {})[lb.row + "|" + lb.letter] || [], i = lbSelected(spots);
+  if (i === null || (last.c.blind && last.c.names)) return;
+  lb.sel = null;
+  flaw(lb.row, lb.letter, { remove: i });
+}
+function lbClose() { if (!lb) return; lb.box.remove(); document.removeEventListener("keydown", lbKey); lb = null; }
+function lbShow() {
+  const { c, done } = last, r = done[lb.row + "|" + lb.letter];
+  if (!r) return;
+  const img = lb.box.querySelector("img");
+  if (img.dataset.path !== r.path) { img.src = imgUrl(r); img.dataset.path = r.path; }
+  const row = c.rows.find(x => x.key === lb.row) || {}, picked = (c.picks || {})[lb.row] === lb.letter;
+  const spots = (c.flaws || {})[lb.row + "|" + lb.letter] || [], marking = !(c.blind && c.names);
+  const rect = contentRect(img), layer = lb.box.querySelector(".spots");
+  const sel = lbSelected(spots);
+  layer.innerHTML = spots.map(([x, y, w], i) => '<span class="spot' + (marking && i === sel ? " sel" : "") + '" title="' +
+    (marking ? "Click to select this mark and change its word" : "") + '" style="left:' + (rect.left + x * rect.width) + "px; top:" +
+    (rect.top + y * rect.height) + 'px" data-i="' + i + '"><i class="n">' + (i + 1) + "</i>" +
+    (w ? '<i class="w">' + esc(w) + "</i>" : "") + "</span>").join("");
+  const word = lb.box.querySelector("#lbword"), why = lb.box.querySelector(".why");
+  why.style.visibility = marking && spots.length ? "visible" : "hidden";   // its room is kept, so the image does not jump
+  if (document.activeElement !== word) word.value = (sel !== null && spots[sel][2]) || "";
+  word.placeholder = "Why mark " + (sel === null ? "" : sel + 1) + "? A word (optional), Enter to keep";
+  layer.querySelectorAll(".spot").forEach(el => el.addEventListener("click", e2 => { e2.stopPropagation();
+    if (!marking) return;
+    lb.sel = Number(el.dataset.i); lbShow(); word.focus(); word.select(); }));
+  // the reasons in words under the image, so the motivation is there even where a mark is small
+  lb.box.querySelector(".notes").innerHTML = spots.length ? spots.map(([x, y, w], i) => "<b>" + (i + 1) + "</b> " + (w ? esc(w) : '<span class="muted">no word</span>')).join(" &middot; ") : "";
+  lb.box.querySelector(".cap").innerHTML = "<b>" + esc(lb.letter) + "</b>" + (c.names ? " " + esc(c.names[lb.letter]) : "") +
+    '<span class="muted">' + esc(row.label || "") + " &middot; seed " + esc(row.seed) + frameNote(row, " &middot; ") + "</span>" +
+    (picked ? '<span class="tag" style="background:var(--accent)">\u2605 pick</span>' : "") +
+    (spots.length ? '<span class="tag" style="background:var(--bad)">' + spots.length + (spots.length === 1 ? " mark" : " marks") + "</span>" : "");
+}
+function lbKey(e, fromWord) {
+  if (!lb || !last) return;
+  if (!fromWord && e.target && e.target.tagName === "INPUT") return;
+  const { c } = last, cells = lbCells(), i = cells.findIndex(x => x.row === lb.row && x.letter === lb.letter);
+  if (i < 0) return;
+  const here = cells[i], go = x => { if (x) { e.preventDefault(); openAt(x.row, x.letter); } };
+  const k = e.key;
+  if (k === "Escape") { e.preventDefault(); lbClose(); return; }
+  if (k === "x" || k === "X") { e.preventDefault(); lb.sel = null; flaw(here.row, here.letter, { undo: true }); return; }
+  if (k === "Delete" || k === "Backspace") { e.preventDefault(); lbRemoveSelected(); return; }
+  if (k === "f" || k === "F" || k === "Enter") { e.preventDefault(); if (c.blind && !c.names && (c.picks || {})[here.row] !== here.letter) pick(here.row, here.letter); return; }
+  if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "ArrowUp" && k !== "ArrowDown") return;
+  const fwd = k === "ArrowRight" || k === "ArrowDown";
+  if (e.ctrlKey || e.metaKey) { if (k === "ArrowLeft" || k === "ArrowRight") go(fwd ? cells[cells.length - 1] : cells[0]); return; }
+  if (k === "ArrowUp" || k === "ArrowDown") { go(cells.find(x => x.li === here.li && x.ri === here.ri + (fwd ? 1 : -1))); return; }
+  if (e.shiftKey) {
+    if (c.what === "both") {          // the first image of the next / previous block in this row
+      const block = l => l.slice(1), blocks = [...new Set(c.letters.map(block))], bi = blocks.indexOf(block(here.letter));
+      const to = blocks[bi + (fwd ? 1 : -1)];
+      go(to === undefined ? null : cells.find(x => x.ri === here.ri && block(x.letter) === to));
+    } else go(cells.find(x => x.li === here.li && x.ri === here.ri + (fwd ? 1 : -1)));
+    return;
+  }
+  go(cells[i + (fwd ? 1 : -1)]);
+}
+// Where the picture itself is inside the <img> (object-fit: contain leaves bands when the box has another shape)
+function contentRect(img) {
+  const bw = img.clientWidth, bh = img.clientHeight, nw = img.naturalWidth || bw, nh = img.naturalHeight || bh;
+  const scale = Math.min(bw / nw, bh / nh), w = nw * scale, h = nh * scale;
+  return { left: img.offsetLeft + (bw - w) / 2, top: img.offsetTop + (bh - h) / 2, width: w, height: h };
+}
+function lbClickImage(e) {
+  if (!lb || !last) return;
+  const c = last.c;
+  if (c.blind && c.names) return;                     // fixed once the names are shown
+  const img = e.currentTarget, r = img.getBoundingClientRect(), rect = contentRect(img);
+  const x = (e.clientX - r.left - (rect.left - img.offsetLeft)) / rect.width, y = (e.clientY - r.top - (rect.top - img.offsetTop)) / rect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  const at = { row: lb.row, letter: lb.letter };
+  flaw(at.row, at.letter, { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }).then(() => {
+    if (!lb || lb.row !== at.row || lb.letter !== at.letter) return;
+    lb.sel = null; lbShow();                          // the new mark is the last one, so it is the selected one
+    const word = lb.box.querySelector("#lbword"); word.value = ""; word.focus();
+  });
+}
+async function flaw(row, letter, how) {
+  try { await act("gen-compare-flaw", Object.assign({ row, letter }, how)); shown = ""; draw(await call("/api/gen/status")); return true; }
+  catch (e) { document.getElementById("saved").textContent = e.message; }
+}
+async function pick(row, letter) {
+  const c = last && last.c;
+  if (!c) return;
+  try { await act("gen-compare-pick", { row, letter: (c.picks || {})[row] === letter ? null : letter }); shown = "";
+        draw(await call("/api/gen/status")); }
+  catch (e) { document.getElementById("saved").textContent = e.message; }
+}
+// 0.96.0: a test prompt made in its own frame says so, with its size
+function frameNote(row, sep) {
+  return row && row.own_frame && row.size ? sep + '<span title="This test prompt was made in the frame it was written for">' +
+    Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", own frame</span>" : "";
+}
+// A place still waiting has the shape of the images that are there already
+function ratio(img) { document.documentElement.style.setProperty("--ratio", img.naturalWidth + " / " + img.naturalHeight); }
+async function poll() {
+  try { draw(await call("/api/gen/status")); } catch (e) { document.getElementById("progress").textContent = e.message; }
+  setTimeout(poll, document.hidden ? 6000 : 2000);
+}
+window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
+async function reveal() {
+  if (document.getElementById("reveal").disabled) return;
+  const w = last && last.c.what;
+  if (!confirm("Show which " + (w === "both" ? "checkpoint and encoder are behind each code" : (w === "checkpoints" ? "checkpoint" : "encoder") + " is which letter") + "? Your picks stay as they are from then on (you can hide the names again).")) return;
+  try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {}
+}
+async function hideNames() { try { await act("gen-compare-hide"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
+// 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
+const SHEET_MAX = 50e6;     // pixels; 16 images of 832 x 1216 are 16 million
+let saving = false;
+async function saveGrid(judged) {
+  if (!last || saving) return;
+  const btn = document.getElementById(judged ? "savejudged" : "save"), label = btn.textContent, note = document.getElementById("saved");
+  saving = true; btn.disabled = true; btn.textContent = "Making the image…"; note.textContent = "";
+  try {
+    const { c, done } = last, imgs = {};
+    await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
+      i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
+    const any = Object.values(imgs)[0];
+    if (!any) { note.textContent = "No image could be read."; return; }
+    const cols = c.letters.length;
+    // 0.96.0: a test in its own frame makes rows of another shape: every row as high as its own images, every column
+    // as wide as the widest image, each image at its own shape (until 0.95.0 all were drawn in the first one's shape)
+    const rowNat = c.rows.map(row => { let w = 0, h = 0;
+      c.letters.forEach(l => { const im = imgs[row.key + "|" + l]; if (im) { w = Math.max(w, im.naturalWidth); h = Math.max(h, im.naturalHeight); } });
+      return w ? [w, h] : (row.size ? [Number(row.size[0]), Number(row.size[1])] : [any.naturalWidth, any.naturalHeight]); });
+    const natW = Math.max(...rowNat.map(x => x[0])), natH = rowNat.reduce((sum, x) => sum + x[1], 0);
+    const scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * natW * natH)));
+    const cw = Math.round(natW * scale), rowH = rowNat.map(x => Math.round(x[1] * scale));
+    const u = Math.max(1, cw / 400);                     // letters and labels grow with the images
+    const pad = Math.round(8 * u), left = Math.round(130 * u), top = Math.round((c.names ? 46 : 30) * u);
+    const cv = document.createElement("canvas");
+    cv.width = left + cols * (cw + pad);
+    let g = cv.getContext("2d");
+    const wrap = (text, max) => { const out = []; let line = "";
+      String(text).split(" ").forEach(w => { const t = line ? line + " " + w : w;
+        if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; });
+      if (line) out.push(line); return out; };
+    g.font = Math.round(13 * u) + "px sans-serif";
+    const legend = [];
+    Object.entries(c.legend || {}).forEach(([l, t]) => legend.push(...wrap(l + ": " + t, cv.width - Math.round(24 * u))));
+    // 0.95.0: in "Save with my picks and marks" every image gets its marks' reasons in words underneath, so a row is
+    // as much higher as its longest list of reasons needs
+    const notesOf = (row, l) => ((c.flaws || {})[row.key + "|" + l] || []).map(([fx, fy, w], i) => (i + 1) + " " + (w || "\u2014")).join(" \u00b7 ");
+    const nlh = Math.round(19 * u);
+    g.font = Math.round(14 * u) + "px sans-serif";
+    const widthOf = k => imgs[k] ? Math.round(imgs[k].naturalWidth * scale) : cw;
+    const rowExtra = c.rows.map(row => !judged ? 0 : Math.max(0, ...c.letters.map(l => { const t = notesOf(row, l);
+      return t ? wrap(t, widthOf(row.key + "|" + l) - Math.round(8 * u)).length * nlh + Math.round(8 * u) : 0; })));
+    const rowY = []; let yy = top;
+    c.rows.forEach((row, i) => { rowY.push(yy); yy += rowH[i] + pad + rowExtra[i]; });
+    g.font = Math.round(13 * u) + "px sans-serif";
+    const legendTop = yy + Math.round(8 * u), lh = Math.round(19 * u);
+    cv.height = legendTop + (legend.length ? legend.length * lh + Math.round(12 * u) : 0);
+    g = cv.getContext("2d");
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = "#111111"; g.textAlign = "center"; g.imageSmoothingQuality = "high";
+    c.letters.forEach((l, j) => { const x = left + j * (cw + pad) + cw / 2;
+      g.font = "bold " + Math.round(20 * u) + "px sans-serif"; g.fillText(l, x, Math.round(22 * u));
+      if (c.names) { g.font = Math.round(13 * u) + "px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, Math.round(40 * u)); } });
+    g.textAlign = "left"; g.font = Math.round(13 * u) + "px sans-serif";
+    c.rows.forEach((row, i) => { const y = rowY[i];
+      g.font = "bold " + Math.round(13 * u) + "px sans-serif";
+      const label = wrap(row.label, left - Math.round(12 * u));
+      label.forEach((t, k) => g.fillText(t, Math.round(6 * u), y + Math.round((18 + 17 * k) * u)));
+      g.font = Math.round(13 * u) + "px sans-serif";
+      g.fillText("seed " + row.seed, Math.round(6 * u), y + Math.round((18 + 17 * label.length) * u));
+      if (row.own_frame && row.size) g.fillText(Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", own frame", Math.round(6 * u),
+                                                y + Math.round((35 + 17 * label.length) * u));
+      c.letters.forEach((l, j) => { const im = imgs[row.key + "|" + l]; if (!im) return;
+        const iw = Math.round(im.naturalWidth * scale), ih = Math.round(im.naturalHeight * scale);
+        const x0 = left + j * (cw + pad) + Math.round((cw - iw) / 2); g.drawImage(im, x0, y, iw, ih);
+        if (!judged) return;
+        // 0.94.0: your picks and marks drawn on, only in "Save with my picks and marks"
+        if ((c.picks || {})[row.key] === l) {
+          g.save(); g.strokeStyle = "#5b4bdb"; g.lineWidth = Math.round(8 * u); g.strokeRect(x0 + g.lineWidth / 2, y + g.lineWidth / 2, iw - g.lineWidth, ih - g.lineWidth);
+          g.fillStyle = "#5b4bdb"; g.fillRect(x0, y, Math.round(90 * u), Math.round(28 * u));
+          g.fillStyle = "#ffffff"; g.font = "bold " + Math.round(16 * u) + "px sans-serif"; g.fillText("\u2605 pick", x0 + Math.round(8 * u), y + Math.round(20 * u)); g.restore(); }
+        // 0.95.0: an open ring with its number, so the flaw itself stays visible; the reasons go under the image
+        ((c.flaws || {})[row.key + "|" + l] || []).forEach(([fx, fy, w], k) => {
+          const cx = x0 + fx * iw, cy = y + fy * ih, r = Math.round(18 * u);
+          g.save();
+          [["#ffffff", 7], ["#d92d20", 3.5]].forEach(([col, lw]) => { g.strokeStyle = col; g.lineWidth = Math.round(lw * u);
+            g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.stroke(); });
+          const bx = cx + r * 0.8, by = cy - r * 0.8, br = Math.round(11 * u);
+          g.fillStyle = "#ffffff"; g.beginPath(); g.arc(bx, by, br + Math.round(2 * u), 0, 2 * Math.PI); g.fill();
+          g.fillStyle = "#d92d20"; g.beginPath(); g.arc(bx, by, br, 0, 2 * Math.PI); g.fill();
+          g.fillStyle = "#ffffff"; g.font = "bold " + Math.round(13 * u) + "px sans-serif"; g.textAlign = "center";
+          g.fillText(String(k + 1), bx, by + Math.round(4.5 * u));
+          g.restore(); });
+        const t = notesOf(row, l);
+        if (t) { g.save(); g.fillStyle = "#d92d20"; g.font = Math.round(14 * u) + "px sans-serif";
+          wrap(t, iw - Math.round(8 * u)).forEach((line, k) => g.fillText(line, x0 + Math.round(4 * u), y + rowH[i] + Math.round(16 * u) + k * nlh));
+          g.restore(); } }); });
+    legend.forEach((t, k) => g.fillText(t, Math.round(12 * u), legendTop + Math.round(14 * u) + k * lh));
+    const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + (judged ? "-judged" : "") + ".png"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    note.textContent = "Saved, " + cv.width + " x " + cv.height + " pixels, about " + Math.max(1, Math.round(blob.size / 1e6)) + " MB" +
+      (scale < 1 ? ": made smaller (" + Math.round(scale * 100) + "% of the images' own size) to keep the file manageable." : ", at the images' own size.");
+  } finally { saving = false; btn.disabled = false; btn.textContent = label; }
+}
+poll();
+</script>
+</body>
+</html>
+"""
+
+TEKK_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE Snake</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --cable:#0e9fb8; --gpu:#b45309; --ok:#1f8a4c; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --cable:#38d6ef; --gpu:#fbbf24; --ok:#4ade80; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .muted { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:12px 0; }
+  canvas { display:block; width:100%; height:auto; background:var(--bg); border-radius:8px; border:1px solid var(--line); }
+  .row { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  #notice { text-align:center; margin-top:8px; min-height:1.5em; font-weight:600; }
+  #effect { text-align:center; min-height:1.4em; font-size:13px; }
+  .legend { display:grid; grid-template-columns:1fr 1fr; gap:2px 14px; font-size:12px; }
+  .legend b { font-weight:600; }
+  .silly { font-size:12px; color:var(--muted); font-style:italic; }
+  footer { color:var(--muted); font-size:11px; margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE Snake</h1>
+  <div class="silly"><b>Snake disclaimer.</b> In this game SMACLE stands for <b>S</b>lither <b>M</b>indfully
+    <b>A</b>round <b>C</b>orners, <b>L</b>est <b>E</b>verything ends. Do not SMACK into the edges. Cables are not
+    responsible for knots tied by their operators. No GPUs were harmed in the making of this game; they were merely
+    collected. Power-ups are provided "as is", power-downs even more so. Any resemblance to your actual Vast.ai bill
+    is purely coincidental, and your balance will not go up, however many GPUs you collect.</div>
+  <div class="card">
+    <div class="row"><span>GPUs collected: <b id="score">0</b></span><span>Best on this PC: <b id="best">0</b></span></div>
+    <canvas id="board" width="480" height="480" aria-label="Snake game"></canvas>
+    <div id="effect" class="muted"></div>
+    <div id="notice">Press an arrow key to start.</div>
+  </div>
+  <div class="card">
+    <div class="muted" style="margin-bottom:4px">Arrow keys or WASD to steer, space to pause, Enter to start again.
+      Now and then something turns up for a few seconds:</div>
+    <div class="legend">
+      <span>&#x1F4B2; <b>Auto top-up</b>: +3 GPUs</span>
+      <span>&#x1F4C8; <b>Price surge</b>: faster for a while</span>
+      <span>&#x1F9F9; <b>Clean-up</b>: a shorter cable</span>
+      <span>&#x1F500; <b>No Clip Type Selected</b>: steering reversed</span>
+      <span>&#x1F6E1;&#xFE0F; <b>Lasting connection</b>: through the walls</span>
+      <span>&#x1F512; <b>Early Access</b>: -2 GPUs</span>
+      <span>&#x1F422; <b>Price drop</b>: slower for a while</span>
+      <span>&#x23F3; <b>SSH time-out</b>: the cable hangs a moment</span>
+    </div>
+  </div>
+  <div class="muted">This game: $0.000 an hour. It runs on your own PC, the instance is not involved.
+    <a href="/">Back to SMACLE</a></div>
+  <footer>SMACLE __VERSION__ &middot; by TheTekknician<br>__DISCLAIMER__</footer>
+</main>
+<script>
+const N = 24, C = 20, STEP = 140;              // 24 x 24 cells; one step every 140 ms (calm, no flashing)
+const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const board = document.getElementById("board"), g = board.getContext("2d");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// Power-ups and power-downs: one at a time, now and then, gone again after a while (nothing blinks)
+const KINDS = {
+  topup:  {icon: "\u{1F4B2}", name: "Auto top-up", good: true},
+  broom:  {icon: "\u{1F9F9}", name: "Clean-up", good: true},
+  shield: {icon: "\u{1F6E1}️", name: "Lasting connection", good: true, secs: 10},
+  turtle: {icon: "\u{1F422}", name: "Price drop", good: true, secs: 8},
+  surge:  {icon: "\u{1F4C8}", name: "Price surge", good: false, secs: 8},
+  noclip: {icon: "\u{1F500}", name: "No Clip Type Selected", good: false, secs: 6},
+  lock:   {icon: "\u{1F512}", name: "Early Access", good: false},
+  hang:   {icon: "⏳", name: "SSH time-out", good: false, secs: 1.5}};
+let snake, dir, next, food, item, score, timer = null, paused = false, over = false, started = false;
+let effects = {}, nextItemAt = 0;
+let best = 0;
+try { best = parseInt(localStorage.getItem("smacle-snake-best") || "0", 10) || 0; } catch (e) {}
+document.getElementById("best").textContent = best;
+const now = () => performance.now();
+const free = () => { let p; do { p = {x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N)}; }
+  while (snake.some(q => q.x === p.x && q.y === p.y) || (food && food.x === p.x && food.y === p.y)
+         || (item && item.x === p.x && item.y === p.y)); return p; };
+function reset() {
+  snake = [{x: 11, y: 12}, {x: 10, y: 12}, {x: 9, y: 12}];
+  dir = {x: 1, y: 0}; next = dir; score = 0; over = false; paused = false; started = false;
+  food = null; item = null; effects = {}; nextItemAt = now() + 6000;
+  food = free();
+  setScore(0); showEffects(); draw();
+}
+function setScore(v) { score = Math.max(0, v); document.getElementById("score").textContent = score; }
+function active(kind) { return (effects[kind] || 0) > now(); }
+function showEffects() {
+  const parts = Object.keys(effects).filter(active).map(k =>
+    KINDS[k].icon + " " + KINDS[k].name + ": " + Math.ceil((effects[k] - now()) / 1000) + " s");
+  document.getElementById("effect").textContent = parts.join("  ·  ");
+}
+function cell(x, y, colour, inset) {
+  g.fillStyle = colour;
+  g.beginPath(); g.roundRect(x * C + inset, y * C + inset, C - 2 * inset, C - 2 * inset, 5); g.fill();
+}
+function draw() {
+  g.clearRect(0, 0, board.width, board.height);
+  cell(food.x, food.y, css("--gpu"), 2);                       // the GPU: a little card with three fins
+  g.fillStyle = css("--card");
+  for (let i = 0; i < 3; i++) g.fillRect(food.x * C + 5 + i * 4, food.y * C + 6, 2, 8);
+  if (item) {
+    cell(item.x, item.y, KINDS[item.kind].good ? css("--ok") : css("--bad"), 1);
+    g.font = "14px system-ui, 'Segoe UI Emoji', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(KINDS[item.kind].icon, item.x * C + C / 2, item.y * C + C / 2 + 1);
+  }
+  const shield = active("shield");
+  snake.forEach((p, i) => cell(p.x, p.y, i === 0 ? css("--accent") : css("--cable"), 1));
+  if (shield) { g.strokeStyle = css("--ok"); g.lineWidth = 2;
+    g.beginPath(); g.roundRect(snake[0].x * C, snake[0].y * C, C, C, 6); g.stroke(); }
+}
+function speed() {
+  if (active("turtle")) return STEP * 1.6;
+  if (active("surge")) return STEP * 0.65;
+  return STEP;
+}
+function take(kind) {
+  const k = KINDS[kind];
+  if (kind === "topup") setScore(score + 3);
+  else if (kind === "lock") setScore(score - 2);
+  else if (kind === "broom") snake.length = Math.max(3, snake.length - 3);
+  else if (kind === "surge" && calm) setScore(score - 2);    // reduced motion: no speeding up, a fee instead
+  else if (k.secs) effects[kind] = now() + k.secs * 1000;
+  if (kind === "turtle") delete effects.surge;
+  if (kind === "surge") delete effects.turtle;
+  document.getElementById("notice").textContent = k.icon + " " + k.name + "!";
+}
+function end() {
+  over = true; clearTimeout(timer); timer = null;
+  if (score > best) { best = score; try { localStorage.setItem("smacle-snake-best", best); } catch (e) {} }
+  document.getElementById("best").textContent = best;
+  document.getElementById("notice").textContent = "Tunnel closed. " + score + " GPU" + (score === 1 ? "" : "s") +
+    " collected. Press Enter to rent... er, to play again.";
+}
+function step() {
+  timer = null;
+  if (over) return;
+  if (!paused && !active("hang")) {
+    dir = next;
+    let head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+    if (active("shield")) head = {x: (head.x + N) % N, y: (head.y + N) % N};
+    if (head.x < 0 || head.y < 0 || head.x >= N || head.y >= N || snake.some(p => p.x === head.x && p.y === head.y)) {
+      return end();
+    }
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) { setScore(score + 1); food = free(); }
+    else snake.pop();
+    if (item && head.x === item.x && head.y === item.y) { take(item.kind); item = null; nextItemAt = now() + 5000 + Math.random() * 7000; }
+    if (item && item.until < now()) { item = null; nextItemAt = now() + 5000 + Math.random() * 7000; }
+    if (!item && now() > nextItemAt) {
+      const kinds = Object.keys(KINDS);
+      item = Object.assign(free(), {kind: kinds[Math.floor(Math.random() * kinds.length)], until: now() + 8000});
+    }
+    draw();
+  }
+  showEffects();
+  timer = setTimeout(step, speed());
+}
+const keys = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+              w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0]};
+document.addEventListener("keydown", e => {
+  let k = keys[e.key] || keys[(e.key || "").toLowerCase()];
+  if (k) {
+    e.preventDefault();
+    if (active("noclip")) k = [-k[0], -k[1]];
+    if (k[0] !== -dir.x || k[1] !== -dir.y) next = {x: k[0], y: k[1]};
+    if (!started && !over) { started = true; document.getElementById("notice").textContent = ""; step(); }
+  } else if (e.key === " ") {
+    e.preventDefault();
+    if (started && !over) { paused = !paused; document.getElementById("notice").textContent = paused ? "Paused. Space to go on." : ""; }
+  } else if (e.key === "Enter" && over) {
+    reset(); document.getElementById("notice").textContent = "Press an arrow key to start.";
+  }
+});
+reset();
+</script>
+</body>
+</html>
+"""
+
+
+GEN_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE Generate</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:1400px; margin:0 auto; padding:14px 16px 40px; }
+  footer { color:var(--muted); font-size:12px; margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:14px; margin:0 0 8px; }
+  /* the right column may shrink (minmax(0, ...)), so nothing is pushed past the window's edge (the author, 21 Nov) */
+  .grid { display:grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap:14px; align-items:start; }
+  @media (max-width: 980px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .row > label { flex:0 0 92px; color:var(--muted); font-size:13px; }
+  .grow { flex:1 1 120px; min-width:0; }
+  select, input, textarea { font:inherit; padding:5px 8px; border-radius:7px; border:1px solid var(--line);
+                            background:var(--bg); color:var(--ink); min-width:0; }
+  textarea { width:100%; resize:vertical; }
+  input.num { width:80px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:5px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:8px 22px; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); font-size:12px; } .bad { color:var(--bad); } .ok { color:var(--ok); } .warn { color:var(--warn); }
+  .lora { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .lora select { flex:1 1 auto; } .lora input { width:64px; }
+  .bar { height:6px; background:var(--line); border-radius:99px; overflow:hidden; margin:8px 0; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .stage { display:flex; justify-content:center; align-items:center; min-height:420px; position:relative; background:var(--bg);
+           border-radius:8px; border:1px solid var(--line); overflow:hidden; }
+  .stage img { max-width:100%; max-height:72vh; display:block; }
+  .stage img[src*="/api/gen/image"] { cursor:zoom-in; }
+  /* larger view (0.73.0): click the finished image; it floats over SMACLE Generate in a panel as tall as the window
+     allows, the page stays visible (dimmed) behind it. A click outside it, the x or Esc closes it. No animation (rule 10). */
+  .lightbox { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.4); display:flex; align-items:center;
+              justify-content:center; }
+  .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
+              padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 20px); height:calc(92vh - 20px); width:auto;
+              object-fit:contain; display:block; border-radius:6px; }
+  .lightbox .x { position:absolute; top:-12px; right:-12px; width:28px; height:28px; border-radius:50%; padding:0;
+              line-height:26px; text-align:center; font-size:18px; }
+  .stage img.fade { animation: smacle-fade .35s ease-out; }
+  @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
+  .saveway { margin-top:2px; }
+  /* 0.96.0: the frame a test prompt was written for, next to its name */
+  .tagframe { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px;
+              white-space:nowrap; }
+  .saveway label { display:flex; gap:8px; align-items:flex-start; margin-top:6px; color:var(--muted); font-size:13px; cursor:pointer; }
+  .saveway label b { color:var(--fg, inherit); }
+  .savefolder { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; }
+  .savefolder > span { flex:0 0 100%; }
+  .savefolder input { flex:1 1 auto; min-width:0; }
+  .saveway input[type=radio], .saveway input[type=checkbox] { width:auto; padding:0; margin:3px 0 0; flex:0 0 auto; border:0; }
+  .row > label.previewpick { flex:0 0 auto; display:flex; gap:6px; align-items:center; white-space:nowrap; }
+  .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .notice { margin-top:8px; padding:8px 10px; border:1px solid var(--line); border-left:3px solid var(--accent);
+            border-radius:6px; font-size:13px; line-height:1.45; }
+  .notice button { margin-left:6px; }
+  .thumbs img { height:84px; border-radius:6px; border:2px solid transparent; cursor:pointer; }
+  .thumbs img.sel { border-color:var(--accent); }
+  #strip { font-size:13px; color:var(--muted); display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
+  #strip b { color:var(--ink); font-weight:600; }
+  #strip .bad b, #strip .bad { color:var(--bad); }
+  #msg { display:none; }
+  #import-box { max-height:30vh; overflow-y:auto; }
+  a { color:var(--accent); }
+  .ticker { font:12px ui-monospace, Consolas, monospace; color:var(--muted); margin-top:6px; white-space:nowrap;
+            overflow:hidden; text-overflow:ellipsis; }
+  .ticker b { color:var(--ink); font-weight:600; }
+  #logdrawer { position:fixed; left:0; right:0; bottom:0; height:38vh; background:var(--card); border-top:2px solid var(--accent);
+               z-index:5; display:none; flex-direction:column; }
+  #logdrawer pre { flex:1; margin:0; padding:8px 14px; overflow:auto; font:12px ui-monospace, Consolas, monospace; white-space:pre-wrap; }
+  /* Fit to the window: no page scrolling; the image scales, the settings column scrolls on its own. */
+  @media (min-width: 901px) {
+    html, body { height:100%; overflow:hidden; }
+    main { height:100vh; display:flex; flex-direction:column; padding-bottom:12px; }
+    main > header, #msg, #import-box, #notready, #stripcard { flex:0 0 auto; }
+    #stripcard { margin:0; padding:8px 12px; }
+    .grid { flex:1 1 auto; min-height:0; grid-template-rows:100%; margin-bottom:10px; }
+    .left { height:100%; overflow-y:auto; padding-right:4px; }
+    .left .card:last-child { margin-bottom:0; }
+    .right { height:100%; min-height:0; display:flex; flex-direction:column; }
+    .right .card { flex:0 0 auto; }
+    .right .stagecard { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; margin-bottom:0; }
+    .stage { flex:1 1 auto; min-height:120px; }
+    .stagecard > :not(.stage) { flex:0 0 auto; }   /* only the image shrinks; the lines under it keep their height */
+    .right .stagecard { overflow-y:auto; }          /* a very low window: scroll inside the card rather than hide things */
+    .stage img { max-height:100%; object-fit:contain; }
+    .thumbs { flex-wrap:nowrap; overflow-x:auto; flex:0 0 auto; }
+    .thumbs img { height:64px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SMACLE Generate</h1>
+    <span class="muted">text to image on your cloud GPU &middot; version __VERSION__</span>
+    <span id="working-on" style="font-size:13px"></span>
+    <span class="grow"></span>
+    <button onclick="document.getElementById('import-file').click()"
+      title="Fill in the settings a PNG image was made with: from SMACLE, ComfyUI, Stability Matrix, A1111, Forge or Civitai. You can also drop the image on this screen.">Settings from an image</button>
+    <input type="file" id="import-file" accept="image/png" style="display:none" onchange="importImage(this.files[0]); this.value = ''">
+    <button onclick="toggleLog()" id="log-btn">ComfyUI log</button>
+    <button onclick="restartComfy()" title="Stop and start ComfyUI on the instance">Restart ComfyUI</button>
+    <a href="/" target="_blank">Main SMACLE screen</a>
+  </header>
+  <div id="msg" class="card"></div>
+  <div id="import-box" class="card" style="display:none"></div>
+  <div id="notready" class="card" style="display:none">
+    <b>ComfyUI is not reachable yet.</b> If SMACLE is opening the tunnel by itself (auto-start), just wait: this
+    usually takes under a minute, and this screen then fills itself. Otherwise, on the main SMACLE screen, press
+    <b>Open tunnel to ComfyUI</b> on your instance and wait until its link appears.
+  </div>
+
+  <div class="grid" id="app" style="display:none">
+    <div class="left">
+      <section class="card">
+        <h2>Model</h2>
+        <div class="row"><select id="model" class="grow" onchange="modelInfo()"></select>
+          <button title="Reload the lists of models, LoRAs and embeddings from the instance" onclick="reloadLists()">&#8635;</button></div>
+        <div class="row"><label>CLIP skip</label><select id="clip_skip"><option value="1">1</option><option value="2">2</option></select>
+          <span class="muted grow">Pony's model card asks for 2; check your model's page</span></div>
+        <div id="model-info" class="muted" style="margin-top:2px"></div>
+        <div class="row" style="margin-top:6px"><label>Text encoder</label><select id="text_encoder" class="grow" onchange="teTypeRow()"></select></div>
+        <div class="row" id="te-type-row"><label>Encoder type</label><select id="te_type" class="grow"></select></div>
+        <div class="row"><label>VAE</label><select id="vae" class="grow"></select></div>
+        <div class="muted">"From the checkpoint" works for most SD 1.5 / SDXL / Illustrious / Pony models. Anima, Flux,
+          Z-Image and the like need their own text encoder (and often VAE).</div>
+      </section>
+      <section class="card">
+        <h2>LoRAs</h2>
+        <div id="loras"></div>
+        <div id="lora-notes" style="display:none; margin-top:8px"></div>
+        <button onclick="addLora()">+ Add LoRA</button>
+        <div class="muted" style="margin-top:6px">Weight 1 = full strength. The right weight differs per LoRA (turbo and slider LoRAs especially): see its notes. Trigger words go in the prompt.</div>
+      </section>
+      <section class="card">
+        <h2>Sampler</h2>
+        <div class="row"><label>Sampler</label><select id="sampler" class="grow"></select></div>
+        <div class="row"><label>Scheduler</label><select id="scheduler" class="grow"></select></div>
+        <div class="row"><label>Steps</label><input id="steps" class="num" inputmode="numeric" oninput="hiresText()">
+          <label style="flex-basis:auto">CFG</label><input id="cfg" class="num" inputmode="decimal" oninput="hiresText()"></div>
+        <button onclick="showPresets()">Suggested settings</button>
+        <button onclick="showNotes()" title="What the maker writes on the checkpoint's Civitai page about settings">Checkpoint maker's notes</button>
+        <div id="presets" style="display:none; margin-top:8px"></div>
+        <div id="notes" style="display:none; margin-top:8px"></div>
+      </section>
+      <section class="card">
+        <h2>Size</h2>
+        <div class="row"><select id="preset" class="grow" onchange="pickPreset()"></select></div>
+        <div class="row"><input id="width" class="num" inputmode="numeric" title="Width" oninput="scaleText()"><span>&times;</span>
+          <input id="height" class="num" inputmode="numeric" title="Height" oninput="scaleText()">
+          <button title="Swap width and height" onclick="swapSize()">&#8646;</button>
+          <span class="muted">width &times; height</span></div>
+        <div class="row" style="margin-top:6px"><label for="scale">Scale</label>
+          <input id="scale" type="range" min="1" max="2" step="0.05" value="1" class="grow" oninput="scaleText()"
+            title="Makes the image bigger in the same ratio, so there is more room for what you describe">
+          <span id="scale-text" class="muted" style="white-space:nowrap"></span></div>
+        <div id="scale-warn" class="muted" style="display:none; font-size:13px; margin-top:4px"></div>
+        <div class="row" style="margin-top:6px"><label>Upscale with</label><select id="upscaler" class="grow"
+          title="Enlarges the finished image with an upscale model on the instance (a 2x model doubles width and height). A few seconds more GPU time."></select></div>
+      </section>
+      <section class="card">
+        <h2>Hires fix</h2>
+        <div class="row"><label>Passes</label><select id="hires_passes" class="grow" onchange="hiresText()">
+          <option value="0">Off</option><option value="1">1 pass</option><option value="2">2 passes</option></select></div>
+        <div class="muted" style="font-size:13px">Makes the image, enlarges it and paints it again at the bigger size, for
+          finer detail. Every pass costs GPU time. Sampler and scheduler are those above; steps and CFG too, unless you
+          fill them in.</div>
+        <div id="hires-p1" style="display:none; margin-top:8px">
+          <div style="font-weight:600; font-size:13px">Pass 1</div>
+          <div class="row"><label>Upscaler</label><select id="hr1_upscaler" class="grow"
+            title="Enlarges the image with an upscale model on the instance before it is painted again; none = plainly"></select></div>
+          <div class="row"><label for="hr1_factor">Upscale by</label>
+            <input id="hr1_factor" type="range" min="1" max="2" step="0.05" value="1.25" class="grow" oninput="hiresText()">
+            <span id="hr1_factor_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label for="hr1_denoise">Denoise</label>
+            <input id="hr1_denoise" type="range" min="0.05" max="1" step="0.01" value="0.3" class="grow" oninput="hiresText()"
+              title="How much is painted again: low keeps the image and adds detail, high changes more">
+            <span id="hr1_denoise_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label>Steps</label><input id="hr1_steps" class="num" style="width:96px" inputmode="numeric"
+              title="Empty: the same as above. Each step runs at the bigger size.">
+            <label style="flex-basis:auto">CFG</label><input id="hr1_cfg" class="num" style="width:96px" inputmode="decimal"
+              title="Empty: the same as above"></div>
+        </div>
+        <div id="hires-p2" style="display:none; margin-top:8px">
+          <div style="font-weight:600; font-size:13px">Pass 2</div>
+          <div class="row"><label>Upscaler</label><select id="hr2_upscaler" class="grow"
+            title="Enlarges the image with an upscale model on the instance before it is painted again; none = plainly"></select></div>
+          <div class="row"><label for="hr2_factor">Upscale by</label>
+            <input id="hr2_factor" type="range" min="1" max="2" step="0.05" value="1.25" class="grow" oninput="hiresText()">
+            <span id="hr2_factor_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label for="hr2_denoise">Denoise</label>
+            <input id="hr2_denoise" type="range" min="0.05" max="1" step="0.01" value="0.3" class="grow" oninput="hiresText()"
+              title="How much is painted again: low keeps the image and adds detail, high changes more">
+            <span id="hr2_denoise_text" class="muted" style="white-space:nowrap"></span></div>
+          <div class="row"><label>Steps</label><input id="hr2_steps" class="num" style="width:96px" inputmode="numeric"
+              title="Empty: the same as above. Each step runs at the bigger size.">
+            <label style="flex-basis:auto">CFG</label><input id="hr2_cfg" class="num" style="width:96px" inputmode="decimal"
+              title="Empty: the same as above"></div>
+        </div>
+        <div id="hires-text" class="muted" style="display:none; margin-top:6px"></div>
+      </section>
+      <section class="card">
+        <h2>Seed and batch</h2>
+        <div class="row"><label>Seed</label><input id="seed" inputmode="numeric" style="width:120px">
+          <button onclick="document.getElementById('seed').value=-1" title="Random">&#127922; Random</button></div>
+        <div class="row"><label>Batch size</label><input id="batch_size" class="num" inputmode="numeric" oninput="batchNotice()">
+          <span class="muted">images at once</span></div>
+        <div class="row"><label>Batch count</label><input id="batch_count" class="num" inputmode="numeric" oninput="batchNotice()">
+          <span class="muted">runs after each other</span></div>
+        <div class="notice" id="notice-batch" style="display:none">Tip: try a new prompt on a single image first. A batch
+          repeats the same prompt, so one look first saves GPU time.
+          <button onclick="noticeSeen('batch')">Got it</button></div>
+        <div class="muted">Seed -1 = a new random seed each time.</div>
+      </section>
+      <section class="card">
+        <details id="cmp-box" ontoggle="if(this.open) compareOpen()"><summary><b>Compare text encoders or checkpoints</b>
+          <span class="muted">(same settings and seeds, one or more prompts)</span></summary>
+          <div class="row" style="margin:6px 0"><label>Compare</label>
+            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="radio" name="cmp-what"
+              id="cmp-what-enc" value="encoders" checked onchange="compareOpen()"> text encoders</label>
+            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="radio" name="cmp-what"
+              id="cmp-what-ck" value="checkpoints" onchange="compareOpen()"> checkpoints</label>
+            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center" title="Every ticked checkpoint with every ticked text encoder"><input type="radio" name="cmp-what"
+              id="cmp-what-both" value="both" onchange="compareOpen()"> both, crossed</label></div>
+          <div class="muted" style="margin:6px 0" id="cmp-intro"></div>
+          <div id="cmp-list"></div>
+          <div class="muted" style="margin:6px 0 10px" id="cmp-tip"></div>
+          <div><b style="font-size:13px">Prompts</b> <span class="muted">(each a row per seed in the grid; up to 6)</span></div>
+          <label style="display:flex; gap:6px; align-items:center; margin:4px 0"><input type="checkbox"
+            id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
+          <details id="cmp-tests-box" style="margin:4px 0"><summary class="muted">Test prompts from SMACLE: each tests one
+            thing</summary>
+            <div id="cmp-tests"></div>
+            <div class="muted" style="margin-top:4px">Written for anime models such as Anima (tags and sentences). The
+              negative prompt from the Prompt box goes with every prompt. "Standing" or "lying": the frame a test was
+              written for; in the other frame a head or feet can fall off the edge.</div></details>
+          <div id="cmp-frame" style="display:none; margin:6px 0; font-size:13px">
+            <div id="cmp-frame-text" style="color:var(--warn)"></div>
+            <label style="display:flex; gap:6px; align-items:center; margin-top:4px"><input type="checkbox"
+              id="cmp-own-frame" onchange="compareFrames()"> Make those in their own frame (width and height swapped:
+              the same number of pixels, so the same time)</label></div>
+          <label class="muted" for="cmp-own" style="display:block; margin-top:4px">Own prompts, one per line (optional;
+            not saved)</label>
+          <textarea id="cmp-own" rows="2" oninput="compareEstimate()"></textarea>
+          <div class="row"><label>Seeds</label><select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
+            <option>2</option><option>3</option><option selected>4</option></select>
+            <label class="muted" style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="checkbox"
+              id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
+          <div class="muted" id="cmp-estimate"></div>
+          <div class="row" style="margin-top:6px"><span class="grow muted">The result opens in a screen of its own.</span>
+            <button class="primary" id="cmp-go" onclick="compareStart()">Compare</button></div>
+        </details>
+        <div class="muted" id="cmp-status" style="margin-top:4px"></div>
+      </section>
+      <section class="card">
+        <h2>Where your images go</h2>
+        <div class="saveway" id="ws-save-row">
+          <label><input type="radio" name="saveway" id="ws_save"><span><b>Straight to this PC.</b> Nothing is saved on the
+            instance; ComfyUI sends the finished image back like a preview, and SMACLE writes the workflow into it.</span></label>
+          <label><input type="radio" name="saveway" id="ws_save_off"><span><b>Via the instance.</b> ComfyUI saves the image
+            there first; SMACLE copies it here and removes it there right away. A fallback, for when sending straight
+            here does not work.</span></label>
+          <div class="savefolder"><span class="muted">Saved in</span>
+            <input id="outfolder" spellcheck="false" title="A full folder path on this PC. Empty = the default folder.">
+            <button onclick="saveFolder()">Save</button></div>
+          <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:6px 0"><input type="checkbox" id="keep_meta" style="margin-top:3px">
+            <span>Save the settings, prompt and workflow inside each image (so you can see later how it was made). Untick it
+            before sharing images: then they carry only the picture.</span></label>
+          <div class="muted" style="font-size:12px">Images made another way on the instance (for example in ComfyUI's own
+            screen) are brought here too while the tunnel is open, and removed there.</div>
+        </div>
+      </section>
+      <section class="card" id="getmodels">
+        <h2>Get models from Civitai</h2>
+        <div id="gm-key" style="display:none">
+          <p class="muted" style="margin:0 0 6px">Many models (and your favourites) need your Civitai API key.
+            On civitai.com: click your round profile picture top right &rsaquo; <b>Account settings</b>
+            (gear icon) &rsaquo; scroll down to <b>API Keys</b> &rsaquo; <b>+ Add API key</b>, give it a name, copy the key.</p>
+          <div class="row"><input id="gm-key-in" type="password" class="grow" placeholder="Paste your Civitai API key">
+            <button onclick="gmSaveKey()">Save</button></div>
+        </div>
+        <div class="row">
+          <button id="gm-tab-fav" onclick="gmMode('favorites')">My favourites</button>
+          <button id="gm-tab-search" onclick="gmMode('search')">Search</button>
+        </div>
+        <div class="row" id="gm-search" style="display:none">
+          <input id="gm-q" class="grow" placeholder="Search Civitai" onkeydown="if(event.key==='Enter')gmLoad()">
+          <label class="muted" for="gm-type">Model type</label>
+          <select id="gm-type"><option value="">All</option><option value="Checkpoint">Checkpoints</option>
+            <option value="LORA">LoRAs</option><option value="TextualInversion">Embeddings (Textual Inversion)</option></select>
+          <button onclick="gmLoad()">Go</button>
+        </div>
+        <div class="row">
+          <span class="muted" style="width:40px">Site</span>
+          <select id="gm-site" class="grow" onchange="gmSaveSite()" title="Which Civitai site SMACLE browses and downloads from">
+            <option value="civitai.com">civitai.com</option><option value="civitai.green">civitai.green</option>
+            <option value="civitai.red">civitai.red</option></select>
+        </div>
+        <div class="row" id="gm-base-row">
+          <select id="gm-base" class="grow" onchange="gmSaveBase(); gmLoad()" title="Only models for this base model"><option value="">All base models</option></select>
+        </div>
+        <div id="gm-dl"></div>
+        <div id="gm-list" class="muted"></div>
+        <button id="gm-more" style="display:none; margin-top:6px" onclick="gmLoad(true)">More</button>
+        <div class="muted" style="margin-top:6px">Favourites = the models you bookmarked on Civitai. Downloads go to your
+          instance and appear in the lists above when they are done.</div>
+      </section>
+    </div>
+
+    <div class="right">
+      <section class="card">
+        <h2>Prompt</h2>
+        <textarea id="positive" rows="3" onfocus="lastBox=this"></textarea>
+        <h2 style="margin-top:10px">Negative prompt</h2>
+        <textarea id="negative" rows="2" onfocus="lastBox=this"></textarea>
+        <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:6px 0 0"><input type="checkbox" id="forget_prompt" style="margin-top:3px">
+          <span>Forget my prompts when this screen closes. They are not saved on this PC, and the next time the boxes
+          start with the default prompts. (Images keep their prompt if "Save the settings, prompt and workflow inside
+          each image" is ticked.)</span></label>
+        <div class="row" style="margin-top:8px">
+          <select id="emb" class="grow"></select>
+          <button onclick="insertEmbedding()">Insert embedding</button>
+          <select id="lora-ins" class="grow"></select>
+          <button onclick="insertLora()" title="Adds the LoRA to the LoRA list and its trigger words (if the maker gives any) to the prompt">Insert LoRA</button>
+          <span class="grow"></span>
+          <button class="danger" id="stop" onclick="stopGen()" disabled>Stop</button>
+          <button class="primary" id="go" onclick="generate()">Generate</button>
+        </div>
+        <div class="bar"><div id="bar"></div></div>
+        <div class="muted" id="status">Ready.</div>
+      </section>
+      <section class="card stagecard">
+        <div class="stage" id="stage" onclick="fullSize(event)"><span class="muted">Your image appears here, with a live preview while it is made.</span></div>
+        <div class="row" style="margin-top:8px">
+          <span class="muted grow" id="info"></span>
+          <label class="previewpick muted" title="The live preview changes while the image is made. Calm shows at most one picture a second, with a soft change; Off shows only the finished image.">Live preview
+            <select id="previewmode" onchange="setPreviewMode(this.value)">
+              <option value="calm">calm</option><option value="fast">fast</option><option value="off">off</option>
+            </select></label>
+          <button onclick="reuseSeed()" id="reuse" disabled>Use this seed</button>
+          <button onclick="act('open-outputs-folder')">Open folder</button>
+        </div>
+        <div id="ticker" class="ticker"></div>
+        <div class="thumbs" id="thumbs"></div>
+        <div style="margin-top:6px; display:none" id="unwanted-link"><a href="#" class="muted" style="font-size:12px"
+          onclick="showUnwanted(); return false">Unwanted image?</a></div>
+        <div class="notice" id="notice-unwanted" style="display:none"></div>
+      </section>
+    </div>
+  </div>
+  <section class="card" id="stripcard" style="display:none"><div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+    <div id="strip" style="flex:1 1 auto"></div>
+    <span class="muted" style="display:flex; gap:6px; align-items:center; white-space:nowrap" title="A pop-up when your balance would last less than this, at the current rate">
+      <input type="checkbox" id="ba-on" onchange="saveBalanceAlert()"> &#9200; Warn me below
+      <input id="ba-h" type="text" inputmode="decimal" style="width:48px" onchange="saveBalanceAlert()"> hours of balance</span>
+  </div></section>
+  <footer>__DISCLAIMER__ __KOFI__</footer>
+</main>
+<div id="logdrawer"><div class="row" style="padding:6px 14px; margin:0; border-bottom:1px solid var(--line)">
+  <b class="grow">ComfyUI log on the instance (live)</b>
+  <label class="row muted" style="gap:4px"><input type="checkbox" id="log-follow" checked> follow</label>
+  <button onclick="toggleLog()">Close</button></div><pre id="logtext">Loading…</pre></div>
+<script>
+const TOKEN = "__TOKEN__";
+// A tab left open from an earlier SMACLE start talks to the new SMACLE with an old key, so its
+// buttons would fail. As soon as it notices the restart, it reloads itself.
+const SESSION = "__SESSION__";
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await _fetch(...args);
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  return r;
+};
+const PRESETS = [["1024 x 1024 (SDXL square)",1024,1024],["832 x 1216 (SDXL portrait)",832,1216],
+  ["896 x 1152 (SDXL portrait)",896,1152],["768 x 1344 (SDXL tall)",768,1344],["1216 x 832 (SDXL landscape)",1216,832],
+  ["1152 x 896 (SDXL landscape)",1152,896],["1344 x 768 (SDXL wide)",1344,768],["512 x 512 (SD 1.5)",512,512],
+  ["512 x 768 (SD 1.5 portrait)",512,768],["768 x 512 (SD 1.5 landscape)",768,512]];
+let opts = null, lastBox = null, selected = null, shownSeq = 0, seenResults = 0, pollTimer = null, noticesSeen = [], noticesKnown = false;
+// One-time notices (A2): shown once per installation, then only on request. Prompts never go into them.
+function showUnwanted() {
+  const box = document.getElementById("notice-unwanted");
+  box.innerHTML = settings().ws_save
+    ? "<b>Only for images made in SMACLE Generate with \"Straight to this PC\".</b><br>Got an image you did not want? " +
+      "No harm done. What you type as a prompt is never written to SMACLE's log. The image is only on this PC: delete " +
+      "it and it is gone. Nothing of it was saved on the rented machine."
+    : "<b>Only for images made in SMACLE Generate.</b><br>With \"Via the instance\", an image passes through the " +
+      "rented machine first; SMACLE Generate removes it there after bringing it home. What you type as a prompt is " +
+      "never written to SMACLE's log.";
+  box.innerHTML += ' <button onclick="noticeSeen(\'unwanted\')">Got it</button>';
+  box.style.display = "block";
+}
+async function noticeSeen(name) {
+  document.getElementById("notice-" + name).style.display = "none";
+  if (noticesSeen.indexOf(name) < 0) noticesSeen.push(name);
+  try { await act("notice-seen", { name: name }); } catch (e) {}
+}
+function batchNotice() {
+  const many = ["batch_size", "batch_count"].some(id => parseInt(document.getElementById(id).value, 10) > 1);
+  if (many && noticesKnown && noticesSeen.indexOf("batch") < 0) document.getElementById("notice-batch").style.display = "block";
+}
+// Live preview: images that change fast with strong contrast can bother people who are sensitive to flashing
+// (guideline: no more than three flashes a second, WCAG 2.3.1). "calm" (the default) shows at most one picture
+// a second with a soft change; "off" shows only the finished image. When the system asks for less motion
+// (Windows: Accessibility > Visual effects > Animation effects off), the preview starts off. The person's own
+// choice is remembered in this browser.
+const PREVIEW_CALM_MS = 1000;
+let lastPreviewAt = 0;
+function storedPreviewMode() { try { return localStorage.getItem("smacle-preview"); } catch (e) { return null; } }
+function systemWantsLessMotion() {
+  try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; }
+}
+let previewMode = (["calm", "fast", "off"].includes(storedPreviewMode()) ? storedPreviewMode()
+                   : (systemWantsLessMotion() ? "off" : "calm"));
+function setPreviewMode(mode) {
+  previewMode = mode;
+  try { localStorage.setItem("smacle-preview", mode); } catch (e) {}
+}
+function showPreview(src) {
+  const stage = document.getElementById("stage");
+  const img = new Image();
+  img.onload = () => {
+    if (previewMode === "off") return;
+    const old = stage.querySelector("img.live");
+    img.className = "live" + (previewMode === "calm" && old ? " fade" : "");
+    if (!old) { stage.innerHTML = ""; stage.appendChild(img); return; }
+    img.style.position = "absolute";               // the new picture fades in on top of the old one
+    stage.appendChild(img);
+    setTimeout(() => { old.remove(); img.style.position = ""; }, previewMode === "calm" ? 380 : 0);
+  };
+  img.src = src;
+}
+
+function fullSize(e) {          // the finished image (not the live preview), as large as the window allows
+  const img = e.target;
+  if (img.tagName !== "IMG" || img.src.indexOf("/api/gen/image") < 0) return;
+  const box = document.createElement("div");
+  box.className = "lightbox"; box.title = "Click outside the image, or press Esc, to close";
+  const panel = document.createElement("div"); panel.className = "panel";
+  const big = document.createElement("img"); big.src = img.src; big.alt = "";
+  const x = document.createElement("button"); x.className = "x"; x.textContent = "\u00d7"; x.title = "Close";
+  panel.appendChild(big); panel.appendChild(x); box.appendChild(panel);
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = k => { if (k.key === "Escape") close(); };
+  box.addEventListener("click", e2 => { if (e2.target === box) close(); });
+  x.addEventListener("click", close); document.addEventListener("keydown", onKey);
+  document.body.appendChild(box);
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function say(text, kind) {
+  const m = document.getElementById("msg");
+  m.innerHTML = '<span class="' + (kind || "") + '">' + esc(text) + "</span>"; m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 9000);
+}
+async function get(path) { const r = await fetch(path); const j = await r.json(); if (!j.ok) throw new Error(j.error); return j.result; }
+async function act(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!j.ok) { say(j.error, "bad"); throw new Error(j.error); }
+  if (typeof j.result === "string") say(j.result, "ok");
+  return j.result;
+}
+function fill(id, list, value) {
+  const el = document.getElementById(id);
+  el.innerHTML = list.map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (value !== undefined && list.includes(value)) el.value = value;
+}
+function loraInfo(name) {
+  const base = (name || "").split(/[\\/]/).pop();
+  const k = (opts.lora_info || {})[base] || {};
+  return { triggers: k.triggers || [], slider: k.slider || /slider/i.test(name || ""), page: k.page || "", name: k.name || "",
+           known: base in (opts.lora_info || {}) };
+}
+// A LoRA SMACLE knows nothing about: look it up on Civitai by fingerprint (once per file), quietly.
+const loraLookups = new Set();
+async function lookUpLora(name) {
+  const base = (name || "").split(/[\\/]/).pop();
+  if (!name || loraLookups.has(base)) return;
+  loraLookups.add(base);
+  let found = null;
+  try {
+    const r = await fetch("/api/identify-lora", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify({ lora: name }) });
+    const j = await r.json();
+    if (j.ok) found = j.result;
+  } catch (e) {}
+  if (!found) loraLookups.delete(base);       // e.g. no tunnel yet: try again after the lists are reloaded
+  opts.lora_info = opts.lora_info || {};
+  opts.lora_info[base] = found ? { triggers: found.triggers || [], slider: /slider/i.test(name + " " + (found.name || "")),
+                                   name: found.name, page: found.page, notfound: !found.page }
+                               : { triggers: [], failed: true };
+  document.querySelectorAll("#loras .lora").forEach(el => { if (el._draw) el._draw(el.querySelector("input.w").value); });
+}
+// Slider LoRAs: -3..+3 unless the maker's notes mention a wider weight, or the user typed a bigger number.
+// Remembered per LoRA file in this browser; a failed look-up just keeps -3..+3, without a message.
+function loraKey(name) { return String(name).split(/[\\/]/).pop(); }
+function loraRanges() { try { return JSON.parse(localStorage.getItem("smacle-lora-range") || "{}"); } catch (e) { return {}; } }
+function loraRangeSet(name, how, value) {
+  const all = loraRanges(), k = loraKey(name), old = all[k] || {};
+  old[how] = value; all[k] = old;
+  try { localStorage.setItem("smacle-lora-range", JSON.stringify(all)); } catch (e) {}
+}
+function loraRange(name) {
+  const r = loraRanges()[loraKey(name)] || {};
+  return Math.max(3, r.user || 0, r.maker || 0);
+}
+function weightFromNotes(lines) {
+  let top = 0;
+  (lines || []).filter(l => /weight|strength/i.test(l)).forEach(l =>
+    (l.match(/[-+]?\d+(?:\.\d+)?/g) || []).map(Number).forEach(n => { if (Math.abs(n) <= 20 && Math.abs(n) > top) top = Math.abs(n); }));
+  return Math.ceil(top);
+}
+async function loraDetectRange(name, page, redraw) {
+  loraRangeSet(name, "maker", 0);                          // asked once per LoRA file
+  try {
+    const r = await fetch("/api/maker-notes", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify({ page: page }) });
+    const j = await r.json();
+    const top = j.ok ? weightFromNotes(j.result.lines) : 0;
+    if (top > 3) { loraRangeSet(name, "maker", top); redraw(); }
+  } catch (e) {}
+}
+function hideLoraNotes() { const b = document.getElementById("lora-notes"); if (b) { b.style.display = "none"; b.dataset.page = ""; } }
+function addLora(name, weight) {
+  hideLoraNotes();
+  if (!opts.loras.length) { say("There are no LoRAs on the instance.", "bad"); return; }
+  const d = document.createElement("div"); d.className = "lora"; d.style.flexWrap = "wrap";
+  const sel = document.createElement("select");
+  sel.innerHTML = opts.loras.map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (name && opts.loras.includes(name)) sel.value = name;
+  d.appendChild(sel);
+  const rest = document.createElement("span"); rest.style.cssText = "display:contents";
+  d.appendChild(rest);
+  const draw = (w) => {
+    const info = loraInfo(sel.value);
+    const val = w !== undefined ? w : (info.slider ? 0 : 1);
+    rest.innerHTML = (info.slider
+      ? '<input type="range" min="' + (-loraRange(sel.value)) + '" max="' + loraRange(sel.value) + '" step="0.05" value="' +
+        Math.max(-loraRange(sel.value), Math.min(loraRange(sel.value), val)) + '" style="flex:1 1 90px" title="Slider LoRA: -' +
+        loraRange(sel.value) + ' to +' + loraRange(sel.value) + ' (type a bigger number in the box and the slider follows)">'
+      : "") +
+      '<input type="text" inputmode="decimal" class="w" value="' + val + '" title="Weight" style="width:56px">' +
+      (info.page ? '<a href="' + esc(info.page) + '" target="_blank" title="' + esc(info.name || "Model page") +
+        '" style="white-space:nowrap">model page &#8599;</a>' +
+        ' <a href="#" style="white-space:nowrap" title="What the maker writes on this LoRA\'s Civitai page" onclick="showNotes(' +
+        esc(JSON.stringify(info.page)) + '); return false">notes</a>'
+        : !info.known ? '<span class="muted" style="font-size:12px; white-space:nowrap">finding page…</span>'
+        : (opts.lora_info[sel.value.split(/[\\/]/).pop()] || {}).notfound
+          ? '<span class="muted" style="font-size:12px; white-space:nowrap" title="SMACLE fingerprinted this file; Civitai does not know it">not on Civitai</span>' : "") +
+      '<button title="Remove" onclick="this.closest(\'.lora\').remove(); hideLoraNotes()">&times;</button>' +
+      (info.triggers.length ? '<div class="muted" style="flex-basis:100%; font-size:12px">Trigger: ' + esc(info.triggers.join(", ")) +
+        ' <a href="#" onclick="addTriggers(' + esc(JSON.stringify(info.triggers)) + '); return false">insert</a></div>' : "") +
+      (info.slider ? '<div class="muted" style="flex-basis:100%; font-size:12px">Slider LoRA: 0 = no effect, negative and positive push opposite ways.</div>' : "");
+    const range = rest.querySelector("input[type=range]"), box = rest.querySelector("input.w");
+    if (range) {
+      range.oninput = () => box.value = range.value;
+      box.oninput = () => {
+        const n = parseFloat(box.value);
+        if (isNaN(n)) return;
+        if (Math.abs(n) > loraRange(sel.value)) {             // the user goes further: the slider follows, and remembers
+          loraRangeSet(sel.value, "user", Math.ceil(Math.abs(n)));
+          range.min = -loraRange(sel.value); range.max = loraRange(sel.value);
+        }
+        range.value = n;
+      };
+      if (info.page && loraRanges()[loraKey(sel.value)] === undefined) loraDetectRange(sel.value, info.page,
+        (n => () => { if (loraKey(sel.value) === n) draw(rest.querySelector("input.w").value); })(loraKey(sel.value)));
+    }
+    if (!info.known) lookUpLora(sel.value);
+  };
+  d._draw = draw;
+  sel.onchange = () => { hideLoraNotes(); draw(); };
+  draw(weight);
+  document.getElementById("loras").appendChild(d);
+}
+function addTriggers(words) {
+  const box = document.getElementById("positive");
+  const missing = words.filter(w => !box.value.toLowerCase().includes(w.toLowerCase()));
+  if (!missing.length) { say("The trigger words are already in the prompt.", "ok"); return; }
+  box.value = box.value.replace(/[\s,]*$/, "") + (box.value.trim() ? ", " : "") + missing.join(", ");
+  say("Trigger words added: " + missing.join(", "), "ok");
+}
+function insertLora() {
+  const name = document.getElementById("lora-ins").value; if (!name) return;
+  addLora(name);
+  const info = loraInfo(name);
+  if (info.triggers.length) addTriggers(info.triggers);
+  else say("LoRA added. Its maker gives no trigger words" + (info.slider ? " (slider LoRA: set its strength with the slider)." : "."), "ok");
+}
+function pickPreset() {
+  const p = PRESETS[document.getElementById("preset").selectedIndex - 1];
+  if (p) { document.getElementById("width").value = p[1]; document.getElementById("height").value = p[2]; }
+  scaleText();
+}
+function swapSize() { const a = document.getElementById("width"), b = document.getElementById("height"); [a.value, b.value] = [b.value, a.value]; scaleText(); }
+// 0.80.0: the size times the scale, the ratio kept; a scaled side rounded to a multiple of 16, a half upwards
+// (gen_size in smacle.py does the same)
+function scaleText() {
+  const s = +document.getElementById("scale").value || 1;
+  const w = parseInt(document.getElementById("width").value, 10), h = parseInt(document.getElementById("height").value, 10);
+  const out = document.getElementById("scale-text"), warn = document.getElementById("scale-warn");
+  if (!(w > 0 && h > 0)) { out.textContent = "\u00d7" + s.toFixed(2); warn.style.display = "none"; return; }
+  const side = n => s <= 1 ? n : Math.max(64, Math.round(n * s / 16) * 16);
+  const bw = side(w), bh = side(h), mp = (bw * bh / 1e6).toFixed(1);
+  out.textContent = "\u00d7" + s.toFixed(2) + ": " + bw + " \u00d7 " + bh + " (" + mp + " MP)";
+  out.className = bw > 4096 || bh > 4096 ? "bad" : "muted";
+  warn.style.display = s > 1.5 || bw > 4096 || bh > 4096 ? "" : "none";
+  warn.textContent = bw > 4096 || bh > 4096 ? "Too big: at most 4096 per side."
+    : "Above about \u00d71.5 many models can start to repeat things (a second figure, an extra head). More room, but a try: an unwanted image is simply deleted.";
+  hiresText();
+  compareFrames();
+}
+// 0.82.0: hires fix, one or two passes; each size rounded to a multiple of 16, a half upwards (hires_passes in
+// smacle.py does the same). Empty steps and CFG fields show and use the values above.
+function hiresText() {
+  const el = document.getElementById("hires_passes"); if (!el) return;
+  const n = +el.value || 0, v = id => document.getElementById(id).value;
+  const s = +v("scale") || 1, w0 = parseInt(v("width"), 10), h0 = parseInt(v("height"), 10);
+  const sideS = x => s <= 1 ? x : Math.max(64, Math.round(x * s / 16) * 16);
+  let w = sideS(w0), h = sideS(h0); const parts = [];
+  for (const i of [1, 2]) {
+    const f = +v("hr" + i + "_factor") || 1, d = +v("hr" + i + "_denoise") || 0;
+    document.getElementById("hires-p" + i).style.display = i <= n ? "" : "none";
+    document.getElementById("hr" + i + "_factor_text").textContent = "\u00d7" + f.toFixed(2);
+    document.getElementById("hr" + i + "_denoise_text").textContent = d.toFixed(2);
+    document.getElementById("hr" + i + "_steps").placeholder = "same (" + (v("steps") || "?") + ")";
+    document.getElementById("hr" + i + "_cfg").placeholder = "same (" + (v("cfg") || "?") + ")";
+    if (i <= n && w > 0 && h > 0) {
+      w = Math.max(64, Math.round(w * f / 16) * 16); h = Math.max(64, Math.round(h * f / 16) * 16);
+      parts.push('<span class="' + (w > 4096 || h > 4096 ? "bad" : "") + '">pass ' + i + ": " + w + " \u00d7 " + h +
+        " (" + (w * h / 1e6).toFixed(1) + " MP)</span>");
+    }
+  }
+  const t = document.getElementById("hires-text");
+  t.style.display = parts.length ? "" : "none";
+  t.innerHTML = "Size after " + parts.join(", ") + (w > 4096 || h > 4096 ? ". Too big: at most 4096 per side." : ".");
+}
+function fillHiresUpscalers(values) {
+  const list = opts.upscalers || [];
+  [1, 2].forEach((i, k) => { const el = document.getElementById("hr" + i + "_upscaler");
+    el.innerHTML = '<option value="">none: plainly</option>' + list.map(x => '<option value="' + esc(x) + '">' + esc(x) + "</option>").join("");
+    if (values[k] && list.includes(values[k])) el.value = values[k]; });
+}
+function setHires(passes, list) {
+  if (passes !== undefined && passes !== null) document.getElementById("hires_passes").value = String(passes);
+  (list || []).slice(0, 2).forEach((p, k) => { const i = k + 1, put = (id, x) => { if (x !== undefined && x !== null) document.getElementById(id).value = String(x); };
+    put("hr" + i + "_upscaler", p.upscaler); put("hr" + i + "_factor", p.factor); put("hr" + i + "_denoise", p.denoise);
+    put("hr" + i + "_steps", p.steps); put("hr" + i + "_cfg", p.cfg); });
+  hiresText();
+}
+function insertEmbedding() {
+  const name = document.getElementById("emb").value; if (!name) return;
+  const box = lastBox || document.getElementById("negative");
+  const add = "embedding:" + name;
+  box.value = box.value.replace(/\s*$/, "") + (box.value.trim() ? ", " : "") + add;
+  box.focus();
+}
+function settings() {
+  const v = id => document.getElementById(id).value;
+  return { model: v("model"), text_encoder: v("text_encoder"), te_type: v("te_type"), vae: v("vae"), upscaler: v("upscaler"), clip_skip: +v("clip_skip"), sampler: v("sampler"), scheduler: v("scheduler"),
+    steps: v("steps"), cfg: v("cfg"), width: v("width"), height: v("height"), scale: +v("scale"), seed: v("seed") || -1,
+    batch_size: v("batch_size"), batch_count: v("batch_count"), positive: v("positive"), negative: v("negative"),
+    ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
+    keep_meta: document.getElementById("keep_meta").checked,
+    forget_prompt: document.getElementById("forget_prompt").checked,
+    hires_passes: +v("hires_passes"),
+    hires: [1, 2].map(i => ({ upscaler: v("hr" + i + "_upscaler"), factor: +v("hr" + i + "_factor"),
+      denoise: +v("hr" + i + "_denoise"), steps: v("hr" + i + "_steps").trim(), cfg: v("hr" + i + "_cfg").trim() })),
+    loras: [...document.querySelectorAll("#loras .lora")].map(d => ({ name: d.querySelector("select").value,
+      weight: parseFloat(d.querySelector("input.w").value) || 0 })) };
+}
+async function load() {
+  try { opts = await get("/api/gen/options"); }
+  catch (e) { document.getElementById("notready").style.display = "block"; setTimeout(load, 4000); return; }
+  document.getElementById("notready").style.display = "none";
+  document.getElementById("app").style.display = "grid";
+  const s = opts.settings;
+  fill("model", opts.checkpoints, s.model); fill("sampler", opts.samplers, s.sampler); fill("scheduler", opts.schedulers, s.scheduler);
+  fillOpt("text_encoder", opts.text_encoders, s.text_encoder);
+  fillUpscalers("");                         // upscaling starts at "none" every time (the author's choice)
+  document.getElementById("keep_meta").checked = s.keep_meta !== false;
+  document.getElementById("forget_prompt").checked = !!s.forget_prompt;
+  fill("te_type", opts.te_types, s.te_type);
+  for (const id of ["ws_save", "ws_save_off", "keep_meta", "forget_prompt"])
+    document.getElementById(id).onchange = () => { const o = settings();
+      act("gen-saveway", { ws_save: o.ws_save, keep_meta: o.keep_meta, forget_prompt: o.forget_prompt }).catch(() => {}); };
+  { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
+    w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
+    const f = document.getElementById("outfolder"); f.value = opts.folder; f.placeholder = opts.default_folder;
+    if (!opts.ws_save_available) w.parentNode.title = "This ComfyUI does not have the SaveImageWebsocket node."; }
+  fillOpt("vae", opts.vaes, s.vae);
+  teTypeRow();
+  modelInfo();
+  fill("emb", opts.embeddings);
+  if (!opts.embeddings.length) document.getElementById("emb").innerHTML = '<option value="">(no embeddings on the instance)</option>';
+  fill("lora-ins", opts.loras);
+  if (!opts.loras.length) document.getElementById("lora-ins").innerHTML = '<option value="">(no LoRAs on the instance)</option>';
+  document.getElementById("preset").innerHTML = '<option>Choose a size…</option>' + PRESETS.map(p => "<option>" + p[0] + "</option>").join("");
+  for (const k of ["clip_skip","steps","cfg","width","height","seed","batch_size","batch_count","positive","negative"])
+    document.getElementById(k).value = s[k];
+  document.getElementById("scale").value = s.scale || 1;
+  // 0.82.0: hires fix starts off every time, like "Upscale with"; the numbers of each pass are remembered
+  const hires = Array.isArray(s.hires) ? s.hires : [];
+  fillHiresUpscalers(hires.map(p => p && p.upscaler));
+  setHires(0, hires.map(p => Object.assign({}, p, { upscaler: undefined })));
+  scaleText();
+  document.getElementById("loras").innerHTML = "";
+  (s.loras || []).forEach(l => addLora(l.name, l.weight));
+  poll();
+}
+async function reloadLists(quiet) {
+  if (!opts) return;
+  const cur = settings();
+  try { opts = await get("/api/gen/options"); } catch (e) { say(e.message, "bad"); return; }
+  fill("model", opts.checkpoints, cur.model);
+  fill("sampler", opts.samplers, cur.sampler); fill("scheduler", opts.schedulers, cur.scheduler);
+  fillOpt("text_encoder", opts.text_encoders, cur.text_encoder); fill("te_type", opts.te_types, cur.te_type);
+  fillUpscalers(cur.upscaler);
+  fillHiresUpscalers(cur.hires.map(p => p.upscaler)); hiresText();
+  fillOpt("vae", opts.vaes, cur.vae); teTypeRow(); modelInfo();
+  fill("emb", opts.embeddings);
+  if (!opts.embeddings.length) document.getElementById("emb").innerHTML = '<option value="">(no embeddings on the instance)</option>';
+  fill("lora-ins", opts.loras);
+  document.getElementById("loras").innerHTML = "";
+  cur.loras.forEach(l => addLora(l.name, l.weight));
+  if (!quiet) say("Lists reloaded from the instance.", "ok");
+}
+// Starting points per base model. Where a model card gives settings, the text says so and links it;
+// the others are plain starting points, not official advice. Your model's own page always comes first.
+const PONY_CARD = "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL";
+const NOOB_CARD = "https://huggingface.co/Laxhar/noobai-XL-1.0";
+const ILLUSTRIOUS_CARD = "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0";
+const KREA_TURBO_CARD = "https://huggingface.co/krea/Krea-2-Turbo";
+const MOSS_CARD = "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT";
+const ANIMA_CARD = "https://huggingface.co/circlestone-labs/Anima";
+const PRESETS_BY_BASE = {
+  "Illustrious": [
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 5.5, clip: 2, src: ILLUSTRIOUS_CARD,
+      why: "Illustrious's model card (v0.1): Euler a, 20-28 steps, CFG 5-7.5. CLIP skip 2 and the scheduler come from the community, not the card. Check your model's page for the maker's own settings." },
+    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 28, cfg: 5, clip: 2,
+      why: "Not ancestral: no fresh noise every step, so the image settles as steps go up (Euler a keeps changing)." }],
+  "NoobAI": [
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 28, cfg: 5, clip: 2, src: NOOB_CARD,
+      why: "NoobAI-XL's model card (1.0, based on Illustrious): Euler a, 25-30 steps, CFG 5-6. CLIP skip 2 and the scheduler come from the community. NoobAI also has V-prediction versions; check your model's page." }],
+  "Pony": [
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 7, clip: 2, src: PONY_CARD,
+      why: "Pony's model card: Euler a, 25 steps, CLIP skip 2, about 1024 px, score tags (score_9, score_8_up, …), no negative prompt needed. The card gives no CFG or scheduler; 7 is a guess." }],
+  "SDXL 1.0": [
+    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 30, cfg: 7, clip: 1,
+      why: "A starting point, not an official recommendation: check your model's page." },
+    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 6, clip: 1,
+      why: "Ancestral: fresh noise every step, so the image keeps changing when you change the number of steps." }],
+  "SD 1.5": [
+    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 25, cfg: 7, clip: 1,
+      why: "A starting point, not an official recommendation: check your model's page, also for CLIP skip." }],
+  "Anima": [
+    { name: "er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 35, cfg: 4.5, clip: 1, src: ANIMA_CARD,
+      why: "Anima's model card: er_sde is 'a reasonable default', 30-50 steps, CFG 4-5 (it names no scheduler). " +
+           "Its negative prompt: worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration." },
+    { name: "er_sde, beta57", sampler: "er_sde", scheduler: "beta57", steps: 35, cfg: 4.5, clip: 1, r4l: true, src: ANIMA_CARD,
+      why: "Anima's model card suggests the beta57 scheduler (from RES4LYF) for a more realistic or painterly look and better textures." },
+    { name: "res_multistep, beta57", sampler: "res_multistep", scheduler: "beta57", steps: 35, cfg: 4.5, clip: 1, r4l: true,
+      why: "Not from the model card: a combination from the community (res_multistep with RES4LYF's beta57)." },
+    { name: "Turbo: er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 10, cfg: 1, clip: 1, src: ANIMA_CARD,
+      why: "Only for Anima Turbo. Its model card: CFG 1 and 8-12 steps." }],
+  // 0.97.0: Krea 2 and MOSS Image
+  "Krea 2": [
+    { name: "Turbo: er_sde, simple", sampler: "er_sde", scheduler: "simple", steps: 8, cfg: 1, clip: 1, src: KREA_TURBO_CARD,
+      why: "Krea 2 Turbo's model card: 8 steps, guidance 0 (not explained), no sampler or scheduler. er_sde, simple and CFG 1 come from the community (a ComfyUI package)." },
+    { name: "Raw: er_sde, simple", sampler: "er_sde", scheduler: "simple", steps: 52, cfg: 3.5, clip: 1,
+      why: "From the community, not an official card: 52 steps, CFG 3.5 for Krea 2 Raw. er_sde, simple is SMACLE's own choice." }],
+  "MOSS Image": [
+    { name: "Euler, simple", sampler: "euler", scheduler: "simple", steps: 50, cfg: 3, clip: 1, src: MOSS_CARD,
+      why: "MOSS Image's model card (SFT): flow-matching Euler, 50 steps, CFG 3, shift 5 (ComfyUI's own model already uses 5), 1024 x 1024, sizes in multiples of 16, negative prompt empty. The card names no scheduler: simple is SMACLE's own choice." }],
+};
+const NEEDS_OWN_FLOW = ["Anima", "Flux", "ZImage", "Qwen", "Wan", "HiDream", "Chroma", "Lumina", "SD 3", "Krea", "MOSS"];
+function baseKey(base) {
+  if (!base) return null;
+  if (PRESETS_BY_BASE[base]) return base;
+  for (const k of Object.keys(PRESETS_BY_BASE)) if (base.startsWith(k)) return k;
+  // 0.97.0: Civitai's exact names for these were not looked up, so their start decides
+  if (/^Krea\s*2/i.test(base)) return "Krea 2";
+  if (/^MOSS/i.test(base)) return "MOSS Image";
+  if (/^SDXL/.test(base)) return "SDXL 1.0";
+  if (/^SD 1/.test(base)) return "SD 1.5";
+  return null;
+}
+function fillUpscalers(value) {
+  const el = document.getElementById("upscaler"), list = opts.upscalers || [];
+  el.innerHTML = '<option value="">none</option>' + list.map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (value && list.includes(value)) el.value = value;
+}
+function fillOpt(id, list, value) {
+  const el = document.getElementById(id);
+  el.innerHTML = '<option value="">From the checkpoint</option>' + (list || []).map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("");
+  if (value && (list || []).includes(value)) el.value = value;
+}
+function teTypeRow() {
+  document.getElementById("te-type-row").style.display = document.getElementById("text_encoder").value ? "flex" : "none";
+}
+// For models that need their own text encoder: pick likely files and encoder type, if nothing is chosen yet.
+function suggestParts(base) {
+  if (!base) return;
+  const pick = (list, res) => { for (const re of res) { const f = (list || []).find(x => re.test(x)); if (f) return f; } return ""; };
+  const te = document.getElementById("text_encoder"), tt = document.getElementById("te_type"), va = document.getElementById("vae");
+  let rules = null;
+  if (/^Anima/i.test(base)) rules = { te: [/anima/i, /qwen.?3/i, /qwen/i], type: [/anima/i, /cosmos/i, /qwen/i], vae: [/qwen.?image/i, /wan/i, /anima/i] };
+  else if (/^Flux/i.test(base)) rules = { te: [/t5xxl/i, /t5/i], type: [/^flux$/i], vae: [/^ae\./i, /flux/i] };
+  else if (/^ZImage|^Z-Image/i.test(base)) rules = { te: [/qwen.?3/i, /qwen/i], type: [/lumina/i, /qwen/i], vae: [/^ae\./i, /flux/i] };
+  else if (/^Qwen/i.test(base)) rules = { te: [/qwen.?2\.?5/i, /qwen/i], type: [/qwen.?image/i, /qwen/i], vae: [/qwen.?image/i] };
+  // 0.97.0: the encoder type is matched in the instance's own list (MOSS showed as "moss" there, "moss_image" in its docs)
+  else if (/^Krea/i.test(base)) rules = { te: [/qwen3.?vl/i], type: [/krea2/i, /krea/i], vae: [/qwen.?image/i] };
+  else if (/^MOSS/i.test(base)) rules = { te: [/qwen3\.?5/i], type: [/moss/i], vae: [/flux.?2/i] };
+  if (!rules) return;
+  let changed = false;
+  if (!te.value) { const f = pick(opts.text_encoders, rules.te); if (f) { te.value = f; changed = true; } }
+  if (te.value) { const t = pick(opts.te_types, rules.type); if (t) tt.value = t; }
+  if (!va.value) { const f = pick(opts.vaes, rules.vae); if (f) { va.value = f; changed = true; } }
+  teTypeRow();
+  if (changed) say("Text encoder / VAE suggested for " + base + "; check them under Model.", "ok");
+}
+function modelInfo() {
+  const name = document.getElementById("model").value, el = document.getElementById("model-info");
+  const k = (opts.known || {})[name];
+  document.getElementById("presets").style.display = "none";
+  document.getElementById("notes").style.display = "none";
+  const box = document.getElementById("cmp-box");
+  if (cmpTipBase === null && box && box.open && opts) compareOpen();   // 0.97.0: the Compare tips follow the model
+  if (!k) {
+    el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
+    return;
+  }
+  const own = k.base && NEEDS_OWN_FLOW.some(x => k.base.startsWith(x));
+  if (own) suggestParts(k.base);
+  el.innerHTML = "Base model: <b>" + esc(k.base || "unknown") + "</b>" +
+    (k.page ? ' &middot; <a href="' + esc(k.page) + '" target="_blank">' + esc(k.name) + " &#8599;</a>" : " &middot; " + esc(k.name || "")) +
+    (own ? '<br><span class="warn">This type needs its own text encoder (and often VAE): choose them below.</span>' : "");
+}
+async function identify() {
+  const el = document.getElementById("model-info");
+  el.textContent = "Fingerprinting the file on the instance and asking Civitai… (big files take a little while)";
+  try {
+    const info = await act("identify-model", { model: document.getElementById("model").value });
+    opts.known = opts.known || {}; opts.known[document.getElementById("model").value] = info;
+  } catch (e) {}
+  modelInfo();
+}
+// 0.88.2: fields filled in for you (from an image, or "Use these settings") are kept at once, not only at Generate
+function rememberFields() { act("gen-remember", settings()).catch(() => {}); }
+// A7: on the user's click only. Takes the example images' most common values; prompts are never touched.
+function useExampleSettings(u) {
+  const names = { sampler: "sampler", scheduler: "scheduler", steps: "steps", cfg: "CFG", clip_skip: "CLIP skip",
+                  width: "width", height: "height" };
+  const filled = [], kept = [];
+  Object.keys(names).forEach(k => {
+    const el = document.getElementById(k);
+    if (!el) return;
+    const ok = u[k] !== undefined && u[k] !== null &&
+      (el.tagName !== "SELECT" || Array.from(el.options).some(o => o.value === String(u[k])));
+    if (ok) { el.value = String(u[k]); el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); filled.push(names[k]); }
+    else kept.push(names[k]);
+  });
+  // the examples' own size is the size they were made at: the scale goes back to 1 (0.80.0)
+  if (filled.includes("width") || filled.includes("height")) { document.getElementById("scale").value = 1; scaleText(); }
+  if (filled.length) rememberFields();
+  say(filled.length ? "Filled in: " + filled.join(", ") + "." + (kept.length ? " Kept yours: " + kept.join(", ") +
+      " (not in the examples, or not available here)." : "") : "None of the example values fit this screen; nothing was changed.",
+      filled.length ? "ok" : "bad");
+}
+// 0.81.0: the settings an image was made with, filled in here (from SMACLE, ComfyUI, Stability Matrix, A1111, Forge,
+// Civitai). The image is read in this browser; only its text goes to SMACLE on this PC (127.0.0.1), never the picture,
+// and SMACLE keeps and logs nothing of it. Only on the user's own drop or click; the prompt is shown, not sent anywhere.
+function pngTexts(buf) {
+  const u = new Uint8Array(buf), d = new DataView(buf), sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (u.length < 8 || sig.some((b, i) => u[i] !== b)) return null;
+  const out = []; let pos = 8, total = 0;
+  while (pos + 12 <= u.length) {
+    const len = d.getUint32(pos), type = String.fromCharCode(u[pos + 4], u[pos + 5], u[pos + 6], u[pos + 7]);
+    if (pos + 12 + len > u.length) break;
+    if ((type === "tEXt" || type === "iTXt" || type === "zTXt") && total + len <= 8000000) {
+      let s = ""; const body = u.subarray(pos + 8, pos + 8 + len);
+      for (let i = 0; i < body.length; i += 32768) s += String.fromCharCode.apply(null, body.subarray(i, i + 32768));
+      out.push({ type: type, data: btoa(s) }); total += len;
+    }
+    if (type === "IEND") break;
+    pos += 12 + len;
+  }
+  return out;
+}
+async function importImage(file) {
+  if (!file) return;
+  if (!opts) { say("Wait until this screen has its lists from the instance, then try again.", "bad"); return; }
+  let chunks = null;
+  try { chunks = pngTexts(await file.arrayBuffer()); } catch (e) {}
+  if (chunks === null) { say("SMACLE reads the settings from PNG images only, and this file is not one.", "bad"); return; }
+  if (!chunks.length) { say("This image carries no settings: it was saved without them, or by a program that does not write them.", "bad"); return; }
+  let r;
+  try {
+    r = await act("gen-import", { chunks: chunks, choices: { checkpoints: opts.checkpoints, loras: opts.loras,
+      samplers: opts.samplers, schedulers: opts.schedulers, text_encoders: opts.text_encoders, te_types: opts.te_types,
+      vaes: opts.vaes, upscalers: opts.upscalers || [] } });
+  } catch (e) { return; }
+  applyImport(r, file.name || "");
+}
+function applyImport(r, name) {
+  const f = r.fields, put = (id, v) => { document.getElementById(id).value = String(v); };
+  for (const k of ["text_encoder", "te_type", "vae", "upscaler", "model", "sampler", "scheduler", "steps", "cfg",
+                   "clip_skip", "width", "height", "seed", "batch_size", "positive", "negative"])
+    if (k in f) put(k, f[k]);
+  if ("width" in f) document.getElementById("scale").value = 1;   // the image's own size: the scale goes back to 1
+  scaleText();
+  if (r.loras) { hideLoraNotes(); document.getElementById("loras").innerHTML = ""; r.loras.forEach(l => addLora(l.name, l.weight)); }
+  if ("hires_passes" in f) setHires(f.hires_passes, f.hires);
+  teTypeRow(); modelInfo(); batchNotice();
+  rememberFields();
+  const box = document.getElementById("import-box");
+  box.innerHTML = '<button style="float:right" title="Close" onclick="this.parentNode.style.display=\'none\'">&times;</button>' +
+    "<b>Settings from the image</b>" + (name ? ' <span class="muted">' + esc(name) + "</span>" : "") +
+    '<div class="muted" style="font-size:13px">Read from ' + esc(r.source) + ".</div>" +
+    '<div style="margin-top:4px">Filled in: ' + esc(r.filled.join(", ")) + ".</div>" +
+    (r.kept.length ? '<div class="muted">Not in the image or not available here, so left as they were: ' + esc(r.kept.join(", ")) + ".</div>" : "") +
+    (r.notes.length ? '<ul style="margin:6px 0 0 18px; padding:0">' + r.notes.map(n => '<li class="warn">' + esc(n) + "</li>").join("") + "</ul>" : "") +
+    ("seed" in f ? '<div class="muted" style="margin-top:4px">The seed is the image\'s own, so the same settings give this ' +
+      "picture again (or very nearly). Press Random under Seed for a new one.</div>" : "");
+  box.style.display = "block";
+  box.scrollIntoView({ block: "nearest" });
+}
+// Drop a PNG anywhere on this screen, or one of the pictures in the row under the image (made here).
+function dropKind(e) {
+  const t = e.dataTransfer ? [...e.dataTransfer.types] : [];
+  return t.includes("Files") ? "file" : t.includes("text/uri-list") ? "link" : "";
+}
+document.addEventListener("dragover", e => { if (dropKind(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+document.addEventListener("drop", async e => {
+  if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); importImage(e.dataTransfer.files[0]); return; }
+  if (dropKind(e) !== "link") return;
+  let url = null;
+  try { url = new URL(e.dataTransfer.getData("text/uri-list").split("\n")[0].trim(), location.href); } catch (err) {}
+  if (!url || url.origin !== location.origin || url.pathname !== "/api/gen/image") return;   // anything else: as before
+  e.preventDefault();
+  try { const r = await fetch(url.href); importImage(new File([await r.blob()], url.searchParams.get("path") || "")); }
+  catch (err) { say("Could not read that picture.", "bad"); }
+});
+async function showNotes(loraPage) {
+  const box = document.getElementById(loraPage ? "lora-notes" : "notes");
+  if (box.style.display === "block" && box.dataset.page === (loraPage || "")) { box.style.display = "none"; return; }  // the button opens and closes
+  if (!loraPage) document.getElementById("presets").style.display = "none";        // one panel at a time
+  box.dataset.page = loraPage || "";
+  box.style.display = "block";
+  box.innerHTML = '<span class="muted">Reading the model page on Civitai…</span>';
+  let n;
+  try {
+    const r = await fetch("/api/maker-notes", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN },
+      body: JSON.stringify(loraPage ? { page: loraPage } : { model: document.getElementById("model").value }) });
+    const j = await r.json();
+    if (!j.ok) { box.innerHTML = '<span class="muted">' + esc(j.error) + "</span>"; return; }
+    n = j.result;
+  } catch (e) { box.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; return; }
+  const ex = n.examples;
+  box.innerHTML =
+    '<div class="muted" style="margin-bottom:4px">From <a href="' + esc(n.page) + '" target="_blank">' + esc(n.name) + " &#8599;</a>. Shown only; nothing is filled in.</div>" +
+    (n.lines.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>About settings, in the maker\'s words</b>' +
+       (n.only ? '<div class="muted" style="font-size:12px; margin-top:2px">' + esc(n.only) + "</div>" : "") +
+       n.lines.map(l => '<div style="font-size:13px; margin-top:3px">' + esc(l) + "</div>").join("") + "</div>"
+     : '<div class="muted" style="border-top:1px solid var(--line); padding:6px 0">SMACLE found no settings in the maker\'s ' +
+       'text. Have a look at the <a href="' + esc(n.page) + '" target="_blank">model page &#8599;</a> itself.</div>') +
+    (ex.settings.length ? '<div style="border-top:1px solid var(--line); padding:6px 0"><b>Used for the ' + ex.count + ' example image(s)</b>' +
+       ex.settings.map(s => '<div style="font-size:13px; margin-top:3px"><span class="muted" style="display:inline-block; width:72px">' + esc(s[0]) + "</span>" + esc(s[1]) + "</div>").join("") +
+       (!loraPage && ex.use && Object.keys(ex.use).length
+         ? '<div style="margin-top:6px"><button id="use-ex" title="Fills in only these values; your prompts are never touched">Use these settings</button></div>' : "") +
+       "</div>" : "");
+  const useBtn = document.getElementById("use-ex");
+  if (useBtn) useBtn.onclick = () => useExampleSettings(ex.use);
+}
+function showPresets() {
+  const box = document.getElementById("presets");
+  if (box.style.display === "block") { box.style.display = "none"; return; }   // the button opens and closes
+  document.getElementById("notes").style.display = "none";                     // one panel at a time
+  const k = (opts.known || {})[document.getElementById("model").value];
+  const key = baseKey(k && k.base);
+  const list = key ? PRESETS_BY_BASE[key] : null;
+  if (!list) {
+    box.innerHTML = '<span class="muted">' + (k ? "No suggested settings known for " + esc(k.base || "this model") + ". Check your model's page."
+      : "First let SMACLE find out what this model is (see under Model).") + "</span>";
+  } else {
+    box.innerHTML = '<div class="muted" style="margin-bottom:4px">For <b>' + esc(key) + "</b>:</div>" + list.map((p, i) => {
+      const missing = !opts.samplers.includes(p.sampler) || !opts.schedulers.includes(p.scheduler);
+      return '<div style="border-top:1px solid var(--line); padding:6px 0">' +
+        "<b>" + esc(p.name) + "</b> &middot; " + p.steps + " steps &middot; CFG " + p.cfg + " &middot; CLIP skip " + p.clip +
+        '<div class="muted">' + esc(p.why) + (p.src ? ' <a href="' + esc(p.src) + '" target="_blank">model card &#8599;</a>' : "") + "</div>" +
+        (missing ? '<div class="warn" style="font-size:12px">Not available on this ComfyUI' + (p.r4l ? " (needs RES4LYF; switch it on in the main screen and restart ComfyUI)." : ".") + "</div>"
+                 : '<button style="margin-top:4px" onclick="usePreset(\'' + key + '\',' + i + ')">Use this</button>') + "</div>";
+    }).join("");
+  }
+  box.style.display = "block";
+}
+function usePreset(key, i) {
+  const p = PRESETS_BY_BASE[key][i];
+  const has = (id, v) => [...document.getElementById(id).options].some(o => o.value === v);
+  if (!has("sampler", p.sampler) || !has("scheduler", p.scheduler)) {
+    say("This ComfyUI does not offer " + p.sampler + " / " + p.scheduler + ". Press the reload button next to the model list; " +
+        (p.r4l ? "if it is still missing, RES4LYF did not load (see Show ComfyUI log on the main screen)." : ""), "bad");
+    return;
+  }
+  document.getElementById("sampler").value = p.sampler; document.getElementById("scheduler").value = p.scheduler;
+  document.getElementById("steps").value = p.steps; document.getElementById("cfg").value = p.cfg;
+  document.getElementById("clip_skip").value = p.clip;
+  say("Suggested settings applied: " + p.name + ".", "ok");
+  document.getElementById("presets").style.display = "none";
+}
+let lastStatus = null, logTimer = null;
+function toggleLog() {
+  const d = document.getElementById("logdrawer");
+  const open = d.style.display !== "flex";
+  d.style.display = open ? "flex" : "none";
+  clearTimeout(logTimer);
+  if (open) pullLog();
+}
+async function pullLog() {
+  const d = document.getElementById("logdrawer");
+  if (d.style.display !== "flex") return;
+  if (lastStatus && lastStatus.instance) {
+    try {
+      const r = await act("comfy-live-log", { id: lastStatus.instance });
+      const pre = document.getElementById("logtext");
+      pre.textContent = r.log;
+      if (document.getElementById("log-follow").checked) pre.scrollTop = pre.scrollHeight;
+    } catch (e) {}
+  } else document.getElementById("logtext").textContent = "No tunnel open: start it on the main SMACLE screen.";
+  logTimer = setTimeout(pullLog, 2000);
+}
+async function restartComfy() {
+  if (!lastStatus || !lastStatus.instance) { say("Open the tunnel on the main SMACLE screen first.", "bad"); return; }
+  if (!confirm("Restart ComfyUI on the instance? A running generation stops.")) return;
+  try { await act("comfy-restart", { id: lastStatus.instance }); } catch (e) { return; }
+  if (document.getElementById("logdrawer").style.display !== "flex") toggleLog();
+}
+function fmtTime(sec) { return sec >= 60 ? Math.floor(sec / 60) + "m " + (sec % 60) + "s" : sec + "s"; }
+function drawTicker(st) {
+  const parts = [];
+  if (st.gpu && st.gpu.name) parts.push("<b>" + esc(st.gpu.name) + "</b>");
+  if (st.gpu && st.gpu.total) parts.push("VRAM " + ((st.gpu.total - st.gpu.free) / 1073741824).toFixed(1) + "/" + (st.gpu.total / 1073741824).toFixed(0) + " GB");
+  if (st.running) {
+    parts.push("<b>" + (st.rate ? st.rate.toFixed(2) + " it/s" : "… it/s") + "</b>");
+    if (st.max) parts.push("step " + st.value + "/" + st.max);
+    if (st.eta !== null && st.eta !== undefined) parts.push("ETA " + fmtTime(st.eta));
+    if (st.elapsed !== null && st.elapsed !== undefined) parts.push("elapsed " + fmtTime(st.elapsed));
+  } else if (st.last_duration) parts.push("last image " + st.last_duration + " s");
+  parts.push("attention: <b>" + esc(st.attention || "unknown") + "</b>");
+  document.getElementById("ticker").innerHTML = parts.join(" &middot; ");
+}
+async function generate() {
+  try { await act("gen-start", settings()); } catch (e) { return; }
+  document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
+  document.getElementById("status").textContent = "Sent to ComfyUI…";
+  poll();
+}
+async function saveFolder() {
+  try {
+    const msg = await act("outputs-folder", { folder: document.getElementById("outfolder").value });
+    say(msg, "ok");
+    opts = await get("/api/gen/options"); document.getElementById("outfolder").value = opts.folder;
+  } catch (e) {}
+}
+async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
+// Compare text encoders (0.87.0): the same prompt and settings, the same seeds, one image per encoder and seed
+// 0.89.0: text encoders or checkpoints; the ticks of each are kept apart
+const cmpTicks = { encoders: new Set(), checkpoints: new Set() };
+let cmpShownWhat = "";
+function compareWhat() { return document.getElementById("cmp-what-both").checked ? "both" :
+  document.getElementById("cmp-what-ck").checked ? "checkpoints" : "encoders"; }
+// 0.90.0: "both" shows both lists; every tick box carries its kind, so the ticks carry over between the three choices
+function compareTicked(kind) { return [...document.querySelectorAll('#cmp-list input[data-kind="' + kind + '"]:checked')].map(i => i.value); }
+function compareOpen() {
+  const what = compareWhat(), list = document.getElementById("cmp-list");
+  ["encoders", "checkpoints"].forEach(k => { if (list.querySelector('input[data-kind="' + k + '"]')) cmpTicks[k] = new Set(compareTicked(k)); });
+  cmpShownWhat = what;
+  const turbo = new RegExp("(^|[^a-z])(" + ((opts && opts.turbo_words) || []).join("|") + ")([^a-z]|$)", "i");
+  const one = kind => { const names = (opts && (kind === "encoders" ? opts.text_encoders : opts.checkpoints)) || [], was = cmpTicks[kind];
+    return names.length ? names.map(t => '<label style="display:flex; gap:6px; align-items:flex-start; margin:2px 0">' +
+      '<input type="checkbox" data-kind="' + kind + '" style="flex:none; margin-top:3px" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") +
+      // 0.97.0: a ticked checkpoint can change which base models the tips offer, so the card is drawn again
+      ' onchange="' + (kind === "checkpoints" ? "compareOpen()" : "compareEstimate()") + '"><span>' + esc(t) + (kind === "checkpoints" && turbo.test(t) ? '<br><span class="muted" ' +
+      'style="font-size:12px">name says turbo or distilled: usually wants its own steps and CFG, often CFG 1</span>' : "") +
+      "</span></label>").join("")
+      : '<span class="muted">No ' + (kind === "encoders" ? "text encoders" : "checkpoints") + " on the instance yet.</span>"; };
+  const head = t => '<div class="muted" style="margin-top:6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em">' + t + "</div>";
+  list.innerHTML = what === "both" ? head("Checkpoints: A, B, C, D") + one("checkpoints") + head("Text encoders: 1, 2, 3, 4") + one("encoders") : one(what);
+  document.getElementById("cmp-intro").textContent = what === "encoders"
+    ? "Tick two or more (at most 6). Everything else comes from this screen; every encoder gets the same prompts and the " +
+      "same seeds (your seed and the next ones, or random ones with seed -1), one image each."
+    : what === "checkpoints"
+    ? "Tick two or more (at most 12). Everything else comes from this screen, the same for every checkpoint: text encoder, " +
+      "VAE, sampler, scheduler, steps, CFG, size, prompts and seeds; one image each."
+    : "Tick 2 to 4 checkpoints and 2 to 4 text encoders: every checkpoint is made with every encoder, the rest from this " +
+      "screen. In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
+  // 0.90.1 (the author: "a bit of a wall of text"): the tip in short blocks, the settings in bold, the negative prompt
+  // selected whole with one click
+  const tipPart = html => '<div style="margin-top:6px">' + html + "</div>";
+  // 0.97.0: tips per base model (from the model on this screen, or chosen by hand); shipped text from the server
+  // (the author, live test of 0.97.0) the list offers only the base models that matter here, see cmpBases()
+  const tips = (opts && opts.compare_tips) || {}, base = cmpBase(), tip = base ? tips[base] : null;
+  const offered = cmpBases(), shown = base && !offered.includes(base) ? offered.concat([base]) : offered;
+  const choose = '<div style="margin-bottom:4px">Tips for: <select onchange="cmpSetBase(this.value)">' +
+    shown.map(k => '<option value="' + esc(k) + '"' + (k === base ? " selected" : "") + ">" + esc(k) + "</option>").join("") +
+    '<option value=""' + (base ? "" : " selected") + ">Other / not sure</option></select>" +
+    (cmpTipBase === null && base && base === cmpScreenBase() ? ' <span class="muted">(from the model on this screen)</span>' : "") + "</div>";
+  const baseTips = tip ? tip.lines.map(tipPart).join("") + tipPart('<a href="' + esc(tip.src) + '" target="_blank">model card &#8599;</a>')
+    : ((opts && opts.compare_tip_neutral) || []).map(tipPart).join("");
+  document.getElementById("cmp-tip").innerHTML = choose + (what === "encoders"
+    ? "<b>Tip:</b> tick the text encoder the model was made with as well, as a reference." +
+      tipPart("Encoders of one kind often differ only a little; several prompts and seeds show it better than one image.") + baseTips
+    : "<b>Tip:</b> tick the base model as well, as a reference, and use the base model's settings above." + baseTips +
+      tipPart("<b>Turbo or distilled</b> checkpoints want their own steps and CFG: compare those apart.") +
+      (what === "both" ? tipPart("<b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed.") : ""));
+  const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
+  const kind = what === "encoders" ? "encoders" : "checkpoints";
+  const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === kind), other = tests.filter(x => x[2] !== kind);
+  const test = ([name, text, _kind, frame]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
+    'style="flex:none; margin-top:3px" value="' + esc(name) + '"' + (was2.has(name) ? " checked" : "") + ' onchange="compareEstimate()"><span><b>' +
+    esc(name) + "</b>" + (frame ? ' <span class="tagframe" title="Written for a ' + esc(frame) + ' image">' + esc(frame) + "</span>" : "") +
+    ' <span class="muted">' + esc(cmpTestText(text)) + "</span></span></label>";
+  box.innerHTML = head(kind === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand") +
+    mine.map(test).join("") + head("Also useful") + other.map(test).join("");
+  compareEstimate();
+}
+// 0.97.0: which base model the Compare card's tips and test prompts are for (null: from the model on this screen)
+let cmpTipBase = null;
+// the base model of one checkpoint, when the Compare card has tips for it ("" otherwise)
+function cmpBaseOf(name) {
+  const k = ((opts && opts.known) || {})[name], key = baseKey(k && k.base);
+  return key && ((opts && opts.compare_tips) || {})[key] ? key : "";
+}
+function cmpScreenBase() { return cmpBaseOf(document.getElementById("model").value); }
+// the base models "Tips for:" offers: those of the ticked checkpoints (when checkpoints are compared), else those in
+// the model list, else all with tips; in the order of the tips
+function cmpBases() {
+  const all = Object.keys((opts && opts.compare_tips) || {});
+  const of = names => { const found = new Set(names.map(cmpBaseOf).filter(Boolean)); return all.filter(k => found.has(k)); };
+  let found = compareWhat() === "encoders" ? [] : of(compareTicked("checkpoints"));
+  if (!found.length) found = of((opts && opts.checkpoints) || []);
+  return found.length ? found : all;
+}
+function cmpBase() {
+  if (cmpTipBase !== null) return cmpTipBase;
+  const screen = cmpScreenBase(), offered = cmpBases();
+  return !screen || offered.includes(screen) ? screen : (offered[0] || "");
+}
+function cmpSetBase(v) { cmpTipBase = v; compareOpen(); }
+// a shipped test prompt as it is sent: Anima's head swapped for the chosen base model's prefix (or none)
+function cmpTestText(text) {
+  const head = (opts && opts.compare_head) || "", pre = ((opts && opts.compare_prefixes) || {})[cmpBase()] || "";
+  return head && text.startsWith(head) ? pre + text.slice(head.length) : text;
+}
+// 0.96.0 (the author: "sometimes composition has a big effect"): a ticked test prompt written for the other frame
+// than the size on this screen gets a quiet warning, and the choice to make it in its own frame
+function compareFrames() {
+  const el = document.getElementById("cmp-frame");
+  if (!el || !opts) return;
+  const w = parseInt(document.getElementById("width").value, 10), h = parseInt(document.getElementById("height").value, 10);
+  const have = h > w ? "standing" : w > h ? "lying" : "", ticked = new Set(comparePrompts().tests);
+  const off = ((opts && opts.compare_tests) || []).filter(t => ticked.has(t[0]) && t[3] && have && t[3] !== have).map(t => t[0]);
+  el.style.display = off.length ? "" : "none";
+  if (!off.length) return;
+  const names = off.length === 1 ? off[0] : off.slice(0, -1).join(", ") + " and " + off[off.length - 1];
+  const want = have === "lying" ? "standing" : "lying", text = document.getElementById("cmp-frame-text");
+  // 0.96.1: "the other prompts" only when there are any (the screen's prompt, own prompts, tests that are not turned)
+  const p = comparePrompts();
+  const others = (p.screen ? 1 : 0) + p.own.length + p.tests.filter(t => !off.includes(t)).length;
+  text.style.color = document.getElementById("cmp-own-frame").checked ? "var(--muted)" : "var(--warn)";
+  text.textContent = document.getElementById("cmp-own-frame").checked
+    ? names + " will be made at " + h + " \u00d7 " + w + " (" + want + ", " + (off.length === 1 ? "its" : "their") + " own frame)"
+      + (others ? "; the other prompts at " + w + " \u00d7 " + h : "") + "."
+    : names + (off.length === 1 ? " is" : " are") + " written for a " + want + " image; at " + w + " \u00d7 " + h + (want === "standing" ? " a head or feet may fall off the edge." : " what stands side by side may not fit.");
+}
+function comparePrompts() {
+  return { screen: document.getElementById("cmp-screen").checked,
+           tests: [...document.querySelectorAll("#cmp-tests input:checked")].map(i => i.value),
+           own: document.getElementById("cmp-own").value.split("\n").map(l => l.trim()).filter(Boolean) };
+}
+async function compareEstimate() {
+  compareFrames();
+  const p = comparePrompts(), prompts = (p.screen ? 1 : 0) + p.tests.length + p.own.length, what = compareWhat();
+  const seeds = Number(document.getElementById("cmp-seeds").value), el = document.getElementById("cmp-estimate"), go = document.getElementById("cmp-go");
+  const nck = compareTicked("checkpoints").length, nte = compareTicked("encoders").length;
+  const enc = what === "both" ? nck * nte : what === "encoders" ? nte : nck;
+  const thing = what === "encoders" ? "encoders" : what === "checkpoints" ? "checkpoints" : "pairs";
+  const n = enc * prompts * seeds;
+  el.style.color = ""; go.dataset.tooMany = "";
+  const stop = t => { el.style.color = "var(--warn)"; go.dataset.tooMany = "1"; go.disabled = true; el.textContent = t; };
+  if (what === "both" && (nck > 4 || nte > 4)) return stop(nck + " checkpoints and " + nte + " text encoders ticked; crossed takes at most 4 of each.");
+  if (what === "both" && (nck < 2 || nte < 2) && (nck || nte)) { el.textContent = "Tick at least 2 checkpoints and 2 text encoders."; return; }
+  const most = what === "encoders" ? 6 : 12;
+  if (what !== "both" && enc > most) return stop(enc + " ticked; one comparison takes at most " + most + ".");
+  if (prompts > 6 || n > 64)
+    return stop(prompts > 6 ? prompts + " prompts; one comparison takes at most 6." : enc + " " + thing + " \u00d7 " + prompts + " prompt(s) \u00d7 " +
+      seeds + " seed(s) = " + n + " images; one comparison makes at most 64. Choose fewer seeds, prompts or " +
+      (what === "encoders" ? "encoders." : what === "checkpoints" ? "checkpoints." : "checkpoints or encoders."));
+  if (!n) { el.textContent = enc && !prompts ? "Choose at least one prompt." : ""; return; }
+  let r = {};
+  try { r = await act("gen-compare-estimate"); } catch (e) {}
+  let t = enc + " × " + prompts + " × " + seeds + " = " + n + " image" + (n === 1 ? "" : "s");
+  if (r.seconds) {
+    const sec = n * r.seconds;
+    t += ", about " + (sec < 90 ? Math.round(sec) + " s" : Math.round(sec / 60) + " min") +
+         (r.price ? " and about $" + (sec / 3600 * r.price).toFixed(2) : "") + " (a guess from your last image, " + r.seconds +
+         " s" + (r.price ? ", at $" + r.price + "/h" : "") + "; loading each " + (what === "encoders" ? "encoder" : "checkpoint") + " once comes on top).";
+  } else t += ". Time and cost: a guess is possible after one image.";
+  el.textContent = t;
+}
+async function compareStart() {
+  const what = compareWhat(), crossed = { checkpoints: compareTicked("checkpoints"), encoders: compareTicked("encoders") };
+  const tab = window.open("/compare", "smacle-compare");     // opened now, while the click still counts as yours
+  try {
+    await act("gen-compare", Object.assign({ settings: settings(), what, checkpoints: what === "encoders" ? [] : crossed.checkpoints,
+                              encoders: what === "checkpoints" ? [] : crossed.encoders, seeds: Number(document.getElementById("cmp-seeds").value),
+                              blind: document.getElementById("cmp-blind").checked,
+                              own_frame: document.getElementById("cmp-own-frame").checked, base: cmpBase() }, comparePrompts()));
+  } catch (e) { if (tab) tab.close(); return; }
+  document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
+  document.getElementById("status").textContent = "Sent to ComfyUI…";
+  poll();
+}
+function renderCompare(st) {
+  document.getElementById("cmp-go").disabled = st.running || !st.tunnel_ready || !!document.getElementById("cmp-go").dataset.tooMany;
+  const c = st.compare, el = document.getElementById("cmp-status");
+  if (!c) { el.innerHTML = ""; return; }
+  const n = st.results.filter(r => r.cmp && r.cmp.run === c.run).length;
+  el.innerHTML = (n >= c.total ? "All " + c.total + " done &#10003;" : c.waiting ? n + " of " + c.total + " done" : "Stopped at " + n +
+    " of " + c.total) + " &middot; " + '<a href="/compare" target="smacle-compare">Open the comparison</a>';
+}
+document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
+function show(r) {
+  selected = r;
+  document.getElementById("stage").innerHTML = '<img src="/api/gen/image?path=' + encodeURIComponent(r.path) +
+    '" title="Click to see it full size">';
+  document.getElementById("info").textContent = r.path + (r.seed !== null && r.seed !== undefined ? "  ·  seed " + r.seed : "");
+  document.getElementById("reuse").disabled = r.seed === null || r.seed === undefined;
+  document.querySelectorAll("#thumbs img").forEach(i => i.classList.toggle("sel", i.dataset.path === r.path));
+}
+function reuseSeed() { if (selected && selected.seed !== null) document.getElementById("seed").value = selected.seed; }
+async function poll() {
+  clearTimeout(pollTimer);
+  let st;
+  try { st = await get("/api/gen/status"); } catch (e) { pollTimer = setTimeout(poll, 2000); return; }
+  (st.notices_seen || []).forEach(n => { if (noticesSeen.indexOf(n) < 0) noticesSeen.push(n); });
+  noticesKnown = true;
+  if (st.running && previewMode === "off" && !document.getElementById("nopreview")) {
+    document.getElementById("stage").innerHTML = '<span class="muted" id="nopreview">Making your image… ' +
+      "(the live preview is off; you can switch it on under the image)</span>";
+  } else if (st.preview_seq !== shownSeq && st.running && previewMode !== "off"
+             && (previewMode === "fast" || Date.now() - lastPreviewAt >= PREVIEW_CALM_MS)) {
+    shownSeq = st.preview_seq;
+    lastPreviewAt = Date.now();
+    showPreview("/api/gen/preview?seq=" + shownSeq);
+  }
+  const wo = document.getElementById("working-on"), label = st.instance ? String(st.instance) : "";
+  if (wo.dataset.inst !== label) {
+    wo.dataset.inst = label;
+    wo.innerHTML = label ? '&middot; working on instance <b>' + esc(label) + '</b> <a href="https://cloud.vast.ai/instances/" ' +
+      'target="_blank" rel="noopener" title="Your instances on the Vast.ai website">Vast.ai &#8599;</a>' : "";
+    document.title = label ? "SMACLE Generate · " + label : "SMACLE Generate";
+  }
+  // 0.82.1: redrawn when the number of images in all changes; the last 60 stay 60 from the 61st image on
+  const resultCount = st.result_count === undefined ? st.results.length : st.result_count;
+  if (resultCount !== seenResults) {
+    const t = document.getElementById("thumbs");
+    t.innerHTML = st.results.slice().reverse().map(r => '<img loading="lazy" data-path="' + esc(r.path) +
+      '" src="/api/gen/image?path=' + encodeURIComponent(r.path) + '">').join("");
+    t.querySelectorAll("img").forEach((img, i) => img.onclick = () => show(st.results[st.results.length - 1 - i]));
+    if (resultCount > seenResults) show(st.results[st.results.length - 1]);
+    if (st.results.length) document.getElementById("unwanted-link").style.display = "block";
+    if (st.results.length && noticesSeen.indexOf("unwanted") < 0) showUnwanted();
+    seenResults = resultCount;
+  }
+  renderCompare(st);
+  const pct = st.max ? Math.round(100 * st.value / st.max) : 0;
+  document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";
+  document.getElementById("status").innerHTML = st.error ? '<span class="bad">' + esc(st.error) + "</span>"
+    : st.running ? "Generating" + (st.max ? ": step " + st.value + " of " + st.max : "…") + (st.jobs > 1 ? " · " + st.jobs + " runs to go" : "")
+    : (st.tunnel_ready ? "Ready. Images go " + (settings().ws_save ? "straight to this PC (nothing is saved on the instance)."
+                                                 : "via the instance to this PC (copied here, then removed there).")
+                       : "The tunnel is closed; open it on the main SMACLE screen.");
+  document.getElementById("go").disabled = st.running || !st.tunnel_ready;
+  document.getElementById("stop").disabled = !st.running;
+  lastStatus = st; drawTicker(st);
+  pollTimer = setTimeout(poll, st.running ? 400 : 2500);
+}
+// ---- Get models from Civitai (mini browser) ----
+let gm = { mode: "favorites", next: null, items: [], hasKey: false, wasBusy: false, timer: null };
+function gmSize(b) { return b ? (b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : ""; }
+async function gmState() {
+  let s; try { s = await get("/api/models"); } catch (e) { return; }
+  gm.hasKey = s.tokens.civitai;
+  document.getElementById("gm-key").style.display = gm.hasKey ? "none" : "block";
+  const active = s.models.filter(m => m.status === "downloading" || m.status === "queued" || (m.status === "failed" && m.error));
+  document.getElementById("gm-dl").innerHTML = active.map(m =>
+    '<div class="muted" style="margin:4px 0">' + (m.status === "failed" ? '<span class="bad">' + esc(m.filename) + ": " + esc(m.error) + "</span>"
+      : esc(m.filename) + ": " + (m.status === "queued" ? (m.starting != null && m.retry_in == null ? "starting… " + m.starting + " s" : "waiting") : (m.size ? Math.round(100 * m.done / m.size) + "%" : gmSize(m.done)) +
+        (m.speed ? " · " + (m.speed / 1048576).toFixed(1) + " MB/s" : "")) + (m.note ? " · " + esc(m.note) : "")) + "</div>").join("");
+  if (gm.wasBusy && !s.busy) reloadLists(true);
+  gm.wasBusy = s.busy;
+  clearTimeout(gm.timer);
+  gm.timer = setTimeout(gmState, s.busy ? 3000 : 20000);
+}
+function gmMode(mode) {
+  gm.mode = mode;
+  document.getElementById("gm-search").style.display = mode === "search" ? "flex" : "none";
+  document.getElementById("gm-tab-fav").className = mode === "favorites" ? "primary" : "";
+  document.getElementById("gm-tab-search").className = mode === "search" ? "primary" : "";
+  document.getElementById("gm-tab-fav").style.padding = document.getElementById("gm-tab-search").style.padding = "5px 12px";
+  gmLoad();
+}
+async function gmLoad(more) {
+  const list = document.getElementById("gm-list");
+  if (gm.mode === "favorites" && !gm.hasKey) { list.textContent = "Save your API key above to see your favourites."; return; }
+  if (!more) { gm.items = []; gm.next = null; list.textContent = "Loading…"; }
+  let r;
+  try {
+    const body = { mode: gm.mode, query: document.getElementById("gm-q").value, types: document.getElementById("gm-type").value,
+                   base: document.getElementById("gm-base").value };
+    if (more) body.cursor = gm.next;
+    const resp = await fetch("/api/civitai-browse", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body) });
+    const j = await resp.json(); if (!j.ok) throw new Error(j.error); r = j.result;
+  } catch (e) { list.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; return; }
+  gm.items = gm.items.concat(r.items); gm.next = r.next;
+  document.getElementById("gm-more").style.display = r.next ? "inline-block" : "none";
+  if (!gm.items.length) { list.textContent = gm.mode === "favorites" ? "No favourites yet: bookmark models on Civitai." : "Nothing found."; return; }
+  list.className = "";
+  list.innerHTML = gm.items.map((it, i) =>
+    '<div style="display:flex; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line)">' +
+      (it.thumb ? '<img src="' + esc(it.thumb) + '" style="width:44px; height:56px; object-fit:cover; border-radius:5px;' +
+        (it.nsfw ? ' filter:blur(8px); cursor:pointer" title="Click to show" onclick="this.style.filter=\'none\'"' : '"') + ">"
+        : '<div style="width:44px; height:56px; border-radius:5px; background:var(--line)"></div>') +
+      '<div style="flex:1; min-width:0"><div style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="' +
+        esc(it.name) + '"><a href="' + esc(it.page) + '" target="_blank">' + esc(it.name) + '</a></div><div class="muted">' + esc([it.type, it.base, gmSize(it.size)].filter(Boolean).join(" · ")) + "</div></div>" +
+      (it.gettable ? '<button onclick="gmGet(' + i + ', this)">Get</button>'
+                     : '<span class="muted" title="Not a model (for example a workflow); open its page instead" style="font-size:11px">not a model</span>') + "</div>").join("");
+}
+async function gmGet(i, btn) {
+  const it = gm.items[i];
+  if (!confirm("Download " + it.name + " (" + (gmSize(it.size) || "size unknown") + ") to your instance?\n\n" +
+               "It takes up paid storage for as long as the instance exists.")) return;
+  btn.disabled = true;
+  try { await act("models-get", { version: it.version }); btn.textContent = "✓"; } catch (e) { btn.disabled = false; }
+  gmState();
+}
+async function gmSaveKey() {
+  const box = document.getElementById("gm-key-in");
+  try { await act("save-token", { kind: "civitai", value: box.value }); box.value = ""; } catch (e) { return; }
+  await gmState(); gmMode("favorites");
+}
+async function gmSaveSite() {
+  try { await act("civitai-site", { site: document.getElementById("gm-site").value }); } catch (e) { return; }
+  await gmBases(); gmLoad();
+}
+function gmSaveBase() { try { localStorage.setItem("smacle-base", document.getElementById("gm-base").value); } catch (e) {} }
+async function gmBases() {
+  let b; try { b = await act("civitai-bases"); } catch (e) { return; }
+  const el = document.getElementById("gm-base");
+  const opt = n => '<option value="' + esc(n) + '">' + esc(n) + "</option>";
+  el.innerHTML = '<option value="">All base models</option>' +
+    (b.popular.length ? '<optgroup label="Popular">' + b.popular.map(opt).join("") + "</optgroup>" : "") +
+    (b.other.length ? '<optgroup label="All others">' + b.other.map(opt).join("") + "</optgroup>" : "");
+  if (b.types && b.types.length) {
+    const t = document.getElementById("gm-type"), cur = t.value;
+    t.innerHTML = '<option value="">All</option>' + b.types.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + "</option>").join("");
+    t.value = cur;
+  }
+  if (b.site) document.getElementById("gm-site").value = b.site;
+  let saved = ""; try { saved = localStorage.getItem("smacle-base") || ""; } catch (e) {}
+  if (saved && [...el.options].some(o => o.value === saved)) el.value = saved;
+}
+gmState().then(gmBases).then(() => gmMode(gm.hasKey ? "favorites" : "search"));
+// Compact status, the essentials of the main screen.
+let stripState = {}, stripCosts = null;
+async function strip() {
+  try {
+    const [st, rows] = await Promise.all([get("/api/state"), get("/api/instances")]);
+    stripState = { st, rows };
+  } catch (e) { return; }
+  drawStrip();
+}
+async function stripCost() {
+  try { stripCosts = await get("/api/costs"); drawStrip(); balanceCheck(stripCosts, stripState.st && stripState.st.balance_alert); } catch (e) {}
+}
+async function saveBalanceAlert() {
+  try { await act("balance-alert", { enabled: document.getElementById("ba-on").checked, hours: document.getElementById("ba-h").value }); } catch (e) {}
+  strip().then(stripCost);
+}
+// Balance pop-up: once when the balance would last less than the chosen hours (again after it recovered).
+function balanceCheck(c, ba) {
+  if (!c || !ba || !ba.enabled || c.hours_left === null || c.hours_left === undefined) return;
+  let shown = false;
+  try { shown = sessionStorage.getItem("smacle-balance-alert") === "1"; } catch (e) {}
+  if (c.hours_left >= ba.hours) { try { sessionStorage.removeItem("smacle-balance-alert"); } catch (e) {} return; }
+  if (shown || document.getElementById("balance-pop")) return;
+  try { sessionStorage.setItem("smacle-balance-alert", "1"); } catch (e) {}
+  const d = document.createElement("div");
+  d.id = "balance-pop";
+  d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center";
+  d.innerHTML = '<div style="background:var(--card); color:var(--ink); border:2px solid var(--bad); border-radius:12px; padding:20px 24px; max-width:460px">' +
+    '<h2 style="margin:0 0 8px; color:var(--bad)">Your balance is running low</h2>' +
+    "<p>At the current rate ($" + c.rate.toFixed(3) + "/hour) your balance of <b>$" + c.balance.toFixed(2) + "</b> lasts about <b>" + c.hours_left + " hours</b>.</p>" +
+    (c.auto_topup ? "<p>Auto top-up is on, so Vast.ai will charge your card.</p>"
+                  : "<p><b>Auto top-up is OFF.</b> When the balance reaches zero, Vast.ai stops your instances, also in the middle of a generation.</p>") +
+    '<p class="muted">Top up on the Vast.ai website (Billing). You can change or switch off this warning at the bottom of SMACLE Generate.</p>' +
+    '<div style="text-align:right"><button class="primary" onclick="document.getElementById(\'balance-pop\').remove()">OK</button></div></div>';
+  document.body.appendChild(d);
+}
+
+function drawStrip() {
+  const { st, rows } = stripState; if (!st) return;
+  const on = document.getElementById("ba-on"), hrs = document.getElementById("ba-h");
+  if (st.balance_alert && document.activeElement !== on && document.activeElement !== hrs) {
+    on.checked = st.balance_alert.enabled; hrs.value = st.balance_alert.hours;
+  }
+  const parts = [];
+  const t = st.tunnel;
+  const inst = rows.find(r => r.id === t.instance) || rows.find(r => r.running);
+  if (inst) parts.push("<span><b>" + esc(inst.gpu) + "</b> &middot; " + esc(inst.id) + " &middot; " + esc(inst.status) +
+                       " &middot; " + esc(inst.price) + "</span>");
+  else parts.push('<span class="bad">No running instance</span>');
+  parts.push("<span>Tunnel: <b>" + (t.open ? (t.ready ? "open" : "starting") : "closed") + "</b></span>");
+  const c = stripCosts;
+  if (c) {
+    parts.push("<span>Session: <b>$" + c.spent.toFixed(3) + "</b> &middot; balance <b>$" + c.balance.toFixed(2) + "</b>" +
+               (c.hours_left !== null ? " (about " + c.hours_left + " h)" : "") + "</span>");
+    parts.push(c.auto_topup ? "<span>Auto top-up: <b>on</b></span>"
+                            : '<span class="bad">Auto top-up: <b>OFF</b></span>');
+  }
+  const a = st.auto_stop;
+  if (!a.enabled) parts.push("<span>Auto-stop: <b>off</b></span>");
+  else {
+    const e = inst && a.instances[inst.id];
+    parts.push("<span>Auto-stop: <b>" + (e ? "idle " + e.idle_min + " of " + a.minutes + " min" : "on, " + a.minutes + " min") + "</b></span>");
+  }
+  if (st.fetch && st.fetch.last) parts.push("<span>Images: " + esc(st.fetch.last) + "</span>");
+  document.getElementById("strip").innerHTML = parts.join("");
+  document.getElementById("stripcard").style.display = "block";
+}
+load();
+strip().then(stripCost);
+setInterval(strip, 15000);
+setInterval(stripCost, 60000);
+</script>
+</body>
+</html>
+"""
+
+
+UI_PAGE = r"""<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMACLE</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:22px; margin:4px 0 2px; } h2 { font-size:16px; margin:0 0 10px; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px;
+          padding:16px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grow { flex:1 1 220px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:7px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=password], input[type=text], input[type=search] { font:inherit; padding:6px 10px; border-radius:7px;
+           border:1px solid var(--line); background:var(--bg); color:var(--ink); width:100%; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .muted { color:var(--muted); font-size:13px; }
+  .inst { border-top:1px solid var(--line); padding:12px 0; }
+  .inst:first-of-type { border-top:none; padding-top:0; }
+  .pill { font-size:12px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); }
+  .notice { border-color:var(--warn); }
+  footer { color:var(--muted); font-size:12px; margin-top:24px; border-top:1px solid var(--line); padding-top:12px; }
+  #msg { position:sticky; top:0; z-index:2; display:none; }
+  /* Fold-out sections look and behave like buttons (the little arrows were not seen as clickable). */
+  details > summary { cursor:pointer; list-style:none; display:inline-flex; align-items:center; gap:8px;
+                      padding:6px 12px; border:1px solid var(--line); border-radius:7px; background:var(--card);
+                      color:var(--ink); font-size:14px; user-select:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary::before { content:"\25B8"; color:var(--accent); font-size:15px; }
+  details[open] > summary::before { content:"\25BE"; }
+  details > summary:hover { border-color:var(--accent); }
+  details > summary .hint { color:var(--muted); font-size:12px; }
+  details[open] > summary .hint { display:none; }
+  textarea { background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:6px 8px; }
+  a { color:var(--accent); }
+  /* the model section's tick boxes half as large again (the author, 28 November 2026: clearer) */
+  #models input[type=checkbox] { width:20px; height:20px; margin:2px 4px 0 0; flex:0 0 auto; vertical-align:middle; }
+  #models .m-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-size:14px; }
+  #models .m-file { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  #models .m-src { display:inline-block; margin-top:3px; font-size:11px; padding:0 5px; border:1px solid var(--line); border-radius:99px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>SMACLE</h1>
+  <p class="sub">Surely Making Artificially Created Legends Exciting &middot; version __VERSION__ &middot; renting is done on the Vast.ai website</p>
+  <div id="msg" class="card"></div>
+
+  <section class="card" id="costs" style="display:none">
+    <div class="row"><h2 class="grow" style="margin:0">Costs</h2>
+      <span id="cost-text" class="muted"></span></div>
+    <div id="topup" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>Set-up</h2>
+    <div id="setup-body" class="muted">Checking…</div>
+  </section>
+
+  <section class="card" id="autostop">
+    <h2>Automatic stop</h2>
+    <div class="row">
+      <label class="row" style="gap:6px"><input type="checkbox" id="as-on" onchange="autoStopWarning()"> Stop instances after</label>
+      <input id="as-min" type="text" inputmode="numeric" style="width:70px">
+      <span>minutes without activity</span>
+      <span class="grow"></span>
+      <button onclick="saveAutoStop()">Save</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue, or a model
+      download. Checked every minute, only while this SMACLE window is open. Stopping ends GPU costs; storage keeps
+      costing until the instance is deleted. Anything else you do on the instance counts as idle.
+      <b>Note:</b> while an instance is stopped, someone else may rent its GPU. Starting it again
+      then has to wait until that GPU is free (Vast.ai queues the start).</p>
+    <div id="as-warn" class="bad" style="display:none; margin-top:10px; padding:10px 12px;
+         border:2px solid var(--bad); border-radius:8px; font-size:16px">
+      <b>CAREFUL: you can lose your instance for the time being!</b><br>
+      Once it is stopped, anyone can rent its GPU. You then cannot start it again until that GPU is
+      free, which can take hours. Your files stay on its disk, but you cannot use the instance meanwhile.
+      <div class="muted" style="font-size:13px; margin-top:6px">Not gone for good while your balance lasts: Vast.ai
+        starts it again by itself once the GPU is free, and nothing on it is lost. A stopped instance still costs
+        storage. If your balance runs out, Vast.ai stops your instances, and after a short grace period it deletes
+        them with everything on them, unless Vast.ai can charge a payment card saved on your account for the shortfall.</div>
+    </div>
+  </section>
+
+  <section class="card" id="extras">
+    <h2>ComfyUI extras</h2>
+    <label style="display:flex; gap:8px; align-items:flex-start"><input type="checkbox" id="r4l-on" style="margin-top:3px"
+      onchange="act('res4lyf',{enabled:this.checked})"><span>Install <b>RES4LYF</b> on the instance when it is missing
+      (extra samplers and schedulers such as res_multistep and beta57)</span></label>
+    <p class="muted" style="margin:6px 0 0">Off unless you switch it on. RES4LYF is code by other people (not part of SMACLE or
+      ComfyUI) that then runs on your instance. SMACLE always installs the same checked version (1.2.2), never a newer one
+      by itself. The first time adds a minute or so; on a ComfyUI that is already running, use "Restart ComfyUI".
+      Switching it off does not remove it from an instance.</p>
+    <div class="row" style="margin:8px 0 0"><button onclick="r4lLatest()">Look for a newer RES4LYF</button>
+      <span id="r4l-latest" class="muted" style="flex:1 1 300px"></span></div>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="gguf-on"
+      style="margin-top:3px" onchange="act('gguf',{enabled:this.checked})"><span>Install <b>ComfyUI-GGUF</b> on the instance
+      when it is missing (to use text encoders in the <b>.gguf</b> format in SMACLE Generate)</span></label>
+    <p class="muted" style="margin:6px 0 0">Off unless you switch it on. ComfyUI itself cannot read .gguf files. ComfyUI-GGUF
+      (by city96) is code by other people that then runs on your instance; SMACLE always installs the same version (of
+      12 January 2026), never a newer one by itself. With it, SMACLE Generate lists .gguf text encoders too and loads
+      them with its "CLIPLoader (GGUF)". Stability Matrix's Inference does not use it. Switching it off does not remove
+      it from an instance.</p>
+    <div class="row" style="margin:8px 0 0"><button onclick="ggufLatest()">Look for a newer ComfyUI-GGUF</button>
+      <span id="gguf-latest" class="muted" style="flex:1 1 300px"></span></div>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="samples-off"
+      style="margin-top:3px" onchange="act('remove-samples',{enabled:this.checked})"><span>Remove the template's sample
+      models (<b>SDXL Turbo</b> and <b>SD 1.5</b>) from an instance when SMACLE starts ComfyUI there</span></label>
+    <p class="muted" style="margin:6px 0 0">Off unless you switch it on. Vast.ai's ComfyUI template puts these two on every
+      new instance. Removing SDXL Turbo frees about 7 GB there; SD 1.5 is only a link into Vast.ai's image, so removing it
+      just tidies the model list. A model with the same name in your own list is never removed.</p>
+    <div class="row" style="margin-top:12px">
+      <span style="width:90px"><b>Attention</b></span>
+      <select id="attn" class="grow" onchange="saveAttention()"></select>
+      <button onclick="checkAttention()">Check instance</button>
+    </div>
+    <div class="muted" id="attn-info" style="margin-top:4px"></div>
+    <p class="muted" style="margin:4px 0 0">Applies when SMACLE starts ComfyUI; press <b>Restart ComfyUI</b> after changing it.
+      The ticker under the preview in SMACLE Generate shows which one is really in use.</p>
+  </section>
+
+
+  <section class="card">
+    <div class="row"><h2 class="grow">Your instances</h2>
+      <button onclick="refresh()">Refresh</button></div>
+    <div id="instances" class="muted">Loading…</div>
+    <pre id="comfylog" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
+    <details id="keybox" style="margin-top:10px">
+      <summary>Using SMACLE on another PC, or after reinstalling? <span class="hint">(click to open)</span></summary>
+      <p class="muted" style="margin:8px 0">Each SMACLE installation has its own key. An instance only lets in the keys it
+        knew when it was made. If you rented the instance from another PC, or before you (re)installed SMACLE, it will
+        refuse this one ("Permission denied").</p>
+      <p class="muted" style="margin:0 0 8px">Pick the instance and press "Attach SMACLE's key". Wait about half a minute,
+        then open the tunnel. You only need to do this once for each new instance that refuses.</p>
+      <div class="row"><select id="keyinst"></select>
+        <button onclick="attachKey(document.getElementById('keyinst').value)">Attach SMACLE's key</button></div>
+      <div id="key-wait" class="muted" style="display:none; margin-top:6px; font-size:14px"></div>
+    </details>
+  </section>
+
+  <section class="card" id="models">
+    <h2>Models</h2>
+    <div id="id-notice" class="warnbox" style="display:none; border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:0 0 10px">
+      <b>New:</b> after the tunnel opens, SMACLE looks up checkpoints it does not know at Civitai, by a fingerprint of the
+      file (not the file itself), so Stability Matrix and SMACLE Generate know what they are. Your Civitai token is not
+      sent with it, unless Civitai does not know a file without it. You can switch it off just below.
+      <button onclick="act('notice-seen',{name:'identify'}).then(refresh)">Got it</button></div>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="aid-on"
+      style="margin-top:3px" onchange="act('auto-identify',{enabled:this.checked})"><span>Look up checkpoints SMACLE does
+      not know at Civitai by themselves (by their fingerprint, once per file)</span></label>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="chk-dl"
+      style="margin-top:3px" onchange="act('check-downloads',{enabled:this.checked})"><span>After a download from Civitai,
+      check the file against Civitai's fingerprint. The instance reads the whole file once more, so it takes a little
+      longer; a damaged file is removed and you are told. Off by default.</span></label>
+    <p class="muted" style="margin:0 0 8px">Paste the link of a model on Civitai or Hugging Face. SMACLE looks up its size first;
+      you choose what goes to the instance. Your list stays on this PC, so a new instance gets your set back in one go.</p>
+    <div class="row">
+      <input class="grow" id="m-link" type="text" placeholder="https://civitai.com/models/… or https://huggingface.co/…/blob/…">
+      <button class="primary" onclick="addModel()">Look up and add</button>
+    </div>
+    <details id="m-details" style="margin-top:10px">
+      <summary id="m-summary">Your model list <span class="hint">(click to open)</span></summary>
+      <div class="row" style="margin:8px 0 0">
+        <input id="m-search" class="grow" type="search" placeholder="Find in your list: name, file name, base model, type or site"
+          title="Shows only the models that contain all these words; Select all and Deselect all then work on those" oninput="mSearchSet(this.value)"></div>
+      <div class="row" style="margin:8px 0 0">
+        <button title="Ticks every model that is not on the instance yet (with Show: all, also the ones that are; nothing is downloaded twice)" onclick="mSelectAll(true)">Select all</button>
+        <button onclick="mSelectAll(false)">Deselect all</button>
+        <span class="grow" style="flex-basis:0"></span><label class="muted">Show
+          <select id="m-filter" style="width:auto" onchange="mFilterSet(this.value)">
+            <option value="all">all</option>
+            <option value="on">on the instance</option>
+            <option value="off">not on the instance</option>
+          </select></label>
+        <label class="muted">From
+          <select id="m-from" style="width:auto" onchange="mFromSet(this.value)">
+            <option value="all">all sites</option>
+            <option value="civitai">Civitai</option>
+            <option value="hf">Hugging Face</option>
+            <option value="web">other links</option>
+          </select></label>
+        <label class="muted">Sort
+          <select id="m-sort" style="width:auto" onchange="mSortSet(this.value)">
+            <option value="status">on the instance and ticked first</option>
+            <option value="size">size, biggest first</option>
+            <option value="type">type</option>
+            <option value="typesize">type, then size</option>
+          </select></label></div>
+      <div style="margin:6px 0 0" id="m-sets-row">
+       <div class="row">
+        <label class="muted">Sets <select id="m-set" style="width:auto" onchange="mSetChosen=this.value; renderSets(mState)"></select></label>
+        <button id="m-set-tick" title="Ticks exactly the models of this set" onclick="act('models-set-apply',{name:mSetChosen}).then(loadModels)">Tick this set</button>
+        <button id="m-set-change" title="Choose the models of this set yourself, also the ones on the instance" onclick="mEditStart()">Change this set</button>
+        <button id="m-set-del" onclick="if(confirm('Delete the set &quot;' + mSetChosen + '&quot;? Your models and ticks stay as they are.')) act('models-set-delete',{name:mSetChosen}).then(loadModels)">Delete set</button></div>
+       <div class="row" style="margin:6px 0 0">
+        <label class="muted" title="On a new instance the models of this set are ticked by themselves; downloading stays your own click. Only one set can be the default: choosing it here takes it away from the other set.">
+          <input type="checkbox" id="m-set-std" onchange="act('models-set-standard',{name:mSetChosen,on:this.checked}).then(loadModels,loadModels)"> Default set for new instances<span id="m-set-std-now"></span></label>
+        <span class="grow" style="flex-basis:0"></span>
+        <input id="m-set-name" maxlength="40" placeholder="Name for a new set" style="width:180px">
+        <button onclick="mSetSave()" title="Saves the ticked models and the ones already on this instance under this name">Save as set</button></div></div>
+      <div class="row" id="m-set-edit" style="display:none; margin:6px 0 0; padding:6px 10px; border:1px solid var(--line); border-radius:6px">
+        <span class="grow" id="m-set-edit-text" style="flex-basis:100%"></span>
+        <button class="primary" onclick="mEditSave(false)">Save</button>
+        <input id="m-set-edit-name" maxlength="40" placeholder="or a new name" style="width:160px">
+        <button onclick="mEditSave(true)">Save as new set</button>
+        <button onclick="mEditStop()">Cancel</button></div>
+      <div id="m-undo" style="display:none; margin-top:8px; padding:6px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px"></div>
+      <div id="m-list" style="margin-top:8px" class="muted">Loading…</div>
+    </details>
+    <div class="row" style="margin-top:8px">
+      <span class="grow muted" id="m-sum"></span>
+      <button onclick="say('Asking Civitai…','ok'); act('models-updates').then(loadModels)">Check for updates</button>
+      <button onclick="act('models-check').then(loadModels)">Check instance</button>
+      <a href="/api/models/export" download><button>Export list</button></a>
+      <button title="Stops every download on the instance, also ones from before a SMACLE restart"
+        onclick="if(confirm('Stop all downloads on the instance and remove their partial files?')) act('models-stop-all').then(loadModels)">Stop all downloads</button>
+      <button class="primary" id="m-go" onclick="downloadModels()">Download selected to instance</button>
+    </div>
+    <details style="margin-top:10px">
+      <summary>Tokens for Civitai and Hugging Face <span class="hint">(click to open)</span></summary>
+      <div class="row" style="margin-top:8px">
+        <span style="width:120px">Civitai: <b id="tok-civitai"></b></span>
+        <input class="grow" id="tok-civitai-in" type="password" placeholder="Paste your Civitai API key (Civitai: Account settings > API Keys)">
+        <button onclick="saveTok('civitai')">Save</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span style="width:120px">Hugging Face: <b id="tok-hf"></b></span>
+        <input class="grow" id="tok-hf-in" type="password" placeholder="Paste a Hugging Face read token (Settings > Access Tokens)">
+        <button onclick="saveTok('hf')">Save</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span style="width:120px">Civitai site:</span>
+        <select id="civ-site" class="grow" onchange="act('civitai-site',{site:this.value})">
+          <option value="civitai.com">civitai.com</option><option value="civitai.green">civitai.green</option>
+          <option value="civitai.red">civitai.red</option></select>
+      </div>
+      <p class="muted">Civitai: many models need a key. Hugging Face: only for gated models. Stored only on this PC. For a download SMACLE hands it to the instance over the private SSH connection;
+        it never appears in a command or in terminal.txt. Save an empty field to remove a token.</p>
+    </details>
+    <details style="margin-top:6px">
+      <summary>Import models: your exported list, your old download script, or links <span class="hint">(click to open)</span></summary>
+      <p class="muted" style="margin:8px 0 6px">Choose the file: a list you exported with <b>Export list</b> (<b>smacle-models.conf</b>), your old <b>download-models.sh</b> or a <b>models.conf</b>,
+        or paste text that contains Civitai or Hugging Face links. SMACLE picks out the models and looks each one up.
+        Extras such as custom nodes are skipped.</p>
+      <div class="row"><input type="file" id="m-file" onchange="readImportFile(this.files[0])"></div>
+      <textarea id="m-import" rows="4" style="width:100%; margin-top:8px; font:12px monospace"
+        placeholder="…or drag the file onto this box, or paste its text here"
+        ondragover="event.preventDefault()" ondrop="event.preventDefault(); readImportFile(event.dataTransfer.files[0])"></textarea>
+      <button onclick="importModels()">Import</button>
+      <div id="m-import-result" style="margin-top:6px"></div>
+    </details>
+  </section>
+
+  <section class="card" id="advanced">
+    <h2>Advanced</h2>
+    <p class="muted" style="margin:0 0 10px">For when you want to see more of what goes on. Nothing here is needed for normal use.</p>
+    <div class="row">
+      <a href="/logs" target="_blank" rel="noopener"><button>Open the logs</button></a>
+      <span class="muted grow">Every log on one page, each in its own box: SMACLE on this PC, and ComfyUI, the services and
+        the start of the instance. Opens in a new tab.</span>
+    </div>
+  </section>
+
+  <footer>__DISCLAIMER__ __KOFI__</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+// A tab left open from an earlier SMACLE start talks to the new SMACLE with an old key, so its
+// buttons would fail. As soon as it notices the restart, it reloads itself.
+const SESSION = "__SESSION__";
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await _fetch(...args);
+  const now = r.headers.get("X-Smacle-Session");
+  if (now && now !== SESSION) { location.reload(); throw new Error("SMACLE was restarted; reloading this page…"); }
+  return r;
+};
+let state = {};
+
+function say(text, kind) {
+  const m = document.getElementById("msg");
+  m.innerHTML = '<span class="' + (kind || "") + '">' + esc(text) + "</span>";
+  m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 9000);
+  const kb = document.getElementById("keybox");
+  if (kb && kind === "bad" && String(text).indexOf("Attach SMACLE's key") >= 0) kb.open = true;
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+async function get(path) {
+  const r = await fetch(path); const j = await r.json();
+  if (!j.ok) throw new Error(j.error); return j.result;
+}
+async function act(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN },
+    body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!j.ok) { say(j.error, "bad"); throw new Error(j.error); }
+  if (typeof j.result === "string") say(j.result, "ok");
+  return j.result;
+}
+
+const VAST_KEYS_URL = "https://cloud.vast.ai/manage-keys/";   // docs.vast.ai/guides/reference/api-keys
+function renderSetup(s) {
+  const el = document.getElementById("setup-body");
+  let h = "";
+  if (s.key_in_project_folder)
+    h += '<p class="bad">There is a vast_api_key.txt in the project folder, which may be shared. Move or delete it first.</p>';
+  h += '<div class="row" style="margin-bottom:10px"><span class="grow">Vast.ai API key: ' +
+       (s.api_key ? '<b class="ok">set</b>' : '<b class="warn">not set yet</b>') + "</span></div>";
+  if (!s.api_key) {
+    h += '<p class="muted">Create an API key on Vast.ai\'s <a href="' + VAST_KEYS_URL + '" target="_blank" rel="noopener">Keys page &#8599;</a> ' +
+         '(sign in, then "API Keys", "+New"), copy it and paste it here. It is stored only on this PC, never in the project folder.</p>' +
+         '<div class="row"><input class="grow" id="key" type="password" placeholder="Paste your Vast.ai API key">' +
+         '<button class="primary" onclick="saveKey()">Save key</button></div>';
+  }
+  h += '<div class="row" style="margin-top:10px"><span class="grow">SMACLE\'s SSH key (for the private tunnel): ' +
+       (s.ssh_key ? '<b class="ok">ready</b>' : '<b class="warn">not created yet</b>') +
+       ' <a href="' + VAST_KEYS_URL + '" target="_blank" rel="noopener" style="font-size:12px" ' +
+       'title="Vast.ai\'s Keys page, where SMACLE\'s SSH key appears under SSH Keys">see it on Vast.ai &#8599;</a></span>' +
+       (s.api_key ? '<button onclick="act(\'ssh-setup\').then(refresh)">' + (s.ssh_key ? "Check on Vast.ai" : "Create and register") + "</button>" : "") +
+       "</div>";
+  if (!s.ssh_tools)
+    h += '<p class="bad">ssh and ssh-keygen were not found. ' + esc(s.ssh_hint || "") + '</p>';
+  el.className = ""; el.innerHTML = h;
+}
+function renderAutoStop(a) {
+  const on = document.getElementById("as-on"), mins = document.getElementById("as-min");
+  if (document.activeElement !== mins && document.activeElement !== on) {
+    on.checked = a.enabled; mins.value = a.minutes;
+    autoStopWarning();
+  }
+}
+function autoStopWarning() {
+  document.getElementById("as-warn").style.display =
+    document.getElementById("as-on").checked ? "block" : "none";
+}
+async function saveAutoStop() {
+  const on = document.getElementById("as-on").checked;
+  if (on && !(state.auto_stop && state.auto_stop.enabled) && !confirm(
+      "ARE YOU SURE?\n\n" +
+      "Once stopped, anyone can rent its GPU. Starting again then waits until it is free, " +
+      "which can take hours. Your files stay safe.\n\n" +
+      "Switch automatic stop ON?")) return;
+  await act("auto-stop", { enabled: on, minutes: document.getElementById("as-min").value });
+  refresh();
+}
+async function saveKey() {
+  const v = document.getElementById("key").value;
+  await act("save-key", { key: v }); refresh();
+}
+
+async function r4lLatest() {
+  const el = document.getElementById("r4l-latest");
+  el.textContent = "Asking GitHub…";
+  let r;
+  try { r = await act("res4lyf-latest"); } catch (e) { el.textContent = ""; return; }
+  const short = x => x.slice(0, 7);
+  let h = "Newest on GitHub: <b>" + short(r.latest) + "</b>" + (r.date ? " (" + esc(r.date) + ")" : "") +
+          (r.message ? ", \u201c" + esc(r.message) + "\u201d" : "") +
+          ' <a href="' + esc(r.page) + '" target="_blank" rel="noopener">changes &#8599;</a>. ';
+  if (r.using !== r.checked)
+    h += "SMACLE uses a newer version you chose (" + short(r.using) + "). " +
+         '<button onclick="act(\'res4lyf-use\',{newest:false}).then(r4lLatest)">Back to the checked version (1.2.2)</button>';
+  else if (r.latest === r.checked)
+    h += "That is the version SMACLE checked (1.2.2): nothing newer.";
+  else
+    h += "SMACLE uses the checked version (1.2.2, " + short(r.checked) + ") and never updates by itself. " +
+         '<button onclick="if(confirm(\'Use RES4LYF\\\'s newest version instead?\\n\\nIt is code by other people that SMACLE has not checked; ' +
+         'it may not work with your ComfyUI. You can go back to the checked version here at any time.\')) ' +
+         'act(\'res4lyf-use\',{newest:true}).then(r4lLatest)">Use the newest instead</button>';
+  el.innerHTML = h;
+}
+// 0.86.0: the same for ComfyUI-GGUF; its own version is the newest on GitHub when it was chosen (12 January 2026)
+async function ggufLatest() {
+  const el = document.getElementById("gguf-latest");
+  el.textContent = "Asking GitHub…";
+  let r;
+  try { r = await act("gguf-latest"); } catch (e) { el.textContent = ""; return; }
+  const short = x => x.slice(0, 7);
+  let h = "Newest on GitHub: <b>" + short(r.latest) + "</b>" + (r.date ? " (" + esc(r.date) + ")" : "") +
+          (r.message ? ", \u201c" + esc(r.message) + "\u201d" : "") +
+          ' <a href="' + esc(r.page) + '" target="_blank" rel="noopener">changes &#8599;</a>. ';
+  if (r.using !== r.pinned)
+    h += "SMACLE uses a newer version you chose (" + short(r.using) + "). " +
+         '<button onclick="act(\'gguf-use\',{newest:false}).then(ggufLatest)">Back to SMACLE\'s version</button>';
+  else if (r.latest === r.pinned)
+    h += "That is the version SMACLE installs: nothing newer.";
+  else
+    h += "SMACLE installs its own version (" + short(r.pinned) + ") and never updates by itself. " +
+         '<button onclick="if(confirm(\'Use ComfyUI-GGUF\\\'s newest version instead?\\n\\nIt is code by other people that SMACLE has not tried; ' +
+         'it may not work with your ComfyUI. You can go back to SMACLE\\\'s version here at any time.\')) ' +
+         'act(\'gguf-use\',{newest:true}).then(ggufLatest)">Use the newest instead</button>';
+  el.innerHTML = h;
+}
+async function attachKey(id) {
+  if (!id) { say("There is no running instance to attach the key to.", "bad"); return; }
+  try { await act("attach-key", { id: id }); } catch (e) { return; }
+  say("SMACLE's key is attached to this instance. Wait about half a minute before opening the tunnel.", "ok");
+  // a visible countdown: half a minute feels long without one
+  const box = document.getElementById("key-wait");
+  clearInterval(attachKey.timer);
+  let left = 30;
+  const tick = () => {
+    box.innerHTML = left > 0
+      ? "Vast.ai is putting the key on the instance… <b>" + left + "</b> s"
+      : '<span class="ok">Ready: open the tunnel now.</span>';
+    left--;
+    if (left < -1) clearInterval(attachKey.timer);
+  };
+  box.style.display = "block"; tick();
+  attachKey.timer = setInterval(tick, 1000);
+}
+async function stopInstance(id) {
+  if (!confirm("Stop this instance?\n\n" +
+               "- The GPU costs stop. Storage keeps costing until the instance is deleted.\n" +
+               "- Everything on it stops, also a generation or download that is still running.\n" +
+               "- While it is stopped, someone else may rent its GPU. Starting it again then has to wait until " +
+               "that GPU is free (Vast.ai queues the start).")) return;
+  try { await act("stop", { id: id }); } catch (e) {}
+  refresh();
+}
+function idleText(id) {
+  const a = state.auto_stop, e = a.instances[id];
+  if (!e) return "Auto-stop: active (or not checked yet).";
+  return "Auto-stop: idle for " + e.idle_min + " min" + (e.comfy ? "" : " (ComfyUI not running)") +
+         ", stops at " + a.minutes + " min.";
+}
+function waitText(t, id) {
+  const c = t.comfy;
+  if (c === "notemplate")
+    return '<span class="bad">This instance does not run Vast.ai\'s ComfyUI template (the template named "ComfyUI", ' +
+           'image vastai/comfy). SMACLE works with that template only: rent an instance with it.</span> ';
+  if (c === "crashed")
+    return '<span class="bad">' + esc(t.problem || "ComfyUI stopped while starting.") + '</span> ';
+  if (t.timeout)
+    return '<span class="bad">ComfyUI did not answer within 3 minutes.</span> ' +
+           '<button onclick="act(\'tunnel-open\',{id:\'' + id + '\'}).then(refresh)">Try again</button> ';
+  if (c === "provisioning")
+    return '<span class="muted">The instance is still setting itself up (first start: installing and downloading, ' +
+           'can take several minutes). ComfyUI starts by itself after that; SMACLE keeps checking.</span> ';
+  if (c === "failed")
+    return '<span class="bad">Starting ComfyUI failed.</span> ';
+  const what = c === "started" ? "ComfyUI is starting on the instance (usually under a minute)…"
+             : c === "already" ? "ComfyUI is running; connecting…" : "Checking ComfyUI on the instance…";
+  return '<span class="muted">' + what + '</span> ';   // the log button is in the row already
+}
+async function comfyLog(id) {
+  const r = await act("comfy-log", { id });
+  const box = document.getElementById("comfylog");
+  box.textContent = r.log; box.style.display = "block";
+}
+function renderInstances(rows, t) {
+  const el = document.getElementById("instances");
+  const ks = document.getElementById("keyinst");
+  if (ks) { const keep = ks.value;
+    ks.innerHTML = rows.filter(i => i.running && i.ssh).map(i => '<option value="' + esc(i.id) + '">' + esc(i.gpu) +
+      ' &middot; instance ' + esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + '</option>').join("");
+    if (keep) ks.value = keep; }
+  if (!rows.length) { el.className = "muted"; el.textContent = "You have no instances. Rent one on the Vast.ai website, then press Refresh."; return; }
+  el.className = "";
+  el.innerHTML = rows.map(i => {
+    const tunnelHere = t.open && t.instance === i.id;
+    let tunnel = "";
+    if (i.running && i.ssh) {
+      tunnel = tunnelHere
+        ? (t.ready ? '<a href="/generate" target="_blank"><button class="primary">Open SMACLE Generate</button></a> ' +
+                    '<span class="muted">or ComfyUI itself:</span> <a href="' + t.url + '" target="_blank">' + t.url + '</a> ' : waitText(t, i.id)) +
+          '<button onclick="act(\'tunnel-close\').then(refresh)">Close tunnel</button>' +
+          '<button onclick="comfyLog(\'' + i.id + '\')">Show ComfyUI log</button>' +
+          '<button title="Stop and start ComfyUI on the instance, e.g. after installing a Python package" onclick="act(\'comfy-restart\',{id:\'' + i.id + '\'}).then(refresh)">Restart ComfyUI</button>' +
+          (state.attention_used ? ' <span class="muted" title="What ComfyUI itself says in its log on the instance">Attention in use: <b>' +
+                                  esc(state.attention_used) + '</b></span>' : '')
+        : '<button class="primary" onclick="openTunnel(\'' + i.id + '\', this)">Open tunnel to ComfyUI</button>';
+    } else if (i.running) {
+      tunnel = '<span class="muted">No SSH on this instance yet (still starting, or the template lacks SMACLE\'s SSH set-up).</span>';
+    }
+    return '<div class="inst">' +
+      '<div class="row"><b class="grow">' + esc(i.gpu) + ' &middot; instance ' + esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + '</b>' +
+      '<span class="pill ' + (i.running ? "ok" : "muted") + '">' + esc(i.status) + '</span><span class="muted">' + esc(i.price) + '</span></div>' +
+      '<div class="row" style="margin-top:8px">' + tunnel + '</div>' +
+      ('<label class="muted" style="display:flex; gap:6px; align-items:center; margin-top:8px" title="Opt-in. ' +
+        'When SMACLE starts and this instance is running, SMACLE opens the tunnel and shows SMACLE Generate. A stopped ' +
+        'instance is never started by itself.">' +
+        '<input type="checkbox" ' + (state.autostart === i.id ? "checked" : "") + ' onchange="act(\'autostart\',{id:this.checked?\'' +
+        i.id + '\':null}).then(refresh)"> When SMACLE starts, go straight to SMACLE Generate with this instance</label>') +
+      (i.running && state.auto_stop && state.auto_stop.enabled
+        ? '<div class="muted" style="margin-top:6px">' + idleText(i.id) + '</div>' : "") +
+      '<div class="row" style="margin-top:8px">' +
+        (i.on_way ? '<span class="muted">Vast.ai is ' + esc(i.on_way) + ' this instance; that can take a few minutes. ' +
+                    'This list refreshes by itself.</span>'
+         : i.running ? '<button onclick="stopInstance(\'' + i.id + '\')">Stop instance</button>'
+                   : '<button onclick="act(\'start\',{id:\'' + i.id + '\'}).then(refresh)">Start instance</button>') +
+        (i.running && i.ssh ? '<button onclick="fetchHome(\'' + i.id + '\')">Bring images home</button>' +
+                              '<button onclick="outputs(\'' + i.id + '\')">Delete images on instance</button>' : "") +
+        '<div style="flex-basis:100%; display:flex; justify-content:flex-end">' +    // always its own line: same place for every kind
+          '<button class="danger" onclick="destroy(\'' + i.id + '\')">Delete instance</button></div>' +
+      '</div></div>';
+  }).join("");
+}
+
+async function openTunnel(id, btn) {
+  // The first time per instance SMACLE looks at it over SSH before the tunnel opens: say so, it can take a while.
+  if (btn) { btn.disabled = true; btn.textContent = "Opening…"; }
+  say("Opening the tunnel. SMACLE first checks the instance over SSH; that usually takes a few seconds, " +
+      "but can take up to a minute.", "ok");
+  try { await act("tunnel-open", { id }); } catch (e) { if (btn) { btn.disabled = false; btn.textContent = "Open tunnel to ComfyUI"; } }
+  refresh();
+}
+async function fetchHome(id) {
+  say("Bringing images home…", "ok");
+  await act("outputs-fetch", { id }); refresh();
+}
+async function outputs(id) {
+  const info = await act("outputs-info", { id });
+  if (!info.files) { say("There are no generated images on this instance.", "ok"); return; }
+  if (confirm(info.files + " generated file(s), about " + info.mb + " MB, are on the instance.\n\nDelete them there WITHOUT bringing them home first? Images that are not on this PC yet are lost. Files on this PC are not touched."))
+    await act("outputs-delete", { id });
+}
+async function destroy(id) {
+  // First: what is on the instance, and what should a next instance get back?
+  const box = document.createElement("div");
+  box.id = "destroy-pop";
+  box.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center";
+  box.innerHTML = '<div class="card" style="max-width:680px; width:94%; max-height:86vh; overflow:auto; margin:0">' +
+    "<h2>Delete instance " + esc(id) + "</h2><p class=\"muted\">Looking at the models on the instance…</p></div>";
+  document.body.appendChild(box);
+  let inv = { known: [], unknown: [] };
+  try { inv = await act("models-inventory", { id }); } catch (e) { /* instance not reachable: still allow deleting */ }
+  const row = (f, i, kind, checked) => '<label class="row" style="margin:2px 0; gap:6px"><input type="checkbox" data-kind="' + kind +
+    '" data-i="' + i + '"' + (checked ? " checked" : "") + '><span class="grow">' + esc(f.name || f.filename) +
+    ' <span class="muted">' + esc(f.category) + " &middot; " + gbs(f.size) + "</span></span></label>";
+  box.firstChild.innerHTML = "<h2>Delete instance " + esc(id) + "</h2>" +
+    '<p>This permanently deletes the instance and its disk. Before that: choose what a <b>next</b> instance should get back.</p>' +
+    (inv.known.length ? "<h2 style=\"margin-top:12px\">In your model list</h2><p class=\"muted\" style=\"margin:0 0 4px\">Ticked = downloaded again with one click on a new instance.</p>" +
+      inv.known.map((f, i) => row(f, i, "known", f.selected)).join("") : "") +
+    (inv.unknown.length ? "<h2 style=\"margin-top:12px\">Not in your list (downloaded another way)</h2><p class=\"muted\" style=\"margin:0 0 4px\">" +
+      "Ticked = SMACLE fingerprints the file and looks it up on Civitai; found ones go into your list. Takes a few seconds per GB.</p>" +
+      inv.unknown.map((f, i) => row(f, i, "unknown", false)).join("") : "") +
+    (!inv.known.length && !inv.unknown.length ? '<p class="muted">No model files found on the instance (or it could not be reached).</p>' : "") +
+    '<p style="margin-top:14px">Type the instance number to confirm:</p><input id="destroy-num" type="text" style="width:160px">' +
+    '<div class="row" style="margin-top:12px"><span class="grow muted" id="destroy-msg"></span>' +
+    '<button onclick="document.getElementById(\'destroy-pop\').remove()">Cancel</button>' +
+    '<button class="danger" id="destroy-go">Save choices and delete instance</button></div>';
+  document.getElementById("destroy-go").onclick = async () => {
+    const typed = document.getElementById("destroy-num").value, msg = document.getElementById("destroy-msg");
+    if (typed.trim() !== String(id)) { msg.innerHTML = '<span class="bad">The number does not match.</span>'; return; }
+    const checks = [...box.querySelectorAll("input[type=checkbox]")];
+    const keep = checks.filter(c => c.dataset.kind === "known" && c.checked).map(c => inv.known[+c.dataset.i].id);
+    const adopt = checks.filter(c => c.dataset.kind === "unknown" && c.checked).map(c => inv.unknown[+c.dataset.i]);
+    try {
+      if (inv.known.length) await act("models-keep", { ids: inv.known.map(f => f.id), keep });
+      if (adopt.length) {
+        msg.textContent = "Fingerprinting " + adopt.length + " file(s) and asking Civitai…";
+        const r = await act("models-adopt", { id, files: adopt });
+        if (r.unknown.length && !confirm("Not found on Civitai, so they cannot come back automatically:\n\n" + r.unknown.join("\n") + "\n\nDelete the instance anyway?")) return;
+      }
+      msg.textContent = "Deleting…";
+      await act("destroy", { id, confirm: typed });
+      box.remove(); refresh(); loadModels();
+    } catch (e) { msg.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; }
+  };
+}
+
+async function refresh() {
+  try {
+    state = await get("/api/state");
+    renderSetup(state.setup);
+    renderAutoStop(state.auto_stop);
+    { const r = document.getElementById("r4l-on"); if (document.activeElement !== r) r.checked = state.res4lyf; }
+    { const g = document.getElementById("gguf-on"); if (document.activeElement !== g) g.checked = state.gguf; }
+    { const so = document.getElementById("samples-off"); if (document.activeElement !== so) so.checked = state.remove_samples; }
+    { const c = document.getElementById("chk-dl"); if (document.activeElement !== c) c.checked = state.check_downloads; }
+    { const a = document.getElementById("aid-on"); if (document.activeElement !== a) a.checked = state.auto_identify;
+      document.getElementById("id-notice").style.display = state.identify_notice_seen ? "none" : "block"; }
+    renderAttention();
+    { const cs = document.getElementById("civ-site"); if (document.activeElement !== cs && state.civitai_site) cs.value = state.civitai_site; }
+    if (!state.disclaimer_accepted) showDisclaimer();
+    if (!state.setup.api_key) { document.getElementById("instances").textContent = "Set your API key first."; return; }
+    const rows = await get("/api/instances");
+    renderInstances(rows, state.tunnel);
+    if (state.tunnel.open && !state.tunnel.ready && !state.tunnel.timeout) setTimeout(refresh, 3000);
+  } catch (e) { say(e.message, "bad"); }
+}
+async function costs() {
+  if (!state.setup || !state.setup.api_key) return;
+  try {
+    const c = await get("/api/costs");
+    document.getElementById("costs").style.display = "block";
+    document.getElementById("cost-text").innerHTML =
+      "Spent since SMACLE started (" + c.minutes + " min): <b>$" + c.spent.toFixed(3) + "</b>" +
+      " &middot; running now: <b>$" + c.rate.toFixed(3) + "/hour</b>" +
+      " &middot; balance: $" + c.balance.toFixed(2);
+    const t = document.getElementById("topup"), card = document.getElementById("costs");
+    const left = c.hours_left === null ? "" : " At the current rate your balance lasts about <b>" + c.hours_left + " hours</b>.";
+    if (c.auto_topup) {
+      card.style.borderColor = "";
+      t.innerHTML = '<b class="ok">Auto top-up: ON</b> <span class="muted">(Vast.ai charges your card when the balance gets low.)</span>' + left;
+    } else {
+      const urgent = c.hours_left !== null && c.hours_left < 3;
+      card.style.borderColor = "var(--bad)";
+      t.innerHTML = '<b class="bad" style="font-size:16px">Auto top-up: OFF</b><br>' +
+        (urgent ? '<b class="bad">Your balance runs out soon.</b> ' : "") +
+        "When your balance reaches zero, Vast.ai <b>stops your instances</b>, also in the middle of a generation. " +
+        (c.card_saved ? "After a short grace period your saved card is charged for any negative balance."
+                      : "After a short grace period, <b>instances and their data are deleted</b>, because no card is saved.") +
+        left + (c.alert_on ? ' <span class="muted">Your low-balance e-mail alert is set at $' + esc(c.alert_at) + ".</span>" : "");
+    }
+    balanceCheck(c, state.balance_alert);
+  } catch (e) { /* costs are a convenience; never block the screen */ }
+}
+// Balance pop-up: once when the balance would last less than the chosen hours (again after it recovered).
+function balanceCheck(c, ba) {
+  if (!c || !ba || !ba.enabled || c.hours_left === null || c.hours_left === undefined) return;
+  let shown = false;
+  try { shown = sessionStorage.getItem("smacle-balance-alert") === "1"; } catch (e) {}
+  if (c.hours_left >= ba.hours) { try { sessionStorage.removeItem("smacle-balance-alert"); } catch (e) {} return; }
+  if (shown || document.getElementById("balance-pop")) return;
+  try { sessionStorage.setItem("smacle-balance-alert", "1"); } catch (e) {}
+  const d = document.createElement("div");
+  d.id = "balance-pop";
+  d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center";
+  d.innerHTML = '<div style="background:var(--card); color:var(--ink); border:2px solid var(--bad); border-radius:12px; padding:20px 24px; max-width:460px">' +
+    '<h2 style="margin:0 0 8px; color:var(--bad)">Your balance is running low</h2>' +
+    "<p>At the current rate ($" + c.rate.toFixed(3) + "/hour) your balance of <b>$" + c.balance.toFixed(2) + "</b> lasts about <b>" + c.hours_left + " hours</b>.</p>" +
+    (c.auto_topup ? "<p>Auto top-up is on, so Vast.ai will charge your card.</p>"
+                  : "<p><b>Auto top-up is OFF.</b> When the balance reaches zero, Vast.ai stops your instances, also in the middle of a generation.</p>") +
+    '<p class="muted">Top up on the Vast.ai website (Billing). You can change or switch off this warning at the bottom of SMACLE Generate.</p>' +
+    '<div style="text-align:right"><button class="primary" onclick="document.getElementById(\'balance-pop\').remove()">OK</button></div></div>';
+  document.body.appendChild(d);
+}
+// ---- First start: the disclaimer, once per installation ----
+function showDisclaimer() {
+  if (document.getElementById("disclaimer-pop")) return;
+  const d = document.createElement("div");
+  d.id = "disclaimer-pop";
+  d.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:30; display:flex; align-items:center; justify-content:center";
+  d.innerHTML = '<div class="card" style="max-width:560px; margin:0; border:2px solid var(--warn)">' +
+    '<h2 style="font-size:18px">Before you start</h2>' +
+    '<h3 style="font-size:15px; margin:12px 0 4px">Disclaimer</h3>' +
+    "<p>SMACLE is provided <b>\"as is\"</b>, without warranty of any kind.</p>" +
+    "<p>You, the end user, are <b>solely responsible</b> for your actions, your input and your output, including " +
+    "<b>all costs on your Vast.ai account</b> and anything you generate. The authors accept no liability of any kind.</p>" +
+    "<p>Your use of Vast.ai is governed by Vast.ai's own terms of service. SMACLE is an independent tool and is not " +
+    "affiliated with or endorsed by Vast.ai.</p>" +
+    "<p>SMACLE is not an official Stability Matrix product; it is its own program, to be used by itself as a simple text-to-image tool (SMACLE Generate), and built so that Stability Matrix's Inference can use it through a package of its own, which does not exist yet.</p>" +
+    '<p class="muted">This disclaimer also stays at the bottom of every SMACLE screen.</p>' +
+    '<div style="margin:14px 0; padding:10px 12px; border:2px solid var(--warn); border-radius:8px">' +
+    '<h2 style="font-size:16px; margin:0 0 6px; color:var(--warn)">&#9888; LIVE PREVIEW: IMAGES THAT CHANGE</h2>' +
+    "<p style=\"margin:0\">While an image is made, SMACLE Generate shows a <b>live preview that keeps changing</b>. " +
+    "If fast-changing or flashing images bother you, set <b>Live preview</b> under the image to <b>off</b>. " +
+    "It is calm by default, and off when your system is set to reduce animations.</p></div>" +
+    '<h3 style="font-size:15px; margin:12px 0 4px">Where your images go</h3>' +
+    '<p style="margin:0 0 6px">Your images are saved on this PC, in this folder. You can change it later in SMACLE Generate, ' +
+    'under <b>Where your images go</b>.</p>' +
+    '<input id="first-folder" spellcheck="false" style="width:100%" title="A full folder path on this PC">' +
+    '<p class="muted">You see this window once per installation. SMACLE is free; if you like it, you can support ' +
+    'its author on <a href="https://ko-fi.com/thetekknician" target="_blank" rel="noopener">Ko-fi &#8599;</a>.</p>' +
+    '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
+  document.body.appendChild(d);
+  const folder = document.getElementById("first-folder");
+  folder.value = state.outputs_folder || "";
+  document.getElementById("disclaimer-ok").onclick = async () => {
+    const chosen = folder.value.trim();
+    if (chosen && chosen !== state.outputs_folder) {
+      try { await act("outputs-folder", { folder: chosen }); } catch (e) { return; }   // a folder SMACLE cannot use: say so, stay open
+    }
+    try { await act("accept-disclaimer"); } catch (e) { return; }
+    d.remove(); state.disclaimer_accepted = true;
+  };
+}
+// ---- Attention choice ----
+let attnHave = null;
+function renderAttention() {
+  const el = document.getElementById("attn");
+  if (document.activeElement === el) return;
+  const a = state.attentions;
+  el.innerHTML = Object.keys(a).map(k => '<option value="' + k + '">' + esc(a[k][0]) +
+    (attnHave && a[k][2] ? (attnHave[k] ? " (installed)" : " (not installed)") : "") + "</option>").join("");
+  el.value = state.attention;
+  let info = esc(a[state.attention][1]);
+  if (attnHave && !attnHave[state.attention])
+    info += ' <span class="warn">Not installed on this instance: ComfyUI would start with its default.</span>' +
+            (state.attention === "sage" ? ' <button onclick="installSage()">Install SageAttention 1.0.6</button>' : "");
+  document.getElementById("attn-info").innerHTML = info;
+}
+async function saveAttention() {
+  try { await act("attention", { choice: document.getElementById("attn").value }); } catch (e) {}
+  document.getElementById("attn").blur(); refresh();
+}
+async function checkAttention() {
+  say("Looking at the instance…", "ok");
+  try { attnHave = await act("attention-check"); } catch (e) { return; }
+  renderAttention();
+}
+async function installSage() {
+  say("Installing SageAttention on the instance… (up to a minute)", "ok");
+  try { await act("install-sage"); attnHave = await act("attention-check"); } catch (e) {}
+  renderAttention();
+}
+// ---- Models card ----
+let mState = null, mChecked = false, mTimer = null, mShowAll = false, mOpenedOnce = false;
+let mSort = "status"; try { mSort = localStorage.getItem("smacle-model-sort") || "status"; } catch (e) {}
+function mSortSet(v) { mSort = v; try { localStorage.setItem("smacle-model-sort", v); } catch (e) {} loadModels(); }
+let mFilter = "all"; try { mFilter = localStorage.getItem("smacle-model-filter") || "all"; } catch (e) {}
+const mSeenAsked = new Set();
+let mSetChosen = "", mSetKey = "";
+function renderSets(s) {
+  const sets = (s && s.sets) || [], sel = document.getElementById("m-set");
+  if (!sets.some(x => x.name === mSetChosen)) mSetChosen = ((sets.find(x => x.standard) || sets[0]) || {}).name || "";
+  const key = JSON.stringify(sets);                      // rebuilt only when something changed (keeps an open list open)
+  if (key !== mSetKey) {
+    mSetKey = key;
+    sel.innerHTML = sets.length ? sets.map(x => '<option value="' + esc(x.name) + '">' + esc(x.name) + " (" + x.count +
+      " model" + (x.count === 1 ? "" : "s") + (x.standard ? ", default" : "") + ")</option>").join("")
+      : '<option value="">no sets yet</option>';
+  }
+  sel.value = mSetChosen;
+  const cur = sets.find(x => x.name === mSetChosen);
+  document.getElementById("m-set-std").checked = !!(cur && cur.standard);
+  const std = sets.find(x => x.standard);                // only one set at a time: say which one has it now
+  document.getElementById("m-set-std-now").textContent = std && cur && !cur.standard ? ' (now "' + shortText(std.name, 16) + '")' : "";
+  for (const id of ["m-set", "m-set-tick", "m-set-change", "m-set-std", "m-set-del"]) document.getElementById(id).disabled = !cur;
+  document.getElementById("m-sets-row").style.display = mEdit ? "none" : "";
+  document.getElementById("m-set-edit").style.display = mEdit ? "" : "none";
+  if (mEdit) mEditText();
+}
+// Changing a set (0.76.1): the tick boxes then show the set, also for models on the instance; the download ticks
+// stay as they are. Kept in this page only until Save or Cancel.
+let mEdit = null;
+function mEditStart() {
+  const cur = ((mState && mState.sets) || []).find(x => x.name === mSetChosen);
+  if (!cur) return;
+  mEdit = { name: cur.name, ids: new Set(cur.ids), first: new Set(cur.ids) };
+  loadModels();
+}
+function mEditToggle(id, on) { if (!mEdit) return; if (on) mEdit.ids.add(id); else mEdit.ids.delete(id); mEditText(); }
+function mEditText() {
+  document.getElementById("m-set-edit-text").innerHTML = "Changing the set <b>" + esc(mEdit.name) + "</b>: tick the models " +
+    "that belong in it, also the ones on the instance (" + mEdit.ids.size + " now). Your download ticks stay as they are.";
+}
+function mEditSave(asNew) {
+  const name = asNew ? document.getElementById("m-set-edit-name").value.trim().replace(/\s+/g, " ") : mEdit.name;
+  act("models-set-save", { name, ids: [...mEdit.ids] }).then(() => { mSetChosen = name; mEditStop(); }).catch(() => {});
+}
+function mEditStop() { mEdit = null; document.getElementById("m-set-edit-name").value = ""; loadModels(); }
+function mSelectAll(on) {
+  // with a search on (0.79.0) or a From filter (0.83.0), Select all and Deselect all work on the models shown
+  const words = mWords(), all = ((mState && mState.models) || []).filter(m => mFound(m, words));
+  if (mEdit) {
+    if (!mNarrowed()) mEdit.ids = new Set(on ? all.map(m => m.id) : []);
+    else all.forEach(m => on ? mEdit.ids.add(m.id) : mEdit.ids.delete(m.id));
+    loadModels(); return;
+  }
+  // with Show: all, also the models on the instance (their boxes can be ticked there); nothing is downloaded twice
+  act("models-select-all", on ? { selected: true, ids: all
+    .filter(m => mFilter === "all" || (m.status !== "present" && m.status !== "done")).map(m => m.id) }
+    : mNarrowed() ? { selected: false, ids: all.map(m => m.id) } : { selected: false }).then(loadModels);
+}
+// A search over the list (0.79.0, the author: with 2000 models you want to find one quickly). Every word must occur in
+// the name, the file name, the base model or the type; not remembered, so the list is whole again after a reload.
+let mSearch = "", mSearchT = null;
+function mSearchSet(v) { mSearch = v; clearTimeout(mSearchT); mSearchT = setTimeout(loadModels, 200); }
+function mWords() { return mSearch.toLowerCase().split(/\s+/).filter(Boolean); }
+// The From filter (0.83.0, the author): only the models from one site. Not remembered, like the search.
+let mFrom = "all";
+const M_FROM = { civitai: "Civitai", hf: "Hugging Face", web: "other links" };
+function mFromSet(v) { mFrom = v; loadModels(); }
+function mFromOk(m) { return mFrom === "all" || (mFrom === "web" ? m.source !== "civitai" && m.source !== "hf" : m.source === mFrom); }
+function mNarrowed() { return mWords().length > 0 || mFrom !== "all"; }
+function mFound(m, words) {
+  if (!mFromOk(m)) return false;
+  if (!words.length) return true;
+  const text = [m.name, m.filename, m.base, m.category, mSource(m)].filter(Boolean).join(" ").toLowerCase();
+  return words.every(w => text.includes(w));
+}
+function mSetSave() {
+  const box = document.getElementById("m-set-name"), name = box.value.trim().replace(/\s+/g, " ");
+  act("models-set-save", { name }).then(() => { box.value = ""; mSetChosen = name; loadModels(); }).catch(() => {});
+}
+// Where a model comes from, as a small label under its size (0.82.3): the site, or the host of any other link
+// (shortened; whole when full is true).
+function mSource(m, full) {
+  if (m.source === "civitai") return "Civitai";
+  if (m.source === "hf") return "Hugging Face";
+  try { const host = new URL(m.url).hostname.replace(/^www\./, ""); return full ? host : shortText(host, 13); } catch (e) { return ""; }
+}
+// Long names in the model list (0.76.5): cut at a word where possible; a file name keeps its start and its end.
+function shortText(t, max) {
+  t = String(t || "");
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1), sp = cut.lastIndexOf(" ");
+  return (sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s\-|,(\[]+$/, "") + "\u2026";
+}
+function shortFile(f, max) {
+  f = String(f || "");
+  if (f.length <= max) return f;
+  const tail = Math.floor((max - 1) * 0.45);
+  return f.slice(0, max - 1 - tail) + "\u2026" + f.slice(-tail);
+}
+function mFilterSet(v) { mFilter = v; try { localStorage.setItem("smacle-model-filter", v); } catch (e) {} loadModels(); }
+const mHere = m => m.status === "present" || m.status === "done";     // on the instance
+function gbs(b) { return b ? (b >= 1073741824 / 2 ? (b / 1073741824).toFixed(2) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : "size unknown"; }
+async function loadModels() {
+  try { mState = await get("/api/models"); } catch (e) { return; }
+  const s = mState;
+  // a new instance: show what still has to go there (once; the choice can be changed back as always)
+  if (s.first_look && !mSeenAsked.has(s.instance)) {   // once per instance on this page, also if it fails
+    mSeenAsked.add(s.instance);
+    act("models-seen", { instance: s.instance }).catch(() => {})
+      .then(() => { if (mFilter !== "off") mFilterSet("off"); else loadModels(); });
+    return;
+  }
+  renderSets(s);
+  document.getElementById("tok-civitai").innerHTML = s.tokens.civitai ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
+  document.getElementById("tok-hf").innerHTML = s.tokens.hf ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
+  const el = document.getElementById("m-list");
+  // the list is folded in by default; it opens by itself while something is downloading or failed
+  const onInst = s.models.filter(m => m.status === "present" || m.status === "done").length;
+  const busy = s.models.some(m => ["downloading", "queued", "failed"].includes(m.status));
+  document.getElementById("m-summary").innerHTML = "<span>Your model list: <b>" + s.models.length + "</b> model" +
+    (s.models.length === 1 ? "" : "s") + (onInst ? ", " + onInst + " on the instance" : "") +
+    (busy ? ' <span class="warn">&middot; downloads running</span>' : "") + '</span><span class="hint">(click to open)</span>';
+  if ((busy || mShowAll) && !mOpenedOnce) { document.getElementById("m-details").open = true; mOpenedOnce = true; }
+  if (!busy && !mShowAll) mOpenedOnce = false;
+  if (!s.models.length) { el.className = "muted"; el.textContent = "Your list is empty."; }
+  else {
+    el.className = "";
+    // At most 10 rows: models on the instance, ticked or busy first; the rest behind "Show all".
+    const rank = m => (["downloading", "queued", "failed"].includes(m.status) ? 0 : m.status === "present" || m.status === "done" ? 1 : m.selected ? 2 : 3);
+    const typ = m => { const i = s.categories.indexOf(m.category); return i < 0 ? 999 : i; };
+    const big = (a, b) => (b.size || 0) - (a.size || 0);
+    const how = { status: (a, b) => rank(a) - rank(b), size: big, type: (a, b) => typ(a) - typ(b),
+                  typesize: (a, b) => typ(a) - typ(b) || big(a, b) }[mSort] || ((a, b) => rank(a) - rank(b));
+    // while a set is changed (0.76.6): the whole list, the set's models first (as they were when changing began, so
+    // nothing jumps while you click); the Show filter waits until Save or Cancel
+    const view = mEdit ? "all" : mFilter;
+    const words = mWords(), from = mFrom !== "all" ? " from " + M_FROM[mFrom] : "",
+          found = from + (words.length ? " matching \u201c" + esc(mSearch.trim()) + "\u201d" : "");
+    const ordered = s.models.map((m, i) => [m, i]).sort((a, b) =>
+        (mEdit ? mEdit.first.has(b[0].id) - mEdit.first.has(a[0].id) : 0) || how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
+      .filter(m => view === "all" || (view === "on") === mHere(m))
+      .filter(m => mFound(m, words));
+    document.getElementById("m-sort").value = mSort;
+    document.getElementById("m-filter").value = view;
+    document.getElementById("m-filter").disabled = !!mEdit;
+    // folded in: the first 10, and every ticked model after them too (0.77.3, "show fewer, but include selected")
+    const ticked = m => mEdit ? mEdit.ids.has(m.id) : !!m.selected;
+    const shown = mShowAll ? ordered : ordered.filter((m, i) => i < 10 || ticked(m));
+    const extra = shown.length - Math.min(10, ordered.length);
+    el.innerHTML = shown.map(m => {
+      const pct = m.size ? Math.min(100, Math.round(100 * m.done / m.size)) : 0;
+      const st = m.status === "present" ? '<span class="ok">on instance</span>'
+        : m.stopping && (m.status === "downloading" || m.status === "queued") ? '<span class="muted">stopping…</span>'
+        : m.checking ? '<span class="muted" title="Comparing the file on the instance with Civitai\'s fingerprint">checking the file…</span>'
+        : m.status === "downloading" ? '<span class="warn" style="white-space:nowrap">' + (m.size ? pct + "%" : gbs(m.done)) +
+            (m.speed ? " &middot; " + (m.speed / 1048576).toFixed(1) + " MB/s" : "") + "</span>"
+        : m.status === "queued" ? '<span class="muted">' + (m.retry_in != null ? "no answer, again in " + m.retry_in + " s"
+            : m.starting != null ? "starting on the instance… " + m.starting + " s" : "waiting") + '</span>'
+        : m.status === "failed" ? '<span class="bad" title="' + esc(m.error || "") + '">failed</span>'
+        : m.status === "done" ? '<span class="ok">on instance</span>' : '<span class="muted">not on instance</span>';
+      // a grid, so every column has a fixed place and nothing wraps onto its own line
+      return '<div style="display:grid; grid-template-columns:26px minmax(0,1fr) 86px 122px 105px 150px 34px; gap:5px; align-items:center; border-top:1px solid var(--line); padding:6px 0">' +
+        (mEdit ? '<input type="checkbox" ' + (mEdit.ids.has(m.id) ? "checked" : "") + ' title="Part of the set you are changing" onchange="mEditToggle(\'' + m.id + '\', this.checked)">'
+          : mHere(m) && mFilter !== "all" ? '<input type="checkbox" disabled' + (m.selected ? " checked" : "") + ' title="Already on the instance: nothing to download. ' +
+            'A grey tick: it is in your selection for a next instance. To tick it or not: Show all, or Change this set.">'
+          : '<input type="checkbox" ' + (m.selected ? "checked" : "") + (mHere(m) ? ' title="Already on the instance. A tick keeps it in your selection for a next instance; it is not downloaded twice."' : "") + ' onchange="act(\'models-update\',{id:\'' + m.id + '\',selected:this.checked}).then(loadModels)">') +
+        // long names: at most 60 characters on at most two lines, the file name shortened in the middle (0.76.5)
+        '<span style="min-width:0">' + (m.page ? '<a href="' + esc(m.page) + '" target="_blank" title="' + esc(m.name) + ' (open the model page)"><span class="m-name"><b>' + esc(shortText(m.name, 60)) + '</b> &#8599;</span></a>'
+          : '<span class="m-name" title="' + esc(m.name) + '"><b>' + esc(shortText(m.name, 60)) + '</b></span>') +
+          '<span class="muted m-file" title="' + esc(m.filename) + '">' + esc(shortFile(m.filename, 32)) + "</span></span>" +
+        // the size in a column of its own (0.73.1, the author: it has to stand out more)
+        // under it, where the model comes from (0.82.3; there, so the file name keeps its full width)
+        '<span style="text-align:right; white-space:nowrap"><span title="File size" style="font-weight:600; font-variant-numeric:tabular-nums">' +
+          (m.size ? gbs(m.size) : '<span class="muted">?</span>') + "</span>" +
+          (mSource(m) ? '<br><span class="m-src" title="Downloaded from ' + esc(mSource(m, true)) + '">' + esc(mSource(m)) + "</span>" : "") + "</span>" +
+        '<select style="width:100%" onchange="act(\'models-update\',{id:\'' + m.id + '\',category:this.value}).then(loadModels)">' +
+          s.categories.map(c => '<option' + (c === m.category ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
+        '<span style="font-size:13px">' + st + "</span>" +
+        '<span style="text-align:right">' + (m.status === "present" || m.status === "done"
+          ? '<button style="white-space:nowrap" title="Delete this file from the instance" onclick="delRemote(\'' + m.id + '\')">Delete on instance</button>'
+          : (m.status === "downloading" || m.status === "queued") && !m.stopping && !m.checking
+          ? '<button onclick="act(\'models-cancel\',{id:\'' + m.id + '\'}).then(loadModels)">Cancel</button>' : "") + "</span>" +
+        '<button title="Remove from your list" onclick="removeModel(\'' + m.id + '\')">&times;</button>' +
+        (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) +
+          '</b></span> <button onclick="act(\'models-take-update\',{id:\'' + m.id + '\'}).then(loadModels)">Add newer version</button></div>' : "") +
+        (m.status === "failed" && m.error ? '<div class="bad" style="grid-column:1/-1; font-size:13px">' + esc(m.error) + "</div>" : "") +
+        (m.note && !m.stopping ? '<div class="warn" style="grid-column:1/-1; font-size:13px">' + esc(m.note) + "</div>" : "") +
+        (m.alts && m.alts.length ? '<div class="row" style="grid-column:1/-1; font-size:13px; margin:4px 0 0">' +
+          '<select id="alt-' + m.id + '" class="grow">' + m.alts.map(a => '<option value="' + a.version_id + '">' + esc(a.name) +
+            (a.base ? " (" + esc(a.base) + ")" : "") + (a.base && a.base === m.base ? " - same base model" : "") + "</option>").join("") + "</select>" +
+          '<button onclick="act(\'models-take-alt\',{id:\'' + m.id + '\',version:document.getElementById(\'alt-' + m.id + '\').value}).then(loadModels)">Use this version instead</button></div>' : "") +
+        "</div>";
+    }).join("") +
+    (!ordered.length ? '<div class="muted" style="padding:6px 0">' +
+        (mNarrowed() ? "No model" + (view === "on" ? " on the instance" : view === "off" ? " that is not on the instance" : " in your list") +
+          from + (words.length ? " matches \u201c" + esc(mSearch.trim()) + "\u201d" : "") + "."
+        : view === "on" ? "None of your models is on the instance." : "All your models are on the instance.") + "</div>" : "") +
+    (ordered.length > 10
+      ? '<div class="row" style="border-top:1px solid var(--line); padding-top:8px; margin:0"><span class="muted grow">' +
+        (mShowAll ? "Showing all " + ordered.length + " models" + found + "." : "Showing the first 10 of " + ordered.length + " models" + found +
+          (extra ? ", and the " + extra + " ticked further down." : ".")) +
+        "</span>" +
+        '<button onclick="mShowAll=!mShowAll; loadModels()">' + (mShowAll ? "Show fewer" : "Show all " + ordered.length) + "</button></div>"
+      : ordered.length && mNarrowed() ? '<div class="muted" style="border-top:1px solid var(--line); padding-top:8px">' +
+        ordered.length + (ordered.length === 1 ? " model" : " models") + found + ".</div>" : "");
+  }
+  const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
+  const total = sel.reduce((a, m) => a + (m.size || 0), 0);
+  let sum = sel.length ? sel.length + " selected to download: <b>" + gbs(total) + "</b>" : "Tick models to download them.";
+  if (s.free !== null && s.free !== undefined) {
+    sum += " &middot; free on the instance: " + gbs(s.free);
+    if (total > s.free) sum += ' <b class="bad">(not enough room)</b>';
+    else if (sel.length) sum += " &middot; left after the download: <b>" + gbs(s.free - total) + "</b>";
+  }
+  if (sel.length && s.storage_cost) sum += " &middot; storage about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + "/month while the instance exists";
+  if (sel.length && s.down_cost) sum += " &middot; download traffic about $" + (total / 1073741824 * s.down_cost).toFixed(2);
+  if (!s.instance) sum += ' &middot; <span class="warn">no running instance to download to</span>';
+  if (s.models.some(m => m.status === "downloading"))
+    sum += ' &middot; <span class="muted">progress and speed are updated every ' + s.poll + ' seconds (each look is a ' +
+           'separate connection to the instance)</span>';
+  document.getElementById("m-sum").innerHTML = sum;
+  document.getElementById("m-go").disabled = !sel.length || !s.instance;
+  if (s.instance && !mChecked) { mChecked = true; act("models-check").then(loadModels).catch(() => {}); }
+  clearTimeout(mTimer);
+  if (s.busy) mTimer = setTimeout(loadModels, 3000);
+}
+async function addModel() {
+  const box = document.getElementById("m-link");
+  say("Looking it up…", "ok");
+  try {
+    await act("models-add", { link: box.value }); box.value = "";
+    // the new model is always in sight (the author, 22 November 2026): no search, Show back to all
+    mSearch = ""; document.getElementById("m-search").value = "";
+    mFrom = "all"; document.getElementById("m-from").value = "all";
+    if (mFilter !== "all") { mFilterSet("all"); return; }
+  } catch (e) {}
+  loadModels();
+}
+async function downloadModels() {
+  const s = mState;
+  const sel = s.models.filter(m => m.selected && m.status !== "present" && m.status !== "done");
+  const total = sel.reduce((a, m) => a + (m.size || 0), 0);
+  let text = "Download " + sel.length + " model(s), " + gbs(total) + ", to instance " + s.instance + "?\n\n" +
+    "They take up paid storage for as long as the instance exists" +
+    (s.storage_cost ? " (about $" + (total / 1073741824 * s.storage_cost).toFixed(2) + " per month)" : "") + ".";
+  if (s.down_cost) text += "\nDownload traffic: about $" + (total / 1073741824 * s.down_cost).toFixed(2) + ".";
+  if (s.free !== null && total > s.free) text += "\n\nWARNING: only " + gbs(s.free) + " is free on the instance.";
+  else if (s.free !== null && s.free !== undefined) text += "\nFree on the instance afterwards: about " + gbs(s.free - total) + ".";
+  if (!confirm(text)) return;
+  await act("models-download", { ids: sel.map(m => m.id) });
+  loadModels();
+}
+async function removeModel(id) {
+  const m = (mState.models || []).find(x => x.id === id);
+  try { await act("models-remove", { id }); } catch (e) { return; }
+  const u = document.getElementById("m-undo");
+  u.innerHTML = "Removed <b>" + esc(m ? m.name || m.filename : "a model") + "</b> from your list. " +
+    '<button onclick="undoRemove()">Undo</button>';
+  u.style.display = "block";
+  loadModels();
+}
+async function undoRemove() {
+  document.getElementById("m-undo").style.display = "none";
+  try { await act("models-undo-remove"); } catch (e) {}
+  loadModels();
+}
+async function delRemote(id) {
+  if (confirm("Delete this model file from the instance? It stays in your list, so you can download it again later."))
+    { await act("models-delete-remote", { id }); loadModels(); }
+}
+async function saveTok(kind) {
+  const box = document.getElementById("tok-" + kind + "-in");
+  await act("save-token", { kind, value: box.value }); box.value = ""; loadModels();
+}
+function readImportFile(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { document.getElementById("m-import").value = r.result; importModels(); };
+  r.readAsText(f);
+}
+async function importModels() {
+  const out = document.getElementById("m-import-result");
+  out.innerHTML = '<span class="muted">Importing and looking up each model… this can take a few seconds per model.</span>';
+  try {
+    const msg = await act("models-import", { text: document.getElementById("m-import").value });
+    out.innerHTML = '<span class="ok">' + esc(msg) + "</span>";
+  } catch (e) { out.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; }
+  mShowAll = true;                     // after an import, show the whole list
+  loadModels();
+}
+loadModels();
+setInterval(() => { if (!mState || !mState.busy) loadModels(); }, 30000);
+refresh().then(costs);
+setInterval(refresh, 15000);
+setInterval(costs, 60000);
+</script>
+</body>
+</html>
+"""
