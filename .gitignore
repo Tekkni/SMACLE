@@ -4,7 +4,7 @@ terminal.old.txt
 disclaimer_accepted.txt
 __pycache__/
 *.pyc
-# A local Stability Matrix used for the Inference experiment
+# A local Stability Matrix next to the code, if you keep one for testing; never commit it
 SM/
 # Keys and settings live in %USERPROFILE%\.smacle, outside the repository; just in case:
 .smacle/
