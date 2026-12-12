@@ -367,7 +367,7 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     it needs B7. (The `main.py` swap and `smacle_sm` are already gone since 0.98.0.) The developers offered to take a pull request; the
     author leaves the class to them (29 November 2026). Their order, as they gave it on 29 November: B7 first (both
     halves), then the package class, B9 and B8 later. A package needs the repository to be public, since Stability
-    Matrix installs packages from GitHub; that is the author's decision.
+    Matrix installs packages from GitHub; the author decided on 12 December 2026 that it goes public with a 0.98.x version.
     On SMACLE's side, suggested in an outside review on 2 December 2026 and parked by the author until the real package exists (A5): package mode that
     sets itself up when there is no key or instance yet, SMACLE's own files out of the package folder, and an
     optional `SMACLE_HOME` the class could set for Stability Matrix's portable mode.
@@ -456,7 +456,7 @@ Which would the developers prefer, or is there a better way?
 
 - `unetModelsSource` in `ResetSharedProperties`: would the SM developers take the same `if (!IsConnected)` guard there as for checkpoints? (Details under "More findings".)
 
-- Inference reads the VAE list, the LoRA / embedding prompt completion and custom nodes from local folders only, and resets several other lists to local-only on every index refresh. For a remote backend, would the SM developers rather have Inference ask the connected ComfyUI (`/object_info`), or is a package-provided list the better fit? The stand-in's empty files are a workaround, not a proposal.
+- Inference reads the VAE list, the LoRA / embedding prompt completion and custom nodes from local folders only, and resets several other lists to local-only on every index refresh. For a remote backend, would the SM developers rather have Inference ask the connected ComfyUI (`/object_info`), or is a package-provided list the better fit? The stand-in's empty files (the stand-in is gone since 0.98.0) were a workaround, not a proposal.
 - Would Inference send `extra_data.preview_method` with each job? Then the live preview works on any remote ComfyUI however it was started, and SMACLE's temporary `.env` route (see "Package mode") can go.
 - What `SaveImageWebsocket` would take in Inference (read in the source, not run; SOURCE_REFERENCES 33, 34, C7): the node sends the final image exactly like a preview, leaves nothing in ComfyUI's history and adds no metadata, while `ComfyClient` treats every binary message as a preview and takes final images only from the history. So Inference today would show the final image as a passing preview and then report "No output". Needed: (1) recognise the final frame, for example by the node that is executing when it arrives (the `SaveImageWebsocket` node), as SMACLE Generate does; (2) keep that image as the result instead of looking in the history; (3) write the workflow into the image itself. SMACLE Generate does all three (verified on real instances); its code can serve as the example.
 - **Important to the author:** would Inference end its workflow with `SaveImageWebsocket` for a remote backend, so nothing is left on the rented machine? Today SMACLE cleans ComfyUI's temp folder a minute after the last job instead (`PACKAGE_CLEAN_MINUTES`; see "Package mode"); SMACLE Generate already works this way.
