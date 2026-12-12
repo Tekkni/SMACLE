@@ -28,7 +28,7 @@ Vast.ai rents GPUs by the hour. SMACLE is the program on your own PC that makes 
 rent an instance by hand on the Vast.ai website, and SMACLE opens a private connection to the ComfyUI on it, starts and
 restarts ComfyUI, puts your models on it (from Civitai and Hugging Face links), shows what it costs and stops an idle
 instance, and lets you generate images from a screen of its own. Your images come to your PC and are not kept on
-the rented machine. It is one Python file, it needs no terminal, and it keeps no account and no server of its
+the rented machine. It is a small Python program (two files side by side), it needs no terminal, and it keeps no account and no server of its
 own: your keys and settings stay on your PC.
 
 **Where SMACLE stands (December 2026).**
@@ -117,7 +117,8 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | --- | --- |
 | `smacle.bat` | Double-click to start SMACLE (Windows). |
 | `smacle.sh` | The same for Linux: double-click it (mark it as executable first); its first start also puts SMACLE in the applications menu. |
-| `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
+| `smacle.py` | SMACLE itself, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
+| `smacle_pages.py` | The five pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page and the easter egg) as text, split off from `smacle.py` in 0.98.3. No logic. It must stay next to `smacle.py`. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. `CHANGELOG_SM.md` is the closed changelog of the stand-in "SMACLE for Stability Matrix" (0.1.0 to 0.16.1), which was removed in SMACLE 0.98.0; its files are in the git history. |
@@ -235,10 +236,10 @@ kept apart; and what is not known is said to be not known.
 
 ## Layout and conventions
 
-- A fixed file name (`smacle.py`); the version is the `VERSION` constant in it, and each
+- A fixed file name (`smacle.py`, with `smacle_pages.py` next to it); the version is the `VERSION` constant in it, and each
   SMACLE release is a git tag `<version>`, without a v (since 0.48.0; before that the version was in the file name and
   `smacle.bat` removed older copies). `smacle.bat` only starts `smacle.py`, for people who start it by double-click.
 - `tests/` runs on GitHub on every push; see `tests/README.md`.
-- One Python file, standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client.
+- Two Python files, `smacle.py` and `smacle_pages.py` (the screen's pages, split off in 0.98.3), standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client. Keep the two together: a git clone or the release's zip has both; `smacle.py` alone stops at start with an import error.
 - Code and documents are in British English.
 - Licence: GNU Affero General Public License v3.0 (AGPL-3.0), the same licence as Stability Matrix; see `LICENSE`. The text was taken unchanged from Stability Matrix's repository.

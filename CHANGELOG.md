@@ -6,6 +6,25 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.98.3 - 13 December 2026
+- Changed: the five HTML pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page, the
+  easter egg) moved out of `smacle.py` into a new file next to it, `smacle_pages.py` (3,314 lines, text only, no
+  logic); `smacle.py` went from 10,861 to 7,578 lines. For developers and anyone reading the code: nothing else moved
+  (the author's choice on 13 December 2026, "variant A"; splitting the code itself stays parked, see CLAUDE.md). No
+  change in what SMACLE does or shows.
+  - SMACLE is now two files that must stay together: `smacle.py` alone stops at start with an import error. A git
+    checkout of a tag, or the release's zip, has both. `smacle.py` puts its own folder on the import path first, so a
+    launcher that starts it from another folder, or with `python -I`, still finds the pages.
+  - The "is up:" line in the log ends with "(file XXXXXXXX, pages YYYYYYYY)": the first 8 hex digits of the SHA256 of
+    both files, so a log shows which copy of each was tested (0.96.3 had only the first).
+- Tested: 6 new checks (3 in `tests/test_package.py`, 3 in `tests/test_attention_start.py`), the first of each kind
+  seen failing; 612 in all, all passing once the documents say 0.98.3. The five pages are the same text as in 0.98.2
+  (SHA256 compared per page, and again by the assistant that reads the diff, by loading both versions of `smacle.py`);
+  from a running SMACLE with a temporary home folder, no keys and no instance, the five routes were fetched before and
+  after and were byte for byte the same apart from the per-run token, session id and version number. The tests that read
+  `smacle.py` as text (`test_docs`, `test_security`) now read `smacle_pages.py` too. Not seen: Windows (`smacle.bat`
+  reads the same way, not run), a real launcher, a real instance (the "pages" part of the "is up:" line).
+
 ## 0.98.2 - 13 December 2026
 - Changed: the disclaimer's sentence about Stability Matrix. It said SMACLE was "made to work with Stability Matrix's
   Inference"; since 0.98.0 no stand-in is shipped and no Stability Matrix package exists yet, so that promised more than

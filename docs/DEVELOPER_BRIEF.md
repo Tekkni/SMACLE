@@ -18,7 +18,7 @@ SMACLE is written with an AI assistant (Claude) under the direction of its autho
 
 ## Architecture
 
-1. **Python core** (one file, standard library only, nothing to install), started by double-clicking a small `.bat`. It serves its own screen on `http://127.0.0.1:8190` (stdlib `http.server`; every POST needs a random per-session token header, the Host header is checked).
+1. **Python core** (`smacle.py` plus `smacle_pages.py` for the screen's pages since 0.98.3, standard library only, nothing to install), started by double-clicking a small `.bat`. It serves its own screen on `http://127.0.0.1:8190` (stdlib `http.server`; every POST needs a random per-session token header, the Host header is checked).
 2. **C# package in SM** (not built yet): installs and launches the Python core, so Inference connects to it like any running ComfyUI. Stability Matrix's developers confirmed this has to be C#. Until then SMACLE is used on its own screen; a stand-in without any C# proved the route until 0.97.0 (history: see "SMACLE for Stability Matrix" below).
 3. **SMACLE Generate** (built, a stopgap): a basic text-to-image page inside SMACLE, so the tool is useful on its own. The package route must work with SM Inference itself, including its future versions, not re-implement it.
 
@@ -139,7 +139,7 @@ What a Stability Matrix package (or any launcher) does to use SMACLE, with no `m
 
 | | |
 |---|---|
-| Start | `python smacle.py --port <port>` (the same: `python smacle.py package --port <port>`). Standard library only. Other `--` options are accepted and listed as not used. |
+| Start | `python smacle.py --port <port>` (the same: `python smacle.py package --port <port>`). Standard library only. Since 0.98.3 `smacle.py` imports `smacle_pages.py` from its own folder (it puts that folder on the import path itself, also with `python -I` or another working folder): a package must install both files together, as a git checkout of a tag does. Other `--` options are accepted and listed as not used. |
 | Ready | SMACLE prints `To see the GUI go to: http://127.0.0.1:<port>` on standard output once ComfyUI on the instance answers through the tunnel (`/system_stats`). The same words ComfyUI prints itself, so SM's ComfyUI ready check needs no change. ComfyUI's own ready line from the instance's log is reworded before it is shown. |
 | While running | Since SMACLE 0.77.1 every line carries a mark at its start, so the two sources can be told apart without colours (Stability Matrix's console shows none, SOURCE_REFERENCES 48): `<< [instance] ` for ComfyUI's log on the instance, `>> [SMACLE]   ` for everything SMACLE itself prints; the ready line, empty lines and the new-launch banner (which explains the marks) are not marked. Until 0.77.0 the lines started with the bare words. `[instance]` lines: ComfyUI's log on the instance, live. `[SMACLE]` lines: maker's notes when a model loads (read only), the attention in use, the temp-folder clean-up, and (since 0.58.0) a cost line at the bottom, rewritten in place once a minute with a leading carriage return (GPU and price, spent since the launch, balance, auto top-up, automatic stop). |
 | Stop | End the process (SM's `Process.Kill(true)` is fine). The tunnel closes; ComfyUI keeps running on the instance. |

@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 10 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 13 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -14,7 +14,9 @@ SSH server is gone since 0.65.0 and is never used again (the author, 21 Nov 2026
 and Stability Matrix on the user's own PC, which is to recognise SMACLE as `IsInferenceCompatible`, make it
 unnecessary). Do not build anything for it or assume it.
 
-- `smacle.py`: everything. One file, Python standard library only. Serves its screen on 127.0.0.1:8190.
+- `smacle.py`: everything except the screen's pages (about 7.6k lines), Python standard library only. Serves its screen on 127.0.0.1:8190.
+  `smacle_pages.py` (0.98.3, about 3.3k lines): the five HTML pages as text constants, no logic; `smacle.py` imports them.
+  The two files stay together (a copy of `smacle.py` alone stops with an import error).
   Ports: 8189 = tunnel to ComfyUI. On the instance: ComfyUI on 18188, `/workspace/ComfyUI`, log
   `/var/log/portal/comfyui.log` (constants `COMFY_*`, `MODELS_ROOT`, `OUTPUT_DIRS`, `FETCH_DIRS` in `smacle.py`).
 - Package mode (0.54.0): `python smacle.py --port <port>` is how a launcher starts SMACLE (contract in
@@ -120,9 +122,9 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 12 December 2026
+## State on 13 December 2026
 
-SMACLE 0.98.2 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.98.3 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -178,7 +180,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
   console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
   with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
-  digits of its file's SHA256 (0.96.3, `comfy_up_report`, `OWN_FILE_HASH`); only logged.
+  digits of the SHA256 of its file and (since 0.98.3) of `smacle_pages.py`: "(file XXXXXXXX, pages YYYYYYYY)" (0.96.3, `comfy_up_report`,
+  `OWN_FILE_HASH`, `PAGES_FILE_HASH`); only logged.
 - **No stand-in** (0.98.0): `smacle_sm` (last version 0.16.1) is removed; what it did is described in the brief
   ("SMACLE for Stability Matrix", now history). `run_package`'s `before_ready` hook was only used by it and is still in
   `smacle.py` (the author decides whether it goes). An old `--smacle-no-mirror` left in Stability Matrix's Extra Launch
@@ -209,7 +212,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.98.3 started on the author's PC from both files (`smacle.bat` on Windows, read not run; the "is up:" line with its "pages" part); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
 and MOSS Image with them, and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after
@@ -350,9 +353,12 @@ Nothing here is decided unless it says so; the author picks what comes next.
   everyday scene, never minors.
 
 **Code**
-- Splitting `smacle.py` (about 10.9k lines, one file, standard library only) into a few standard-library modules once it
-  becomes a package in a Stability Matrix git repository (12 Dec, the author: "stdlib later, perhaps"; suggested by an
-  outside reviewer). One file and no dependencies are deliberate until then.
+- Splitting the rest of `smacle.py` (about 7.6k lines) into a few standard-library modules once it becomes a package in a
+  Stability Matrix git repository (12 Dec, the author: "stdlib later, perhaps"; suggested by an outside reviewer). Done
+  on 13 Dec 2026 (0.98.3, the author's choice, "variant A") for the five HTML pages only: they moved word for word to
+  `smacle_pages.py`. The code stays in one file for now: the tests replace 60 module-level names of `smacle.py` (219
+  assignments), which a split of the code would make behave differently, so that is the real work of a full split.
+  No dependencies besides the standard library, as before.
 
 **Screens and testing**
 - A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare

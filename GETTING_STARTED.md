@@ -100,7 +100,7 @@ still costs storage; a deleted one costs nothing and is gone, with everything on
 
 ## Optional: Stability Matrix's Inference on the instance
 
-SMACLE can run in package mode (`python smacle.py --port <port>`; the launch contract is in
+SMACLE can run in package mode (`python smacle.py --port <port>`, with `smacle_pages.py` in the same folder; the launch contract is in
 `docs/DEVELOPER_BRIEF.md`, "Package mode"): it finds the running instance, opens the tunnel, waits for ComfyUI and
 prints ComfyUI's ready line, which is what a launcher waits for; Inference then connects to the port like to any
 running ComfyUI. A Stability Matrix package that starts it is for Stability Matrix's developers to make; it has not
