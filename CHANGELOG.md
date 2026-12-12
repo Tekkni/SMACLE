@@ -1279,7 +1279,7 @@ check that failed on 0.68.0, then fixed; the checks are in the new `tests/test_s
   waiting now cancels instead of starting first). The pages' scripts were syntax-checked; the notes in the list
   were not looked at in a browser. Not yet seen on a real instance.
 
-## 0.63.2
+## 0.63.2 - date not recorded (between 20 and 21 November 2026)
 
 Fixed:
 - SMACLE Generate: "Straight to this PC" / "Via the instance" and the tick box for generation data are remembered
@@ -1288,7 +1288,7 @@ Fixed:
 
 Tested: 173 checks pass (one new). Not yet seen on a real instance.
 
-## 0.63.1
+## 0.63.1 - date not recorded (between 20 and 21 November 2026)
 
 Changed:
 - While a download is being started on the instance, the model list shows "starting on the instance… N s" instead of

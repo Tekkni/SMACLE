@@ -317,6 +317,16 @@ Hugging Face model cards are the makers' own words; the pages of other people (c
 | 92 | Civitai refused the assistant's own lookups on 10 December 2026 (HTTP 403 from the coding assistant's machine; the web-reading tool was stopped by Civitai's robots rules), so the exact `baseModel` spelling Civitai uses for Krea 2 and MOSS Image is not established; SMACLE recognises them by the start of the name. Civitai's public ecosystems page lists "Krea 2" and "MOSS Image" as ecosystems. | https://civitai.com/ecosystems |
 | 93 | Why these six base models (figures of late 2026, from community articles about Civitai's public statistics, not run): generations per day on Civitai's own generator, Illustrious about 1.7 million, Pony about 0.37 million, then Krea 2, Anima and SDXL about 0.15 million each (Anima and Krea 2 are said to be more popular for local use than on the site); downloads per day Illustrious about 0.25 million, Pony rarely above 50,000; new LoRAs in one month: Anima 9,239, Illustrious 7,695, Krea 2 3,813. NoobAI is its own ecosystem on Civitai and ranks high in downloads (a September weekly ranking, one week); the author chose it as the fifth. | https://civitai.com/articles/37734 (31 October 2026); https://civitai.com/articles/37827; https://www.creativeainews.com/articles/best-open-source-ai-image-models-2026/ |
 
+## Vast.ai's command line tool (public repository vast-ai/vast-cli at 50c16ea; read 12 December 2026, not run)
+
+Added during the read-through before the repository went public: both statements were made earlier (CHANGELOG.md
+0.74.1, `docs/DEVELOPER_BRIEF.md` "Vast.ai findings") without a row here. Paths are relative to the repository root.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 94 | The command line tool judges an instance by what was asked of it first, `intended_status`, and by the status it reports (`actual_status`) only when there is none: `status = instance_info.get('intended_status') or instance_info.get('actual_status')`. SMACLE shows "starting (now: exited)" from the same two fields (0.74.1). | `vast.py` 8238, 8727 (50c16ea) |
+| 95 | The tool's ssh address (`_ssh_url`): when the instance has a port mapping for `22/tcp`, the address is `public_ipaddr` and that mapping's `HostPort`; otherwise it falls back to `ssh_host` and `ssh_port`, plus one when the instance's `image_runtype` contains "jupyter". | `vast.py` 4529-4570 (50c16ea) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live
