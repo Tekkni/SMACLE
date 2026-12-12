@@ -122,7 +122,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 12 December 2026
 
-SMACLE 0.98.0 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.98.1 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -134,7 +134,9 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   ComfyUI-GGUF are opt-ins, each pinned to one commit, with a "Look for a newer" button; moving a pin is a deliberate
   change, tried on a real instance first. A choice of attention, applied when SMACLE starts ComfyUI; on a new
   instance, whose service reads its `.env` before SMACLE's line is there, ComfyUI is restarted once when it first
-  answers without the chosen flag and is idle (0.96.2, `settle_attention`).
+  answers without the chosen flag and is idle (0.96.2, `settle_attention`; since 0.98.1 it also checks the launcher's
+  preview method in package mode, one restart for both, and package mode restarts for any node pack that was installed
+  or moved: one word `NODESCHANGED` from the prepare script). Not yet seen on a real instance.
 - **Models.** The model list lives on this PC: sets (one default set, ticked by itself on a new instance), a search
   box, Show and From filters, a label for where each model comes from, CLIP Vision as a type. Downloads go in parts
   and fall back to one go when a server ignores parts; the log notes when a part stops and is picked up again.
@@ -207,7 +209,8 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
+**Not yet seen on a real instance:** 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+instance with attention on "auto"); 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
 and MOSS Image with them, and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -345,6 +348,11 @@ Nothing here is decided unless it says so; the author picks what comes next.
   block or a change to the prompt (rule 5), checked locally, never logged. If built: on by default with a switch to
   turn it off (the author's own doubt is about 50/50, no user feedback yet). A test for such drift uses adults in an
   everyday scene, never minors.
+
+**Code**
+- Splitting `smacle.py` (about 10.7k lines, one file, standard library only) into a few standard-library modules once it
+  becomes a package in a Stability Matrix git repository (12 Dec, the author: "stdlib later, perhaps"; suggested by an
+  outside reviewer). One file and no dependencies are deliberate until then.
 
 **Screens and testing**
 - A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare

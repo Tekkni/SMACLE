@@ -5,6 +5,42 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.98.1 - 12 December 2026
+- Fixed (five points from an outside review of 0.96.3, `d1d36c8`, by a reviewer who read the code and ran the tests; each
+  checked against the code by the assistants before it was built; 1 and 2 are from reading the source, 3 was
+  reproduced by running it):
+  1. Package mode restarts ComfyUI once for any node pack that was installed or moved to another commit, not only for
+     RES4LYF's first installation: ComfyUI-GGUF's installation and the moving of either pack to its pinned commit did
+     not cause a restart, so a running ComfyUI loaded the pack only after a manual restart. The prepare script now
+     says one word, `NODESCHANGED`, whichever pack it was (so a pack added later cannot be forgotten), and the console
+     names the pack ("restarted once for: ComfyUI-GGUF"). Restart only when ComfyUI answers and nothing is queued, at
+     most once, as before.
+  2. The check once ComfyUI answers (0.96.2's `settle_attention`) also covers the launcher's `--preview-method`, with
+     "none" too, together with the attention flag: on a new instance whose service reads `.env` before SMACLE's line is
+     there, the preview flag could be missed the same way the attention flag was, and with attention on "auto" nothing
+     was checked at all. Both together cause at most one restart, the console names the reasons, and arguments that
+     cannot be read change nothing. The last value of an option counts (as `VAST_PREVIEW_CHECK` already did; that
+     ComfyUI itself takes the last was not checked in its source). Generate's own start behaves as before.
+  3. The speed line named the typed size times Scale, rounded; it now names the size really made (`gen_size`, a
+     multiple of 16): width 832, height 1216, Scale 1.15 gave 957x1398 in the log and 960x1392 in the image. Only the
+     log was wrong.
+  4. The "is up:" line took the first `--preview-method` in ComfyUI's start arguments, now the last one.
+  5. The downloader's late fall-back to one download asked for the storage link it was given at the start; it now asks
+     for a fresh one like the parts do (a signed Civitai link may have expired by then). The token still goes only to
+     the site itself, never to the storage host. A server that offers no parts from the start now gets one extra
+     request for a link.
+- Tested with a simulated instance: 13 new checks (592 to 605 in all; every one red before its fix, green after):
+  `tests/test_package.py` (the prepare script in a local bash says `NODESCHANGED` for an installation, a move and both
+  packs, and not when nothing changed; package mode asks for the restart after a GGUF move and names the pack),
+  `tests/test_attention_start.py` (a new instance with attention on "auto" and a preview method: one restart and the
+  reason named; attention and preview missing together: one restart naming both; a launcher asking for "none"; an
+  unreadable argument list: no restart; the "is up:" line takes the last method), `tests/test_speed.py` (the sizes
+  above) and `tests/test_core.py` (a local site that redirects to a storage link whose old signatures expire: the old
+  code got HTTP 403, the new one the whole file; the token only goes to the site). The coding assistant ran
+  `node --check` on the pages' scripts.
+- Not seen: any of this on a real instance: a restart after switching ComfyUI-GGUF on with a running ComfyUI, the
+  restart for the preview flag on a new instance, and a Civitai link that expires during the fall-back.
+
 ## 0.98.0 - 12 December 2026
 - Changed: `smacle.py` in package mode is the only program in the repository. The stand-in "SMACLE for Stability
   Matrix" (`smacle_sm.py` and `smacle_sm_main.py`, last version 0.16.1) is no longer shipped (the author, 12 December
