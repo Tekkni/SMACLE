@@ -10,6 +10,10 @@ collaborators and advisers, not as SMACLE's authors.
 
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
 
+**Made with AI, and open about it.** SMACLE is written with an AI assistant (Claude, by Anthropic) under the direction of its
+author, who is not a programmer. What that means, and what you can check yourself, is under "How this is written, and
+how far to trust it" at the end of this file.
+
 **Support:** SMACLE is free. If it is useful to you, a coffee on [Ko-fi](https://ko-fi.com/thetekknician) helps pay
 for the rented GPUs it is tested on. Entirely optional; SMACLE works the same either way.
 
@@ -228,11 +232,32 @@ meant to be picked up without asking the author first; he can be asked, but noth
 
 ## How this is written, and how far to trust it
 
-SMACLE is written with an AI assistant (Claude) under the direction of its author, who is not a programmer and tests
-everything on real instances. The assistant has made wrong statements about source code before (they are listed as
-corrections in `docs/SOURCE_REFERENCES.md`). Rules used since: a statement about someone else's code names file, line
-and commit; "verified on a real instance", "tested with a simulated instance" and "read in the source, not run" are
-kept apart; and what is not known is said to be not known.
+**Yes, SMACLE is written with AI.** The code and the documents are written by AI assistants (Claude, made by Anthropic),
+working in this repository under the direction of the author, who is an advanced computer user and not a programmer.
+The author decides what SMACLE should do, tests it on real rented instances (the GPU time is paid for by him), and
+reports what breaks or is unclear; the assistants write the code and the documents and say, in every changelog entry,
+what was and was not checked. `CLAUDE.md` is the standing instruction file the assistants read before they change
+anything, and it is public like everything else here.
+
+"Written by AI" is neither a reason to trust code nor a reason to distrust it, so this is what is there to check it with:
+
+- **Tests.** Over 600 automatic checks in `tests/`, which run on GitHub on every push (`.github/workflows/tests.yml`).
+  The rule is that a bug is reproduced with a check before it is fixed; a changelog entry says when a check was seen
+  failing first.
+- **Three kinds of evidence, kept apart.** Every report and every "Seen" line says whether something was *verified on a
+  real instance*, *tested with a simulated instance*, or *read in the source and not run*. The table "What works, and how
+  sure that is" below is built on that, and what is not known is said to be not known.
+- **No claims about other people's code from memory.** A statement about Stability Matrix, ComfyUI, Vast.ai or Civitai
+  names file, line and commit and goes in `docs/SOURCE_REFERENCES.md`. The assistants have been wrong there before; the
+  corrections are listed in that file, and it also says which rows were read against the source again and which were not.
+- **Reviews.** Two security read-throughs, each finding being reproduced by a test before it was fixed
+  (`docs/DEVELOPER_BRIEF.md`, "Security"), and one outside review by a person who read the code and ran the tests; its
+  five points were fixed in 0.98.1 (`CHANGELOG.md`).
+- **Everything is open**, including the history of how decisions were made, so you can read the code, run the tests,
+  and judge for yourself.
+
+AI-written code can contain mistakes that look convincing. If you find one in the code or in what the documents say,
+please open an *Issue*: that is exactly the feedback this project asks for.
 
 ## Layout and conventions
 
