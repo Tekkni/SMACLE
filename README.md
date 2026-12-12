@@ -1,9 +1,11 @@
 # SMACLE
 
-> SMACLE's own repository, in which Stability Matrix's developers take part. All 0.x versions are work in progress.
+> SMACLE's own repository, in which Stability Matrix's developers take part. All 0.x versions are work in progress,
+> and development goes on. Feedback is what the author wants most: see "Where SMACLE stands, and what helps" below.
 
-**SMACLE is its own program, by its own author.** It is made to work with Stability Matrix's Inference, or to be used
-by itself as a simple text-to-image tool (SMACLE Generate), but it is not part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
+**SMACLE is its own program, by its own author.** It can be used by itself as a simple text-to-image tool (SMACLE
+Generate), and it is built to sit behind Stability Matrix's Inference as well (through a Stability Matrix package that
+does not exist yet, see below), but it is not part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
 collaborators and advisers, not as SMACLE's authors.
 
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
@@ -20,7 +22,41 @@ tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's 
 
 ## What SMACLE does
 
-You rent an instance by hand on the Vast.ai website; SMACLE does the rest from two screens in your browser, both only
+**In short.** Many people want to make images with ComfyUI but have no GPU strong enough, or want one only now and then.
+Vast.ai rents GPUs by the hour. SMACLE is the program on your own PC that makes such a rented GPU feel like your own: you
+rent an instance by hand on the Vast.ai website, and SMACLE opens a private connection to the ComfyUI on it, starts and
+restarts ComfyUI, puts your models on it (from Civitai and Hugging Face links), shows what it costs and stops an idle
+instance, and lets you generate images from a screen of its own. Your images come to your PC and are not kept on
+the rented machine. It is one Python file, it needs no terminal, and it keeps no account and no server of its
+own: your keys and settings stay on your PC.
+
+**Where SMACLE stands (December 2026).**
+- It works, and it has been tested on real rented instances since 11 November 2026, but so far almost only by its
+  author, mostly with Anima models, also with an Illustrious checkpoint and MOSS-Image. Other image models are
+  expected to work and have not been tried one by one. Windows 11 is what was tested; Linux is for advanced users.
+  The table "What works, and how sure that is" says what was seen on a real instance and what was only tested with a
+  simulated one.
+- It started as a way to use Stability Matrix's Inference with a rented GPU. Stability Matrix's developers take part in
+  this repository. For now SMACLE is used on its own screen (SMACLE Generate). Inference can use SMACLE through its
+  package mode (a launcher starts `smacle.py --port <port>`, contract in `docs/DEVELOPER_BRIEF.md`), but the package
+  that does so in Stability Matrix is for its developers to make and does not exist yet. The temporary stand-in that
+  did this until SMACLE 0.97.0 is no longer shipped.
+- **Development goes on.** New versions come in small steps (every one is in `CHANGELOG.md`, with what was and was not
+  tested), and what is thought of but not decided is kept in the "Parked ideas" of `CLAUDE.md`. All 0.x versions are
+  work in progress; 1.0.0 comes later.
+
+**What helps.** The author tests alone, on rented GPUs that cost money, so what you see is worth more than what he
+guesses. Tell him what works, what does not, and what is unclear, also if it is small:
+- A bug or a question: open an *Issue* on this repository's GitHub page. Say which SMACLE version (it is under the title
+  on the main screen), which model, what you did and what happened; the relevant lines of `terminal.txt` help (read
+  them first: prompts and keys are never written there, but the log can contain instance numbers, addresses and
+  model names).
+- An experience or an idea: start a *Discussion* there: which models you tried and how they went, what you would
+  like SMACLE to do. A model that works (or does not) is useful to know.
+- You can also find the author on Stability Matrix's Discord (TheTekk).
+SMACLE is free. A few people helping to test is how it gets better.
+
+**How it works.** You rent an instance by hand on the Vast.ai website; SMACLE does the rest from two screens in your browser, both only
 on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a first image.
 
 **The main screen**
