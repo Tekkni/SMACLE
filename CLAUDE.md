@@ -245,7 +245,7 @@ image route removed, one lasting SSH connection, two security read-throughs with
   (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image), not yet seen on a real instance; SDXL 1.0, SD 1.5, Z-Image,
   Flux and Qwen show a neutral block (`tests/test_bases.py` lists them). The rest is for the community to report.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
-- The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
+- The repository goes public with a 0.98.x version (the author, 12 Dec 2026); 1.0.0 comes later and is his decision.
 
 ## Standing notes
 

@@ -3,7 +3,8 @@
 Version numbers: MAJOR.MINOR.PATCH
 - PATCH: a fix or small change
 - MINOR: a new capability (PATCH starts again at 0)
-- MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
+- MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
+  2026); 1.0.0 is for later and the author's decision
 
 ## 0.98.1 - 12 December 2026
 - Fixed (five points from an outside review of 0.96.3, `d1d36c8`, by a reviewer who read the code and ran the tests; each

@@ -2,7 +2,7 @@
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; it used to stand for "Stability Matrix Cloud Edition", dropped on request of the Stability Matrix developers because it read like their own product) lets you use a ComfyUI that runs on a rented cloud GPU (currently Vast.ai) from your own PC, through a private SSH tunnel. The long-term aim is a Stability Matrix (SM) package, so SM Inference works against the remote GPU as if it were a local ComfyUI. Until then SMACLE is a standalone tool with its own small screen.
 
-This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. **Since SMACLE 0.98.0 the repository no longer ships the stand-in `smacle_sm`** (see "SMACLE for Stability Matrix" below, now history; its files are in the git history up to 0.97.0): where this brief says the stand-in does something, that was true up to 0.97.0, and it is what a real package would have to do instead. The current versions are in CLAUDE.md ("State on ...") and at the top of CHANGELOG.md and CHANGELOG_SM.md. All 0.x versions are work in progress; the first public release will be 1.0.0.
+This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. **Since SMACLE 0.98.0 the repository no longer ships the stand-in `smacle_sm`** (see "SMACLE for Stability Matrix" below, now history; its files are in the git history up to 0.97.0): where this brief says the stand-in does something, that was true up to 0.97.0, and it is what a real package would have to do instead. The current versions are in CLAUDE.md ("State on ...") and at the top of CHANGELOG.md and CHANGELOG_SM.md. All 0.x versions are work in progress; the repository goes public with a 0.98.x version (12 December 2026), 1.0.0 is for later.
 
 SMACLE is written with an AI assistant (Claude) under the direction of its author, who tests on real instances. Every claim below says where it comes from; what was only tested with simulated instances is marked as such.
 
@@ -591,7 +591,7 @@ Before a public release (the author, 21 Nov 2026), in this order:
   author on 3 Dec, as they only make sense once the real package exists.
   The number format of Stability Matrix's `parameters` text (SOURCE_REFERENCES 55) is now B14 in the brief.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
-- The version number of the public release is the author's decision (CHANGELOG.md's header says 1.0.0).
+- The repository goes public with a 0.98.x version (the author, 12 December 2026); 1.0.0 comes later and is his decision.
 
 Downloads (0.72.0): before a download, Civitai's SHA256 of the file is compared with the fingerprint of what is on
 the instance (remembered per instance, path and size in the settings, `fingerprints`): the same file is not downloaded
