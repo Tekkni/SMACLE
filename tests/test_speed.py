@@ -175,4 +175,10 @@ bare = one_line(dict(O, te_type="", text_encoder="", vae="", upscaler="", scale=
 check("the checkpoint's own VAE" in bare and "LoRA" not in bare and "upscaled" not in bare
       and "scale" not in bare and "hires" not in bare and "encoder type" not in bare and bare.endswith("."),
       "without VAE, LoRAs, upscaler, Scale or hires the line stays short and tidy (%r)" % bare)
+# 0.98.1 (outside review): the size in the speed line is the size really made, gen_size() (a multiple of 16), not the
+# typed size times Scale
+_sizes = [sm._speed_spec({"width": 832, "height": 1216, "scale": sc})["size"] for sc in (1.15, 1.1, 1)]
+_made = ["%dx%d" % sm.gen_size({"width": 832, "height": 1216, "scale": sc}) for sc in (1.15, 1.1, 1)]
+check(_sizes == _made == ["960x1392", "912x1344", "832x1216"],
+      "the speed line names the size really made: %s (made: %s)" % (_sizes, _made))
 finish()

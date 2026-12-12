@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.98.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.98.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1368,6 +1368,9 @@ def vast_prepare_script():
              '  /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/ComfyUI-GGUF/requirements.txt" >> %s 2>&1' % GGUF_LOG,
              '  R4L_NEW=1; echo GGUFSWITCHED',
              'fi',
+             # 0.98.1 (outside review): one word for "a node pack ComfyUI loads only at start changed", whichever pack
+             # it was, so package mode restarts for every pack, also one added later (set R4L_NEW=1 above for it)
+             '[ "$R4L_NEW" = 1 ] && echo NODESCHANGED',
              'ATTN_FLAG=""',
              'if [ -n "$ATTN" ]; then',
              '  if [ -z "$ATTN_MOD" ] || "$P" -c "import $ATTN_MOD" 2>/dev/null; then ATTN_FLAG="$ATTN"; else echo NOATTN; fi',
@@ -1376,6 +1379,17 @@ def vast_prepare_script():
     if remove_samples_wanted():
         lines.append(samples_script())
     return "\n".join(lines) + "\n"
+
+
+def changed_packs(out):
+    """0.98.1: what the prepare script changed among the node packs ComfyUI loads only at start, for the console:
+    their names, or ["a node pack"] when NODESCHANGED came without a known pack word; [] when nothing changed."""
+    if "NODESCHANGED" not in out:
+        return []
+    names = [name for name, words in (("RES4LYF", ("R4LINSTALLED", "R4LSWITCHED")),
+                                      ("ComfyUI-GGUF", ("GGUFINSTALLED", "GGUFSWITCHED")))
+             if any(w in out for w in words)]
+    return names or ["a node pack"]
 
 
 def _vast_prepare_report(instance_id, out):
@@ -1407,7 +1421,8 @@ def _vast_prepare_report(instance_id, out):
             " (%.1f GB freed)" % (freed / 1e9) if freed else " (only a link into Vast.ai's image; no space freed)"))
 
 
-# Restart once when RES4LYF was just installed and ComfyUI is running and idle: a custom node loads only at start.
+# Restart once when a node pack was just installed or moved and ComfyUI is running and idle: a custom node loads only at
+# start.
 VAST_R4L_RESTART = r"""
 if [ "$R4L_NEW" = 1 ] && curl -s -m 3 http://127.0.0.1:18188/system_stats >/dev/null 2>&1; then
   n=$(curl -s -m 5 http://127.0.0.1:18188/queue | "$P" -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + len(d.get("queue_pending") or []))' 2>/dev/null)
@@ -1441,43 +1456,71 @@ def start_comfy(instance_id):
 # 25-30, base-image 99db19e; SOURCE_REFERENCES 84), so a line SMACLE writes during that wait misses the first start.
 # Once ComfyUI answers, its start arguments are read (as VAST_PREVIEW_CHECK does): when the chosen flag is missing and
 # nothing is queued, ComfyUI is restarted once; it reads .env again then.
-def vast_attention_settle_script():
+# 0.98.1 (outside review; read in the source, not seen): the launcher's --preview-method in package mode reaches ComfyUI
+# through the same .env file, so it can miss the first start in the same way; it is checked together with the
+# attention flag, and both together cause at most one restart. The last value of an option counts.
+SETTLE_PY = r"""import json, sys; a = [str(x) for x in json.load(sys.stdin)["system"]["argv"]]
+attn, want, last = sys.argv[1], sys.argv[2], None
+for i, x in enumerate(a):
+    if x == "--preview-method" and i + 1 < len(a):
+        last = a[i + 1]
+    elif x.startswith("--preview-method="):
+        last = x.split("=", 1)[1]
+miss = (["attention"] if attn and attn not in a else []) + (["preview"] if want and (last or "none") != want else [])
+print("MISSING=" + ",".join(miss) if miss else "HASFLAG")
+"""
+
+
+def vast_attention_settle_script(preview=None):
+    """Shell: compare what SMACLE wants on ComfyUI's command line (the chosen attention flag, and in package mode the
+    launcher's preview method) with ComfyUI's own start arguments; then the queue. NOFLAG: nothing to compare."""
     flag, module = ATTENTIONS.get(attention_choice(), ("", "", ""))[1:3]
     return "\n".join([
-        "ATTN=%s; ATTN_MOD=%s; P=%s" % (shlex.quote(flag), shlex.quote(module), shlex.quote(COMFY_PYTHON)),
-        '[ -n "$ATTN" ] || { echo NOFLAG; exit 0; }',
-        'if [ -n "$ATTN_MOD" ] && ! "$P" -c "import $ATTN_MOD" 2>/dev/null; then echo NOFLAG; exit 0; fi',
+        "ATTN=%s; ATTN_MOD=%s; PV=%s; P=%s" % (shlex.quote(flag), shlex.quote(module), shlex.quote(preview or ""),
+                                              shlex.quote(COMFY_PYTHON)),
+        'if [ -n "$ATTN" ] && [ -n "$ATTN_MOD" ] && ! "$P" -c "import $ATTN_MOD" 2>/dev/null; then ATTN=""; fi',
+        '[ -n "$ATTN$PV" ] || { echo NOFLAG; exit 0; }',
         "s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }",
         '[ -n "$s" ] || { echo NOTRUNNING; exit 0; }',
-        "printf '%s' \"$s\" | \"$P\" -c 'import json,sys; a=json.load(sys.stdin)[\"system\"][\"argv\"]; "
-        "print(\"HASFLAG\" if sys.argv[1] in a else \"MISSING\")' \"$ATTN\" || { echo UNKNOWN; exit 0; }",
+        "printf '%%s' \"$s\" | \"$P\" -c %s \"$ATTN\" \"$PV\" || { echo UNKNOWN; exit 0; }" % shlex.quote(SETTLE_PY),
         "q=$(curl -s -m 5 http://127.0.0.1:18188/queue)",
         "printf '%s' \"$q\" | \"$P\" -c 'import json,sys; d=json.load(sys.stdin); "
         "print(\"QUEUE=%d\" % (len(d.get(\"queue_running\") or []) + len(d.get(\"queue_pending\") or [])))'",
     ]) + "\n"
 
 
-def settle_attention(instance_id):
-    """Once ComfyUI answers: make sure it runs with the chosen attention flag, restarting it at most once. Returns
-    'not-yet' (ComfyUI does not answer yet), 'none' (no flag to check), 'ok', 'restarted', 'busy' or 'unknown'."""
-    code, out = run_remote(instance_id, vast_attention_settle_script(), timeout=60)
+def settle_attention(instance_id, preview=None):
+    """Once ComfyUI answers: make sure it runs with the chosen attention flag and (package mode) the launcher's preview
+    method, restarting it at most once for both. Returns 'not-yet' (ComfyUI does not answer yet), 'none' (nothing to
+    check), 'ok', 'restarted', 'busy' or 'unknown'."""
+    if preview not in PREVIEW_METHODS:
+        preview = None
+    code, out = run_remote(instance_id, vast_attention_settle_script(preview), timeout=60)
     if "NOFLAG" in out:
         return "none"
     if "NOTRUNNING" in out:
         return "not-yet"
     if "HASFLAG" in out:
         return "ok"
-    if "MISSING" not in out:
-        print("Which attention ComfyUI started with on instance %s could not be read; left as it is." % instance_id)
+    missing = _last_line(out, lambda l: l.startswith("MISSING="))
+    if not missing:
+        print("Which %s ComfyUI started with on instance %s could not be read; left as it is."
+              % ("attention" if preview is None else "start options", instance_id))
         return "unknown"
+    names = []
+    if "attention" in missing[8:].split(","):
+        names.append("the chosen attention (%s)" % ATTENTIONS[attention_choice()][0])
+    if "preview" in missing[8:].split(","):
+        names.append("live preview off" if preview == "none" else "live preview (%s)" % preview)
+    what = " and ".join(names)
     if _last_line(out, lambda l: l.startswith("QUEUE=")) != "QUEUE=0":
-        print("ComfyUI on instance %s started without the chosen attention (%s) and is busy; the choice takes effect "
-              "with the next Restart ComfyUI." % (instance_id, ATTENTIONS[attention_choice()][0]))
+        print("ComfyUI on instance %s started without %s and is busy; the choice takes effect with the next Restart "
+              "ComfyUI." % (instance_id, what))
         return "busy"
     run_remote(instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true", timeout=60)
-    print("ComfyUI on instance %s was restarted once so the chosen attention (%s) takes effect; it had started "
-          "without it (on a new instance it starts before SMACLE's setting can reach it)."
-          % (instance_id, ATTENTIONS[attention_choice()][0]))
+    print("ComfyUI on instance %s was restarted once so %s take%s effect; it had started without %s (on a new "
+          "instance it starts before SMACLE's settings can reach it)."
+          % (instance_id, what, "" if len(names) > 1 else "s", "them" if len(names) > 1 else "it"))
     return "restarted"
 
 
@@ -1519,7 +1562,8 @@ def comfy_up_report(instance_id):
     argv = [str(a) for a in info.get("argv") or []]
     flags = {v[1]: v[0] for v in ATTENTIONS.values() if v[1]}
     attn = [a for a in argv if a in flags]
-    method = next((argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "--preview-method"), None)
+    methods = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "--preview-method"]
+    method = methods[-1] if methods else None     # 0.98.1: the last one counts, as for ComfyUI and VAST_PREVIEW_CHECK
     gpu = re.sub(r"^cuda:\d+\s*|\s*:\s*\w+$", "", str(info.get("gpu") or "")).strip()
     print("ComfyUI on instance %s is up: version %s, attention %s, live preview %s%s (from its start arguments); "
           "SMACLE %s (file %s)." % (
@@ -3922,7 +3966,9 @@ def _speed_spec(o):
         hires = hires_passes(o)
     except (UiError, KeyError):
         hires = []
-    return {"size": "%dx%d" % (round(int(o.get("width") or 0) * scale), round(int(o.get("height") or 0) * scale)),
+    # 0.98.1 (outside review): the size really made (gen_size: a multiple of 16), not the typed size times Scale
+    made = gen_size(o) if o.get("width") and o.get("height") else (0, 0)
+    return {"size": "%dx%d" % made,
             "sampler": "%s/%s" % (o.get("sampler") or "?", o.get("scheduler") or "?"),
             "model": o.get("model") or "?", "te": o.get("text_encoder") or "", "hires": len(hires),
             "extra": _speed_extra(te_type=o.get("te_type") if o.get("text_encoder") else "", vae=o.get("vae") or "",
@@ -5664,7 +5710,7 @@ def _remove_token_headers():
 # (DL_CONNECTIONS). Python standard library only; falls back to one connection when the server
 # does not allow ranges. Writes its progress to <id>.prog, and since 0.83.0 what happened on the way (a part picked
 # up again, the fall-back to one go) to <id>.notes, which SMACLE copies into its log.
-FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\nnotes = os.path.splitext(prog)[0] + ".notes"\nnlock = threading.Lock()\ndef note(text):\n    # what happened on the way, for the log on your PC; never a link (storage links are signed)\n    with nlock, open(notes, "a") as f:\n        f.write(text + "\\n")\ndef why(e):\n    if isinstance(e, urllib.error.HTTPError):\n        return "the server answered %d" % e.code\n    if "timed out" in str(e):\n        return "no data for 30 s"\n    return "the connection broke (%s)" % type(e).__name__\ndef where_now():\n    return "%d%%" % (100 * done[0] // total) if total else "%.2f GB" % (done[0] / 1e9)\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\nwhole = [not (total and n > 1)]\nif not total:\n    note("the server does not offer the file in parts: downloading it in one go")\nif not whole[0]:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def fresh_url():\n        # Storage links from Civitai are signed and expire; ask the site for a new one.\n        try:\n            r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n            u = r.geturl(); r.close(); return u\n        except Exception:\n            return final\n    def part(k, a, b):\n        pos, last, where, again = a, None, final, 0\n        for attempt in range(8):\n            if attempt:\n                time.sleep(2)\n                where = fresh_url()\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    if r.status != 206 or not r.headers.get("Content-Range", "").startswith("bytes %d-" % pos):\n                        with lock:\n                            first = not whole[0]\n                            whole[0] = True   # this server sends the whole file instead of a part: one download instead\n                        if first:\n                            note("the server sent the whole file instead of a part: downloading it in one go instead, from the start")\n                        return\n                    f.seek(pos)\n                    while not whole[0]:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b or whole[0]:\n                    if again and not whole[0]:\n                        note("part %d of %d is complete, after picking it up again %d time(s)" % (k + 1, len(spans), again))\n                    return\n                last = "the server stopped sending"\n            except Exception as e:\n                last = why(e)\n            if attempt < 7:\n                again += 1\n                note("part %d of %d stopped (%s; the download stood at %s); picking it up again where it stopped"\n                     % (k + 1, len(spans), last, where_now()))\n        errors.append(last or "incomplete range")\n    spans = [(i * size, min(total, (i + 1) * size) - 1) for i in range(n) if i * size < total]\n    threads = [threading.Thread(target=part, args=(k, a, b)) for k, (a, b) in enumerate(spans)]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    if not whole[0]:\n        stop[0] = True\n        if errors or os.path.getsize(out) != total:\n            print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nif whole[0]:\n    done[0] = 0\n    with urllib.request.urlopen(req(final), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
+FETCH_PY = 'import os, sys, threading, time, urllib.parse, urllib.request, urllib.error\nurl, out, hdr, n, prog = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]\nauth = None\nif hdr and os.path.exists(hdr):\n    line = open(hdr).read().strip()\n    if ": " in line:\n        auth = line.split(": ", 1)\ndef req(u, rng=None):\n    r = urllib.request.Request(u, headers={"User-Agent": "smacle"})\n    if auth and urllib.parse.urlparse(u).netloc == urllib.parse.urlparse(url).netloc:\n        r.add_unredirected_header(auth[0], auth[1])   # only to the site itself, never to the storage host\n    if rng:\n        r.add_header("Range", rng)\n    return r\ntry:\n    first = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=60)\nexcept urllib.error.HTTPError as e:\n    print("curl: (22) The requested URL returned error: %d" % e.code); sys.exit(22)\nfinal, total = first.geturl(), 0\ncr = first.headers.get("Content-Range", "")\nif first.status == 206 and "/" in cr and cr.rsplit("/", 1)[1].isdigit():\n    total = int(cr.rsplit("/", 1)[1])\nfirst.close()\ndone = [0]\nlock = threading.Lock()\nnotes = os.path.splitext(prog)[0] + ".notes"\nnlock = threading.Lock()\ndef note(text):\n    # what happened on the way, for the log on your PC; never a link (storage links are signed)\n    with nlock, open(notes, "a") as f:\n        f.write(text + "\\n")\ndef why(e):\n    if isinstance(e, urllib.error.HTTPError):\n        return "the server answered %d" % e.code\n    if "timed out" in str(e):\n        return "no data for 30 s"\n    return "the connection broke (%s)" % type(e).__name__\ndef where_now():\n    return "%d%%" % (100 * done[0] // total) if total else "%.2f GB" % (done[0] / 1e9)\ndef report():\n    while not stop[0]:\n        with open(prog, "w") as f:\n            f.write("%d %d" % (done[0], total))\n        time.sleep(1)\nstop = [False]\nthreading.Thread(target=report, daemon=True).start()\ndef fresh_url():\n    # Storage links from Civitai are signed and expire; ask the site for a new one (the token goes only to the site:\n    # req() adds it for the site\'s own host, and never on a redirect)\n    try:\n        r = urllib.request.urlopen(req(url, "bytes=0-0"), timeout=30)\n        u = r.geturl(); r.close(); return u\n    except Exception:\n        return final\nwhole = [not (total and n > 1)]\nif not total:\n    note("the server does not offer the file in parts: downloading it in one go")\nif not whole[0]:\n    with open(out, "wb") as f:\n        f.truncate(total)\n    size = -(-total // n)\n    errors = []\n    def part(k, a, b):\n        pos, last, where, again = a, None, final, 0\n        for attempt in range(8):\n            if attempt:\n                time.sleep(2)\n                where = fresh_url()\n            try:\n                # timeout = longest silence allowed; a stalled connection is dropped and resumed\n                with urllib.request.urlopen(req(where, "bytes=%d-%d" % (pos, b)), timeout=30) as r, open(out, "r+b") as f:\n                    if r.status != 206 or not r.headers.get("Content-Range", "").startswith("bytes %d-" % pos):\n                        with lock:\n                            first = not whole[0]\n                            whole[0] = True   # this server sends the whole file instead of a part: one download instead\n                        if first:\n                            note("the server sent the whole file instead of a part: downloading it in one go instead, from the start")\n                        return\n                    f.seek(pos)\n                    while not whole[0]:\n                        chunk = r.read(1 << 20)\n                        if not chunk:\n                            break\n                        f.write(chunk)\n                        pos += len(chunk)\n                        with lock:\n                            done[0] += len(chunk)\n                if pos > b or whole[0]:\n                    if again and not whole[0]:\n                        note("part %d of %d is complete, after picking it up again %d time(s)" % (k + 1, len(spans), again))\n                    return\n                last = "the server stopped sending"\n            except Exception as e:\n                last = why(e)\n            if attempt < 7:\n                again += 1\n                note("part %d of %d stopped (%s; the download stood at %s); picking it up again where it stopped"\n                     % (k + 1, len(spans), last, where_now()))\n        errors.append(last or "incomplete range")\n    spans = [(i * size, min(total, (i + 1) * size) - 1) for i in range(n) if i * size < total]\n    threads = [threading.Thread(target=part, args=(k, a, b)) for k, (a, b) in enumerate(spans)]\n    [t.start() for t in threads]\n    [t.join() for t in threads]\n    if not whole[0]:\n        stop[0] = True\n        if errors or os.path.getsize(out) != total:\n            print("download failed: %s" % (errors[:1] or "size mismatch")); sys.exit(1)\nif whole[0]:\n    done[0] = 0\n    # a fresh link here too: when parts stop late, the link from the start may have expired by now\n    with urllib.request.urlopen(req(fresh_url()), timeout=120) as r, open(out, "wb") as f:\n        total = int(r.headers.get("Content-Length") or 0)\n        while True:\n            chunk = r.read(1 << 20)\n            if not chunk:\n                break\n            f.write(chunk)\n            done[0] += len(chunk)\n    stop[0] = True\nwith open(prog, "w") as f:\n    f.write("%d %d" % (done[0], total))\n'
 DL_CONNECTIONS = 4             # the tested setting: a Civitai download reached 17.6 MB/s; other values are untested
 
 
@@ -10569,7 +10615,8 @@ printf '%s' "$q" | /venv/main/bin/python -c 'import json,sys; d=json.load(sys.st
 
 def vast_package_preview(instance_id, method, restart_anyway=False):
     """Make ComfyUI on Vast.ai's image use the launcher's preview method. Returns a short word for the console.
-    restart_anyway: something else that loads only at start changed (RES4LYF just installed)."""
+    restart_anyway: something else that loads only at start changed: a list of what (changed_packs), or True for
+    "a node pack"."""
     if method is not None and method not in PREVIEW_METHODS:
         print("Live preview: '%s' is not a preview method ComfyUI knows; left as it is." % method, flush=True)
         return "unknown"
@@ -10592,7 +10639,8 @@ def vast_package_preview(instance_id, method, restart_anyway=False):
     run_remote(instance_id, "supervisorctl restart comfyui >/dev/null 2>&1; true", timeout=60)
     print("ComfyUI on the instance is restarted once for: %s." % ", ".join(
         ((["live preview off"] if method == "none" else ["live preview (%s)" % method]) if running[7:] != method else [])
-        + (["RES4LYF"] if restart_anyway else [])), flush=True)
+        + ((list(restart_anyway) if isinstance(restart_anyway, (list, tuple)) else ["a node pack"])
+           if restart_anyway else [])), flush=True)
     return "restarted"
 
 
@@ -10672,7 +10720,7 @@ def _run_package(argv, before_ready):
         if code in (124, 255):
             raise SystemExit("%s%s" % (out.strip()[-200:] or "no answer", ssh_key_hint(out)))
         _vast_prepare_report(iid, out)
-        vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway="R4LINSTALLED" in out)
+        vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway=changed_packs(out))
         state = start_comfy(iid)
     except SystemExit as err:
         sys.exit("Could not reach instance %s over SSH: %s%s" % (iid, err, ssh_busy_hint(str(err))))
@@ -10700,7 +10748,7 @@ def _run_package(argv, before_ready):
         if attempt == 2:
             break
         try:
-            settled = settle_attention(iid)
+            settled = settle_attention(iid, launch_option(argv, "--preview-method"))
         except (Exception, SystemExit):
             settled = "unknown"
         if settled != "restarted":

@@ -287,5 +287,65 @@ check(code == 0 and data == BODY and prog == "%d %d" % (len(BODY), len(BODY)),
       "progress counted once (%r, %r, %r)" % (code, said, prog))
 server.shutdown()
 
+# 0.98.1 (outside review): the late fall-back to one download (a server that stops sending parts after the start) asks
+# the site for a fresh storage link, as the parts do: a signed link from the start may have expired by then. The token
+# still goes only to the site, never to the storage host it redirects to.
+class Signed(http.server.BaseHTTPRequestHandler):
+    issued, expired, storage_auth, site_auth = [0], set(), [], []
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith("/api/"):
+            Signed.site_auth.append(self.headers.get("Authorization"))
+            Signed.issued[0] += 1
+            self.send_response(302)
+            self.send_header("Location", "http://localhost:%d/store?sig=%d" % (self.server.server_port, Signed.issued[0]))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        Signed.storage_auth.append(self.headers.get("Authorization"))
+        sig = int(self.path.rsplit("=", 1)[1])
+        if sig in Signed.expired:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        m = re.match(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+        if m and m.group(1, 2) == ("0", "0"):
+            data = BODY[:1]
+            self.send_response(206)
+            self.send_header("Content-Range", "bytes 0-0/%d" % len(BODY))
+        else:
+            if m:                       # late: parts are no longer served, and the links handed out so far expire
+                Signed.expired.update(range(1, Signed.issued[0] + 1))
+            data = BODY
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+signed = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Signed)
+threading.Thread(target=signed.serve_forever, daemon=True).start()
+hdr = WORK / "hdr_signed"
+hdr.write_text("Authorization: Bearer SECRET-T")
+out, prog = WORK / "dl_signed", WORK / "prog_signed"
+r = subprocess.run([sys.executable, "-c", sm.FETCH_PY, "http://127.0.0.1:%d/api/download/models/1" % signed.server_port,
+                    str(out), str(hdr), "4", str(prog)], capture_output=True, text=True, timeout=120)
+data = out.read_bytes() if out.exists() else b""
+check(r.returncode == 0 and data == BODY,
+      "a server that stops sending parts late: the one download uses a fresh storage link, the file is whole "
+      "(code %s, %r)" % (r.returncode, (r.stdout + r.stderr).strip()[-200:]))
+check(Signed.site_auth and all(a == "Bearer SECRET-T" for a in Signed.site_auth)
+      and not any(Signed.storage_auth),
+      "the token goes to the site each time, never to the storage host (site %d, storage %d requests)"
+      % (len(Signed.site_auth), len(Signed.storage_auth)))
+signed.shutdown()
+
 shutil.rmtree(HOME, ignore_errors=True)
 finish()

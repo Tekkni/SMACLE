@@ -259,6 +259,53 @@ state_answer = "METHOD=auto\nQUEUE=0\n"
 sm.run_remote = fake_remote
 check(sm.vast_package_preview("7", "auto", restart_anyway=True) == "restarted",
       "package mode restarts once when RES4LYF was just installed, also when the preview was already on")
+# 0.98.1 (outside review): the prepare script says with one word, NODESCHANGED, that a node pack ComfyUI loads only
+# at start changed (installed or moved to another commit, RES4LYF or ComfyUI-GGUF, and any later pack), and package
+# mode restarts for that, not only for a freshly installed RES4LYF
+import contextlib as _ctx1
+_real_gguf_log = sm.GGUF_LOG
+sm.GGUF_LOG = str(work / "gguf.log")
+gg_dir = work / "ComfyUI" / "custom_nodes" / "ComfyUI-GGUF"
+sm.set_settings(res4lyf=False, gguf=True, attention="auto")
+out_new = prepare()
+out_same = prepare()
+(tools / "git").write_text('#!/bin/sh\n[ "$1" = init ] && mkdir -p "$3"; [ "$3" = rev-parse ] && echo old; '
+                           'echo "$*" >> %s/git.log; exit 0\n' % tools)
+(gg_dir / ".git").mkdir(parents=True, exist_ok=True)
+out_moved = prepare()
+sm.set_settings(res4lyf=True)
+out_both = prepare()
+sm.set_settings(res4lyf=False, gguf=False)
+sm.GGUF_LOG = _real_gguf_log
+check("GGUFINSTALLED" in out_new and out_new.count("NODESCHANGED") == 1 and "NODESCHANGED" not in out_same
+      and "GGUFSWITCHED" in out_moved and out_moved.count("NODESCHANGED") == 1 and out_both.count("NODESCHANGED") == 1,
+      "the prepare script says NODESCHANGED once when a node pack was installed or moved, not when nothing changed: "
+      "%r / %r / %r / %r" % (out_new, out_same, out_moved, out_both))
+_asked = []
+_saved1 = (sm.get_instances, sm.is_running, sm.ssh_address, sm.run_remote, sm.vast_package_preview, sm.start_comfy)
+sm.get_instances = lambda: [{"id": 9}]
+sm.is_running = lambda i: True
+sm.ssh_address = lambda i: ("h", 2)
+sm.run_remote = lambda iid, cmd, timeout=None: (0, "GGUFSWITCHED\nNODESCHANGED\nENV_OK\n")
+sm.vast_package_preview = lambda iid, method, restart_anyway=False: (_asked.append(restart_anyway), "already")[1]
+sm.start_comfy = lambda iid: "notemplate"
+try:
+    with _ctx1.redirect_stdout(io.StringIO()):
+        sm._run_package(["--port", "8197"], None)
+except SystemExit:
+    pass
+(sm.get_instances, sm.is_running, sm.ssh_address, sm.run_remote, sm.vast_package_preview, sm.start_comfy) = _saved1
+check(_asked and _asked[0] and "ComfyUI-GGUF" in str(_asked[0]),
+      "package mode asks for the one restart when ComfyUI-GGUF moved, and names it: %r" % _asked)
+sm.run_remote = fake_remote
+_said1 = io.StringIO()
+with _ctx1.redirect_stdout(_said1):
+    _r1 = sm.vast_package_preview("7", "auto", restart_anyway=["ComfyUI-GGUF"])
+    _r2 = sm.vast_package_preview("7", "auto", restart_anyway=True)
+_lines1 = [l for l in _said1.getvalue().splitlines() if "restarted once" in l]
+check(_r1 == _r2 == "restarted" and len(_lines1) == 2 and "ComfyUI-GGUF" in _lines1[0] and "RES4LYF" not in _lines1[0]
+      and "a node pack" in _lines1[1] and "RES4LYF" not in _lines1[1],
+      "the restart line names what changed (the pack, or 'a node pack'), not always RES4LYF: %r" % _lines1)
 sm._tunnel["instance"] = "8"
 seen_cmd = []
 sm.run_remote = lambda iid, cmd, timeout=None: (seen_cmd.append(cmd), (0, "HAVE sageattention\n"))[1]

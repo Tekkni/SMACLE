@@ -185,6 +185,7 @@ sm.run_remote = remote_for(pkg)
 sm.get_instances = lambda: [{"id": 3}]
 sm.is_running = lambda i: True
 sm.ssh_address = lambda i: ("127.0.0.1", 22)
+REAL_PACKAGE_PREVIEW = sm.vast_package_preview
 sm.vast_package_preview = lambda iid, method, restart_anyway=False: "next-start"
 sm.package_tunnel_command = lambda iid, port: ["sleep", "30"]
 sm.comfy_answers = lambda port: argv_of(pkg) is not None
@@ -292,6 +293,89 @@ check(other != own and ("(file %s)" % other) in line2,
 changed.__dict__["__file__"] = str(side / "gone.py")
 check(getattr(changed, "_own_file_hash", lambda: None)() == "unknown",
       "without a readable file the fingerprint is 'unknown', and nothing fails")
+# 0.98.1 (outside review): with --preview-method twice in ComfyUI's arguments, the last one counts (as for ComfyUI
+# itself and VAST_PREVIEW_CHECK), so the line names that one
+_lines = []
+_old = sm.run_remote, sm.__dict__.get("print")
+sm.run_remote = lambda iid, cmd, timeout=None: (0, 'UP={"version": "0.4.1", "argv": ["main.py", "--preview-method", '
+                                                  '"none", "--preview-method", "auto"], "gpu": "x"}\n')
+sm.print = lambda *a, **k: _lines.append(" ".join(str(x) for x in a))
+sm.comfy_up_report("6")
+sm.run_remote, sm.print = _old[0], _old[1]
+check(any("live preview auto" in l for l in _lines), "the line once ComfyUI is up names the last --preview-method: %r" % _lines)
+
+# 8. 0.98.1 (outside review; read in the source, not seen): the launcher's --preview-method has the same problem as the
+#    attention flag on a new instance (the service read .env before SMACLE's line was there). Once ComfyUI answers,
+#    everything SMACLE wants on its command line is compared with its arguments, and it restarts at most once for all.
+sm.vast_package_preview = REAL_PACKAGE_PREVIEW
+
+
+def package_run(name, args):
+    inst = new_instance(name)
+    sm.run_remote = remote_for(inst)
+    sm.comfy_answers = lambda port: argv_of(inst) is not None
+    at_ready = []
+
+    def stop_at_ready(iid, port):
+        at_ready.append(argv_of(inst))
+        raise KeyboardInterrupt
+
+    threading.Timer(1.0, lambda: inst["PROV"].unlink()).start()
+    said.clear()
+    try:
+        try:
+            sm._run_package(["--port", "8199"] + args, stop_at_ready)
+        except KeyboardInterrupt:
+            pass
+    finally:
+        subprocess.run(["pkill", "-f", "^sleep 30$"])
+        real_time.sleep(1.0)                                          # time for a second, unwanted restart
+        n = restarts(inst)
+        stop(inst)
+    return (at_ready[0] if at_ready else None), n, list(said)
+
+
+def last_preview(argv):
+    m = [argv[i + 1] for i in range(len(argv or []) - 1) if argv[i] == "--preview-method"]
+    return m[-1] if m else None
+
+
+sm.set_settings(attention="auto")
+argv8, n8, said8 = package_run("preview-auto", ["--preview-method", "auto"])
+check(last_preview(argv8) == "auto" and n8 == 1,
+      "a new instance, attention auto: before the ready line ComfyUI runs with the launcher's --preview-method auto, "
+      "after one restart (argv %s; restarts %d)" % (argv8, n8))
+check(any("restarted once" in l and "live preview (auto)" in l for l in said8),
+      "the console names the live preview as the reason for the restart: %r" % [l for l in said8 if "restart" in l])
+sm.set_settings(attention="sage")
+argv9, n9, said9 = package_run("preview-and-sage", ["--preview-method", "auto"])
+check(argv9 and FLAG in argv9 and last_preview(argv9) == "auto" and n9 == 1
+      and any("restarted once" in l and "attention" in l and "live preview (auto)" in l for l in said9),
+      "attention and preview both missing on a new instance: one restart for both, both named (argv %s; restarts %d; %r)"
+      % (argv9, n9, [l for l in said9 if "restart" in l]))
+# the launcher asked for "none" while ComfyUI runs with another method: that counts as missing too; and arguments
+# that cannot be read change nothing
+sm.set_settings(attention="auto")
+for case in ("none", "unreadable", "matches"):
+    inst = make_instance("settle-" + case)
+    sm.run_remote = remote_for(inst)
+    try:
+        (inst["WS"] / ".env").write_text('COMFYUI_ARGS="--port 18188 --preview-method latent2rgb --preview-method %s"\n'
+                                         % ("auto" if case == "none" else "none"))
+        service(inst, "start")
+        wait_for(lambda: argv_of(inst))
+        if case == "unreadable":
+            inst["ARGV"].write_text("not json")
+        said.clear()
+        got = sm.settle_attention("10", **({"preview": "none"}))
+        want = {"none": "restarted", "unreadable": "unknown", "matches": "ok"}[case]
+        check(got == want and restarts(inst) == (1 if want == "restarted" else 0),
+              "launcher asked for no preview, ComfyUI %s: %s (restarts %d)" % (
+                  {"none": "runs with auto (the last of two)", "unreadable": "arguments cannot be read",
+                   "matches": "runs with none (the last of two)"}[case], got, restarts(inst)))
+    finally:
+        stop(inst)
+sm.set_settings(attention="sage")
 
 # 7. The attention line could not be written (no ENV_OK): the log says so, nothing is guessed
 said.clear()
