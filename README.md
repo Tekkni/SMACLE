@@ -1,7 +1,7 @@
 # SMACLE
 
 > SMACLE's own repository, in which Stability Matrix's developers take part. All 0.x versions are work in progress,
-> and development goes on. Feedback is what the author wants most: see "Where SMACLE stands, and what helps" below.
+> and development goes on. Feedback is what the author wants most: see "What helps" under "What SMACLE does" below.
 
 **SMACLE is its own program, by its own author.** It can be used by itself as a simple text-to-image tool (SMACLE
 Generate), and it is built to sit behind Stability Matrix's Inference as well (through a Stability Matrix package that
@@ -18,7 +18,8 @@ documents only: no settings, no keys, no personal data, no working notes. The cu
 `smacle.py`; `CHANGELOG.md` has every version.
 
 SMACLE lets you use a ComfyUI that runs on a rented Vast.ai GPU from your own Windows PC, through a private SSH
-tunnel: from its own small screen (SMACLE Generate), or from Stability Matrix's Inference.
+tunnel: from its own small screen (SMACLE Generate), and, once Stability Matrix has a package for it, from its
+Inference.
 
 ## What SMACLE does
 
