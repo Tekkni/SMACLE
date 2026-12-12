@@ -9,8 +9,12 @@ Version numbers: MAJOR.MINOR.PATCH
 - New: the Compare card's tips and its ready-made test prompts follow the base model, not only Anima (the author, 10
   December 2026; the six are the ones he chose after Civitai's own figures, SOURCE_REFERENCES 93: Illustrious, Anima,
   Pony, NoobAI, Krea 2 and MOSS Image):
-  - At the top of the tips: "Tips for: <base model>", taken from the checkpoint on the screen or chosen by hand;
-    "Other / not sure" shows a neutral block that sends you to the model's own page. Each tip names its model card, and
+  - At the top of the tips: "Tips for: <base model>", taken from the checkpoint on the screen or chosen by hand. The
+    list offers only the base models that matter (the author, in his live test: it first listed all six): those of the
+    checkpoints ticked in the list below it (it is drawn again at every tick), else those of the models on the
+    instance, else all six; a choice made by hand always stays in it. If the checkpoint on the screen is not among
+    the offered ones, the first offered one is taken, and "(from the model on this screen)" is only shown when it is
+    the screen's. "Other / not sure" shows a neutral block that sends you to the model's own page. Each tip names its model card, and
     what is not on the card is called the community's or SMACLE's own. Anima's lines are those of 0.96.3.
   - The ready-made test prompts: Anima's own head ("best quality, score_7, newest, safe") is swapped for the chosen
     model's. Pony: `score_9, score_8_up, score_7_up, rating_safe`; Illustrious: `masterpiece, best quality, good
@@ -30,14 +34,17 @@ Version numbers: MAJOR.MINOR.PATCH
   Not on any card, so the community's or SMACLE's own: CLIP skip 2 for Illustrious and NoobAI, the schedulers (normal
   for those two, simple for Krea 2 and MOSS Image), Krea 2's sampler, CFG 1 for its Turbo, Raw's 52 steps and CFG 3.5,
   and the text encoders and VAEs of Krea 2 and MOSS Image.
-- Tested with a simulated instance and made-up answers: `tests/test_bases.py` (15 checks, new): each of the six has a
+- Tested with a simulated instance and made-up answers: `tests/test_bases.py` (18 checks, new): each of the six has a
   tip with a source and its test-prompt head; Anima's ten prompts are byte for byte as before; the neutral block for an
   unknown model; the prefix per model; and a developers' check that lists the popular base models without a tip block
   of their own (SDXL 1.0, SD 1.5, ZImageTurbo, Flux.1 D and Qwen show the neutral block). Red on 0.96.3 (the first 13 of
-  them all; two more, about NoobAI's prefix, were red until it was added), green now. Two checks in
-  `tests/test_compare.py` now look in the tips table instead of the page's text. 604 checks in all. The coding assistant
+  them all; two more, about NoobAI's prefix, were red until it was added; the last three, about the list of base
+  models and the general tip, were red on the file without that change), green now. Two checks in
+  `tests/test_compare.py` now look in the tips table instead of the page's text. 607 checks in all. The coding assistant
   also ran the page's JavaScript through `node --check` and ran the functions that choose the base model and the
-  prompt text on a pretended page (outside the repository, not a test).
+  prompt text on a pretended page (outside the repository, not a test); the same for the list of base models
+  (nothing ticked, only Illustrious ticked, an unknown checkpoint ticked, text encoders, a choice by hand, no base
+  known at all). The three new checks only read the page's text; they do not run it.
 - Not seen: the screen in a real browser, and any of this on a real instance. Krea 2 and MOSS Image have not been run
   with these settings (MOSS Image was seen working in Generate on 10 December with the author's own choices; SMACLE's
   version was not recorded then). Not built and not tried: models that sit only in ComfyUI's `diffusion_models`

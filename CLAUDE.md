@@ -170,8 +170,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   test prompt has the frame it was written for (`COMPARE_TEST_FRAME`, standing or lying); a warning when it does not
   fit the size, and an opt-in "own frame" that swaps width and height for those tests (0.96.0; the note's "the other
   prompts at ..." only when there are others since 0.96.1). Since 0.97.0 the tips and the ready-made prompts follow the
-  base model (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image; "Tips for:" at the top, from the checkpoint on the
-  screen or chosen by hand, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
+  base model (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image; "Tips for:" at the top, offering the bases of the
+  ticked checkpoints (else those on the instance), by default the screen's model, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
   the chosen model's prefix or left off (`COMPARE_TEST_PREFIX`, `COMPARE_TIPS`), and Generate's starting settings
   have entries for the same six; each says what is from the model's card and what is the community's. Not seen yet.
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
@@ -348,6 +348,8 @@ Nothing here is decided unless it says so; the author picks what comes next.
   everyday scene, never minors.
 
 **Screens and testing**
+- A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare
+  lists (and "Tips for:") could filter on the most used or the most recent; not needed with a normal number.
 - An advanced UI/UX configurator for the main screen (28 Nov), under the Advanced heading.
 - A walk-through for a first-time user.
 - Bombadil (2 Dec): property-based testing of web screens; only ever against a SMACLE without keys and with made-up
