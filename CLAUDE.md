@@ -350,7 +350,7 @@ Nothing here is decided unless it says so; the author picks what comes next.
   everyday scene, never minors.
 
 **Code**
-- Splitting `smacle.py` (about 10.7k lines, one file, standard library only) into a few standard-library modules once it
+- Splitting `smacle.py` (about 10.9k lines, one file, standard library only) into a few standard-library modules once it
   becomes a package in a Stability Matrix git repository (12 Dec, the author: "stdlib later, perhaps"; suggested by an
   outside reviewer). One file and no dependencies are deliberate until then.
 

@@ -19,7 +19,7 @@ SMACLE is written with an AI assistant (Claude) under the direction of its autho
 ## Architecture
 
 1. **Python core** (one file, standard library only, nothing to install), started by double-clicking a small `.bat`. It serves its own screen on `http://127.0.0.1:8190` (stdlib `http.server`; every POST needs a random per-session token header, the Host header is checked).
-2. **C# package in SM** (not built yet): installs and launches the Python core, so Inference connects to it like any running ComfyUI. Stability Matrix's developers confirmed this has to be C#. Until then a stand-in without any C# proves the route: see "SMACLE for Stability Matrix" below.
+2. **C# package in SM** (not built yet): installs and launches the Python core, so Inference connects to it like any running ComfyUI. Stability Matrix's developers confirmed this has to be C#. Until then SMACLE is used on its own screen; a stand-in without any C# proved the route until 0.97.0 (history: see "SMACLE for Stability Matrix" below).
 3. **SMACLE Generate** (built, a stopgap): a basic text-to-image page inside SMACLE, so the tool is useful on its own. The package route must work with SM Inference itself, including its future versions, not re-implement it.
 
 Local ports: 8188 = a local ComfyUI (left free), 8189 = ComfyUI tunnel, 8190 = SMACLE's screen. (8191 was the tunnel to the desktop of the Stability Matrix image, gone since 0.65.0.)
@@ -118,9 +118,9 @@ More findings (same commit), from building the stand-in below:
 
 The checklist itself can only be ticked by the author, not annotated, so the meaning of each tick is written here.
 
-- **No `main.py` swap, no stand-in files in the Models folder: ticked = done on SMACLE's side.** SMACLE now starts as a package by itself (`python smacle.py --port <port>`, see "Package mode" below), with nothing written into Stability Matrix's folders. Verified on a real instance of Vast.ai's template, launched from Stability Matrix (so far through the stand-in, which now only calls package mode): tunnel, ready line, Inference with the Anima workflow and HiresFix, live preview, live log, maker's notes, temp-folder clean-up. Two things remain, and both are on Stability Matrix's side:
-  1. A Stability Matrix package that starts `smacle.py --port <port>` itself. Then the `main.py` swap and `smacle_sm_main.py` go.
-  2. Inference filling its model, VAE, text encoder, upscaler, LoRA and embedding lists and its custom-node check from the connected ComfyUI (`/object_info`) instead of local folders only. Then the stand-in files (`smacle_sm`'s mirror) go. Details under "SM source findings" and "Open questions".
+- **No `main.py` swap, no stand-in files in the Models folder: ticked = done on SMACLE's side.** SMACLE now starts as a package by itself (`python smacle.py --port <port>`, see "Package mode" below), with nothing written into Stability Matrix's folders. Verified on a real instance of Vast.ai's template, launched from Stability Matrix (so far through the stand-in, which only called package mode and was removed in 0.98.0): tunnel, ready line, Inference with the Anima workflow and HiresFix, live preview, live log, maker's notes, temp-folder clean-up. Two things remain, and both are on Stability Matrix's side:
+  1. A Stability Matrix package that starts `smacle.py --port <port>` itself. (The `main.py` swap and `smacle_sm_main.py` went with the stand-in in 0.98.0; until the package exists this repository has no route into Inference.)
+  2. Inference filling its model, VAE, text encoder, upscaler, LoRA and embedding lists and its custom-node check from the connected ComfyUI (`/object_info`) instead of local folders only. The stand-in files (`smacle_sm`'s mirror) went with the stand-in in 0.98.0; with this, a real package would not need them. Details under "SM source findings" and "Open questions".
 - **Done:** licence (AGPL-3.0), name (no longer reads as an official Stability Matrix product), fixed file names with version tags, a public image route (Vast.ai's own ComfyUI template), tests in CI.
 - **RES4LYF: ticked = done.** Off unless switched on, pinned to one commit; verified on a real instance (0.56.0).
 - **Cost line in the console: ticked = done on SMACLE's side** (0.58.0, package mode). Whether it should also live in Stability Matrix's own interface is in "Open questions".
@@ -226,7 +226,7 @@ Known and left open: `known_hosts_<id>` files are never removed; some helper cod
 
 ## Proposed SM integration
 
-- A SMACLE package class: installs the Python core (git repo + venv, like other packages) and on Launch starts it; SMACLE opens the tunnel, starts ComfyUI on the instance and prints the "ready" line, so `OnStartupComplete` fires and Inference connects to `127.0.0.1:8189`. The stand-in above shows this sequence works with SM as it is today.
+- A SMACLE package class: installs the Python core (git repo + venv, like other packages) and on Launch starts it; SMACLE opens the tunnel, starts ComfyUI on the instance and prints the "ready" line, so `OnStartupComplete` fires and Inference connects to `127.0.0.1:8189`. The stand-in (removed in 0.98.0, history below) showed that this sequence works with SM as it was in 2026.
 - Inference then works unchanged against the remote GPU. SMACLE keeps doing what SM cannot do from the user's PC: instance control and costs, starting ComfyUI on the instance, models on the instance, bringing images home and deleting them there.
 
 Answers from Stability Matrix's developers (7 Nov 2026): do not subclass `ComfyUI` unless the package really is ComfyUI-derived, so the Inference check should move to something like `IsInferenceCompatible` (to be agreed); a small first-launch setup (API key, SSH key) is welcome, in SM or on the Python side; previews are wanted; any port is fine; SMACLE's own small UI is fine too.
@@ -360,11 +360,11 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
      the VAE list did not, which fits our reading of public `main` (3e85ca6) rather than "not kept". Whether the
      test build's code is the same as `main` here is not known, and diffusion models were not checked.
 8. `SaveImageWebsocket` in Inference, so nothing is left on the instance (what it takes: "Open questions" below).
-9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); then the stand-in files
-   go entirely.
+9. More lists from the connected ComfyUI (VAEs, LoRA / embedding suggestions, custom nodes); with these a real package
+   needs no stand-in files at all (the stand-in itself is gone since 0.98.0).
 10. Stability Matrix's model browser downloading to the instance when SMACLE is the backend ("Open questions").
 11. The SMACLE package class in C# (installs the repository, starts `smacle.py --port`, waits for the ready line):
-    it needs B7. Then the `main.py` swap and `smacle_sm` go. The developers offered to take a pull request; the
+    it needs B7. (The `main.py` swap and `smacle_sm` are already gone since 0.98.0.) The developers offered to take a pull request; the
     author leaves the class to them (29 November 2026). Their order, as they gave it on 29 November: B7 first (both
     halves), then the package class, B9 and B8 later. A package needs the repository to be public, since Stability
     Matrix installs packages from GitHub; that is the author's decision.

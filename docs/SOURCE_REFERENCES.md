@@ -3,6 +3,8 @@
 Checked on 11 November 2026 by searching local clones of the repositories below. A line number is where the quoted
 text was found at that commit; it will drift in later commits, so search for the quoted name.
 
+Spot-checked again on 12 December 2026, before the repository went public (public clones at the commits named: ComfyUI 74eb0c4, Stability Matrix tag v2.17.0 = d497418): rows 44, 47, 48, 82, 85 and 86 matched what they say, row 45 for `ResetToLocal` and the VAE list being edited from local files only. The other rows were not read again then.
+
 | Repository | Commit read | Note |
 | --- | --- | --- |
 | `github.com/LykosAI/StabilityMatrix` | `87dced77c1980e73c467dfac67009a94a9aa3d90` (public `main`, 20 Oct 2026; still the head of public `main` on 11 Nov 2026) | **Not the code that ran.** The author ran 2.17.0-dev.3+812b9d8 until 13 November 2026. Commit 812b9d8 is public (the merge of pull request #1368, 23 August 2026; in tag v2.17.0 and in public `main` 3e85ca6; checked 9 December 2026), but whether that build was exactly that commit is not known. Later sections name the commit they read (54c66e2, 3a04b7f, d497418 = v2.17.0, 3e85ca6). |
