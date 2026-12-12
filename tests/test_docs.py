@@ -14,10 +14,11 @@ from _helpers import ROOT, check, finish, fresh_home, load
 fresh_home()
 sm = load()
 
+# CHANGELOG_SM.md (the stand-in's changelog, until 0.98.0) is checked as long as it is kept
 DOCS = ["CLAUDE.md", "README.md", "GETTING_STARTED.md", "CHANGELOG.md", "CHANGELOG_SM.md", "DISCLAIMER.md",
         "docs/DEVELOPER_BRIEF.md", "docs/SOURCE_REFERENCES.md", "tests/README.md"]
-text = {d: (ROOT / d).read_text(encoding="utf-8") for d in DOCS}
-code = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("smacle.py", "smacle_sm.py", "smacle_sm_main.py")}
+text = {d: (ROOT / d).read_text(encoding="utf-8") for d in DOCS if (ROOT / d).is_file()}
+code = {"smacle.py": (ROOT / "smacle.py").read_text(encoding="utf-8")}
 
 
 def line_of(t, pos):
@@ -30,18 +31,16 @@ def before_history(t):
     return t if i < 0 else t[:i]
 
 
-# 1. Versions: smacle.py and smacle_sm.py against the top of their changelogs and CLAUDE.md's state line ------------
-sm_version = re.search(r'^VERSION = "([\d.]+)"', code["smacle_sm.py"], re.M).group(1)
+# 1. Versions: smacle.py against the top of CHANGELOG.md and CLAUDE.md's state line ("SMACLE <version>" at the start
+# of a line; since 0.98.0 without the stand-in's version) ------------------------------------------------------------
 top = re.search(r"^## ([\d.]+) ", text["CHANGELOG.md"], re.M).group(1)
-top_sm = re.search(r"^## ([\d.]+) ", text["CHANGELOG_SM.md"], re.M).group(1)
-state = re.search(r"^SMACLE ([\d.]+); SMACLE for Stability Matrix ([\d.]+)\.", text["CLAUDE.md"], re.M)
+state = re.search(r"^SMACLE (\d+\.\d+\.\d+)\b", text["CLAUDE.md"], re.M)
 old_state = ["%s:%d SMACLE %s" % (d, line_of(t, m.start()), m.group(1))
              for d, t in text.items() if not d.startswith("CHANGELOG")
              for m in re.finditer(r"State: SMACLE ([\d.]+)", before_history(t)) if m.group(1) != sm.VERSION]
-check(top == sm.VERSION and top_sm == sm_version and state and state.groups() == (sm.VERSION, sm_version)
-      and not old_state,
-      "versions agree: smacle.py %s / CHANGELOG.md %s, smacle_sm.py %s / CHANGELOG_SM.md %s, CLAUDE.md %s%s"
-      % (sm.VERSION, top, sm_version, top_sm, " / ".join(state.groups()) if state else "state line not found",
+check(top == sm.VERSION and state and state.group(1) == sm.VERSION and not old_state,
+      "versions agree: smacle.py %s / CHANGELOG.md %s / CLAUDE.md %s%s"
+      % (sm.VERSION, top, state.group(1) if state else "state line not found",
          ("; old: " + ", ".join(old_state)) if old_state else ""))
 
 # 2. SOURCE_REFERENCES: every row number once, and every number cited somewhere exists ------------------------------

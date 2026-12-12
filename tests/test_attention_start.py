@@ -275,20 +275,19 @@ own = hashlib.sha256(open(ROOT_FILE, "rb").read()).hexdigest()[:8]
 line = up_line(sm)
 check(("SMACLE %s (file %s)" % (sm.VERSION, own)) in line,
       "the line once ComfyUI is up names SMACLE's version and its file's fingerprint %s: %r" % (own, line))
-# the stand-in route: smacle_sm.py loads smacle.py next to it as a module; a changed file gives another fingerprint
+# a copy of smacle.py loaded as a module from another folder (as a launcher may run it): a changed file gives another
+# fingerprint
 side = Path(tempfile.mkdtemp(prefix="smacle-side-"))
 shutil.copy(ROOT_FILE, side / "smacle.py")
-shutil.copy(Path(ROOT_FILE).with_name("smacle_sm.py"), side / "smacle_sm.py")
 with open(side / "smacle.py", "a") as f:
     f.write("\n# a changed copy (test)\n")
-spec = importlib.util.spec_from_file_location("smacle_sm_side", side / "smacle_sm.py")
-stand_in = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(stand_in)
-changed = stand_in.load_smacle()
+spec = importlib.util.spec_from_file_location("smacle_side", side / "smacle.py")
+changed = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(changed)
 other = hashlib.sha256((side / "smacle.py").read_bytes()).hexdigest()[:8]
 line2 = up_line(changed)
 check(other != own and ("(file %s)" % other) in line2,
-      "loaded by the stand-in from another folder, a changed smacle.py shows its own fingerprint %s: %r" % (other, line2))
+      "loaded from another folder, a changed smacle.py shows its own fingerprint %s: %r" % (other, line2))
 # no file to read: "file unknown", never an error
 changed.__dict__["__file__"] = str(side / "gone.py")
 check(getattr(changed, "_own_file_hash", lambda: None)() == "unknown",

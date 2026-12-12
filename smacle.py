@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.97.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.98.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1492,7 +1492,7 @@ printf '%s' "$s" | /venv/main/bin/python -c 'import json,sys; d=json.load(sys.st
 
 
 def _own_file_hash():
-    """0.96.3: the first 8 hex digits of the SHA256 of the smacle.py that runs (also when the stand-in loads it as a
+    """0.96.3: the first 8 hex digits of the SHA256 of the smacle.py that runs (also when it is loaded as a
     module), so a log shows which file was tested (17 Nov 2026: an old copy was tested without anyone knowing).
     'unknown' when the file cannot be read; never an error."""
     try:
@@ -2579,7 +2579,7 @@ _auto_identify_lock = threading.Lock()
 def auto_identify_list_script():
     """Shell: "<folder>\t<size>\t<name>" per model file in the checkpoint folders. A link counts only when it points
     outside the models folder (Vast.ai's template links SD 1.5 to /opt/model_store, seen on 22 Nov 2026); a link to
-    a file inside it (the stand-in's links into diffusion_models) points at a file that is listed already."""
+    a file inside it (for example a link into diffusion_models) points at a file that is listed already."""
     q = shlex.quote
     names = ("\\( -name '*.safetensors' -o -name '*.ckpt' -o -name '*.sft' -o -name '*.gguf' -o -name '*.pt' "
              "-o -name '*.pth' -o -name '*.bin' \\)")
@@ -10625,7 +10625,7 @@ def unused_launch_options(argv, used):
 
 def run_package(argv, before_ready=None):
     """Package mode (see the contract above). before_ready(instance_id, port) runs after ComfyUI answers and
-    before the ready line; the stand-in smacle_sm uses it for its temporary mirror. The console is marked from
+    before the ready line (a hook for a launcher that loads SMACLE as a module). The console is marked from
     SMACLE's first line on (0.77.1; until then only once ComfyUI's log followed), and a failure's one sentence on
     standard error carries the mark too."""
     plain_stdout = sys.stdout

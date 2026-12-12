@@ -127,15 +127,15 @@ while time.time() < deadline and "PRIVATE-WORKFLOW-TEXT" not in console.getvalue
 text = console.getvalue()
 check(ready in text.splitlines(), "the ready line is printed once ComfyUI answers through the tunnel")
 check(text.count("To see the GUI go to") == 1, "ComfyUI's own ready line does not reach the launcher")
-# 0.77.1 (seen by the author on a real launch, 29 November 2026: only the stand-in's first line had its mark): the
-# console is marked from SMACLE's first line on, not only once ComfyUI's log follows
+# 0.77.1 (seen by the author on a real launch, 29 November 2026: only the first line had its mark): the console is
+# marked from SMACLE's first line on, not only once ComfyUI's log follows
 _before_ready = [l for l in text[:text.index(ready)].split("\n") if l.strip()]
 check(_before_ready and all(l.startswith(sm.MARK_SMACLE) for l in _before_ready)
       and any("Private tunnel" in l for l in _before_ready),
       "every line SMACLE prints before the ready line carries its mark: %r" % [l for l in _before_ready
                                                                              if not l.startswith(sm.MARK_SMACLE)][:3])
 check(before == [("7", port)] and text.index("Private tunnel") < text.index(ready),
-      "the stand-in's hook runs after ComfyUI answers, before the ready line")
+      "the before_ready hook runs after ComfyUI answers, before the ready line")
 check("<< [instance] got prompt PRIVATE-WORKFLOW-TEXT" in text and "PRIVATE-WORKFLOW-TEXT" not in log.getvalue()
       and ready in log.getvalue(), "ComfyUI's log lines are shown, but not kept in terminal.txt")
 subprocess.run(["pkill", "-f", "serve_forever"], check=False)
@@ -152,37 +152,6 @@ try:
 except SystemExit as err:
     check("No running Vast.ai instance" in str(err.code), "no running instance: a clear sentence, exit code 1")
     check(str(err.code).startswith(sm.MARK_SMACLE), "that sentence carries SMACLE's mark too (0.77.1): %r" % err.code)
-
-# 7. smacle_sm: the Anima link (for Stability Matrix's UNETLoader), run in a local bash; 0.12.0: the mirror's
-# embeddings and custom nodes come from ComfyUI's own folders on Vast.ai's template (they were looked for in
-# Stability Matrix's folders, which the template does not have)
-import importlib.util
-spec = importlib.util.spec_from_file_location("smacle_sm_t", str(ROOT / "smacle_sm.py"))
-stand_in_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(stand_in_mod)
-comfy = HOME / "anima" / "ComfyUI"
-real_dirs = sm.COMFY_DIR, sm.MODELS_ROOT
-sm.COMFY_DIR, sm.MODELS_ROOT = str(comfy), str(comfy / "models")
-(comfy / "models" / "checkpoints").mkdir(parents=True)
-(comfy / "models" / "checkpoints" / "WAI ANIMA $(x).safetensors").write_bytes(b"m")
-out = subprocess.run(["bash", "-c", stand_in_mod.anima_link_script(sm, "a", ["WAI ANIMA $(x).safetensors"])],
-                     capture_output=True, text=True).stdout
-link = comfy / "models" / "diffusion_models" / "WAI ANIMA $(x).safetensors"
-check(link.is_symlink() and link.resolve() == (comfy / "models" / "checkpoints" / "WAI ANIMA $(x).safetensors").resolve()
-      and "LINKED" in out, "an Anima checkpoint gets a link in the diffusion-model folder (odd name kept intact)")
-(comfy / "models" / "embeddings" / "sub").mkdir(parents=True)
-(comfy / "models" / "embeddings" / "sub" / "easyneg.safetensors").write_bytes(b"e")
-(comfy / "custom_nodes" / "RES4LYF" / ".git").mkdir(parents=True)
-(comfy / "custom_nodes" / "RES4LYF" / ".git" / "config").write_text('[remote "origin"]\n\turl = https://github.com/ClownsharkBatwing/RES4LYF\n')
-real_rr7 = sm.run_remote
-sm.run_remote = lambda iid, cmd, timeout=None: (lambda r: (r.returncode, r.stdout + r.stderr))(
-    subprocess.run(["bash", "-c", cmd], capture_output=True, text=True))
-embeddings = stand_in_mod.remote_embeddings(sm, "a")
-nodes = stand_in_mod.remote_custom_nodes(sm, "a")
-sm.run_remote = real_rr7
-sm.COMFY_DIR, sm.MODELS_ROOT = real_dirs
-check(embeddings == ["sub/easyneg.safetensors"] and nodes == [("RES4LYF", "https://github.com/ClownsharkBatwing/RES4LYF")],
-      "the mirror finds embeddings and custom nodes in ComfyUI's own folders: %s, %s" % (embeddings, nodes))
 
 # 8. 0.54.3: old log lines and new ones are told apart (old errors looked like new ones)
 script = sm.follow_log_command("/var/log/my log.txt")
@@ -384,11 +353,6 @@ try:
 except SystemExit as err:
     check("Attach SMACLE's key" in str(err.code), "looking at an instance that refuses the key says what to do")
 sm.run_remote = real_remote
-
-# 6. The stand-in is a thin layer over package mode now
-stand_in = (ROOT / "smacle_sm.py").read_text(encoding="utf-8")
-check("run_package(" in stand_in and "def follow_log" not in stand_in and "def tunnel_command" not in stand_in,
-      "smacle_sm uses SMACLE's package mode instead of its own copy")
 
 # 18. 0.60.0: one-time notices in SMACLE Generate (an unwanted image; the first batch), remembered per installation
 sm.save_settings({})
@@ -805,92 +769,6 @@ import inspect as _inspect
 check("progress and speed are updated every" in sm.UI_PAGE and '"poll": DL_POLL_SECONDS' in _inspect.getsource(sm),
       "while downloading, the list says how often the progress is looked at")
 
-# smacle_sm 0.13.0: checkpoints that hold only the diffusion model (no VAE, no text encoder) get a link for UNETLoader,
-# decided on the instance from each file's own header (seen on 22 November 2026: Inference sent UNETLoader for an Anima
-# checkpoint SMACLE had not looked up, and ComfyUI answered "not in list"); run in a local bash
-import json as _json
-dm = HOME / "diffonly" / "models"
-def _hdr(path, keys):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    head = _json.dumps({k: {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]} for k in keys}).encode()
-    path.write_bytes(_struct.pack("<Q", len(head)) + head + b"\0\0")
-_hdr(dm / "checkpoints" / "Anima like.safetensors", ["net.blocks.0.attn.q.weight", "net.final_layer.linear.weight"])
-_hdr(dm / "checkpoints" / "sub" / "bare unet.safetensors", ["model.diffusion_model.input_blocks.0.0.weight"])
-_hdr(dm / "checkpoints" / "full.safetensors", ["model.diffusion_model.x", "first_stage_model.y", "conditioner.z"])
-_hdr(dm / "checkpoints" / "flux aio.safetensors", ["model.diffusion_model.x", "vae.decoder.y", "text_encoders.t5xxl.z"])
-_hdr(dm / "checkpoints" / "a lora.safetensors", ["lora_unet_x.lora_down.weight"])
-real_root = sm.MODELS_ROOT
-sm.MODELS_ROOT = str(dm)
-script = stand_in_mod.diffusion_only_script(sm, least=1)
-first = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout
-second = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout
-sm.MODELS_ROOT = real_root
-linked = sorted(l[7:] for l in first.splitlines() if l.startswith("LINKED "))
-check(linked == ["Anima like.safetensors", "sub/bare unet.safetensors"] and "LINKED" not in second
-      and (dm / "diffusion_models" / "sub" / "bare unet.safetensors").is_symlink()
-      and not (dm / "diffusion_models" / "full.safetensors").exists(),
-      "diffusion-only checkpoints get a link (also in a sub-folder, odd names kept); full ones, all-in-ones and LoRAs "
-      "do not; a second run adds nothing: %s" % linked)
-small = stand_in_mod.diffusion_only_script(sm)
-check(str(stand_in_mod.DIFFUSION_ONLY_LEAST) in small and "keep_linking" in stand_in,
-      "small files are left alone, and the look is repeated every minute while Stability Matrix runs")
-other = HOME / "diffonly" / "elsewhere"
-_hdr(other / "Animaika like.safetensors", ["net.blocks.0.x"])
-real_root = sm.MODELS_ROOT
-sm.MODELS_ROOT = str(dm)
-out3 = subprocess.run(["bash", "-c", stand_in_mod.diffusion_only_script(sm, least=1, sources=[str(dm / "checkpoints"), str(other)])],
-                      capture_output=True, text=True).stdout
-sm.MODELS_ROOT = real_root
-check("LINKED Animaika like.safetensors" in out3 and (dm / "diffusion_models" / "Animaika like.safetensors").is_symlink(),
-      "a checkpoint in another folder ComfyUI searches (extra_model_paths) gets its link too")
-# smacle_sm 0.13.4: empty model files the record forgot are removed when the instance no longer has them
-mf = HOME / "mirror-forgot" / "DiffusionModels"
-mf.mkdir(parents=True)
-(mf / "Animaika_v49.safetensors").write_bytes(b"")            # forgotten stand-in
-(mf / "kept.safetensors").write_bytes(b"")                    # still on the instance
-(mf / "real.safetensors").write_bytes(b"real model data")     # a real file: never touched
-(mf / "notes.txt").write_bytes(b"")                           # not a model file: left alone
-made = stand_in_mod._mirror_files(mf, set(), ["kept.safetensors"])
-check(not (mf / "Animaika_v49.safetensors").exists() and (mf / "kept.safetensors").exists()
-      and (mf / "real.safetensors").exists() and (mf / "notes.txt").exists() and "kept.safetensors" in made,
-      "an empty model file the mirror's record forgot goes when the instance no longer has it; real files stay")
-# smacle_sm 0.14.0: launch argument --smacle-no-mirror: no stand-ins, its own removed, real files and folders kept
-pkg = HOME / "nomirror" / "Packages" / "ComfyUI"
-models = HOME / "nomirror" / "Models"
-(models / "VAE").mkdir(parents=True)
-(models / "VAE" / "stand.safetensors").write_bytes(b"")
-(models / "VAE" / "real.safetensors").write_bytes(b"real")
-(pkg / "custom_nodes" / "ours").mkdir(parents=True)
-(pkg / "custom_nodes" / "ours" / stand_in_mod.MIRROR_MARK).write_text("x")
-(pkg / "custom_nodes" / "theirs").mkdir()
-(pkg / ".smacle_mirror.json").write_text('{"vae": ["stand.safetensors"], "nodes": ["ours", "theirs"]}')
-stand_in_mod.mirror(None, "a", 1, pkg, off=True)
-check(not (models / "VAE" / "stand.safetensors").exists() and (models / "VAE" / "real.safetensors").exists()
-      and not (pkg / "custom_nodes" / "ours").exists() and (pkg / "custom_nodes" / "theirs").exists(),
-      "--smacle-no-mirror: the mirror's stand-ins go, nothing is asked of the instance, real files and unmarked "
-      "folders stay")
-check("NO_MIRROR in argv" in stand_in and "a != NO_MIRROR" in stand_in,
-      "--smacle-no-mirror is taken out before package mode sees the launch options")
-# smacle_sm 0.14.1: a custom node's git address comes from the instance; only a plain https address is copied into
-# the stand-in's .git/config on this PC
-pkg2 = HOME / "gitmirror" / "Packages" / "ComfyUI"
-(pkg2 / "custom_nodes").mkdir(parents=True)
-real_nodes = stand_in_mod.remote_custom_nodes
-stand_in_mod.remote_custom_nodes = lambda _sm, _iid: [
-    ("good", "https://github.com/someone/good-node.git"),
-    ("odd", "ext::sh -c touch% /tmp/pwned"),
-    ("odd2", "https://example.org/x [core] fsmonitor = calc"),
-    ("plain", "")]
-stand_in_mod.remote_vaes = lambda port: []
-stand_in_mod.node_options = lambda port, node, field: []
-stand_in_mod.remote_embeddings = lambda _sm, _iid: []
-stand_in_mod.mirror(None, "a", 1, pkg2)
-stand_in_mod.remote_custom_nodes = real_nodes
-cfg = lambda n: (pkg2 / "custom_nodes" / n / ".git" / "config")
-check(cfg("good").is_file() and "github.com/someone/good-node.git" in cfg("good").read_text()
-      and not cfg("odd").exists() and not cfg("odd2").exists() and not cfg("plain").exists()
-      and all((pkg2 / "custom_nodes" / n / stand_in_mod.MIRROR_MARK).is_file() for n in ("good", "odd", "odd2", "plain")),
-      "custom node stand-ins: a plain https git address is copied, anything else is not (the stand-in is still made)")
 # 0.69.0: unknown checkpoints are identified by themselves (fingerprint on the instance, look-up at Civitai, once)
 import hashlib as _hashlib
 idroot = HOME / "ident" / "models"
@@ -946,83 +824,6 @@ check(sm.run_remote("x", sm.auto_identify_hash_script("checkpoints", "sub/new on
 sm.MODELS_ROOT, sm.run_remote, sm._web = real_root, real_remote, real_web
 sm.set_settings(model_info={})
 
-# smacle_sm 0.15.0: the minute link look also links Anima checkpoints SMACLE has just identified, and the mirror follows
-calls = []
-
-
-class _Stop(Exception):
-    pass
-
-
-sleeps = iter([None])
-fake_sm = type("FakeSm", (), {})()
-fake_sm.time = type("T", (), {"sleep": staticmethod(lambda s: next(sleeps) if True else None)})()
-real = (stand_in_mod.link_diffusion_only, stand_in_mod.link_anima_checkpoints, stand_in_mod.mirror)
-stand_in_mod.link_diffusion_only = lambda *a, **k: []
-stand_in_mod.link_anima_checkpoints = lambda *a, **k: (calls.append("anima"), ["Animaika.safetensors"])[1]
-stand_in_mod.mirror = lambda *a, **k: calls.append(("mirror", k.get("quiet")))
-try:
-    stand_in_mod.keep_linking(fake_sm, "x", 1, every=0, package=HOME, mirror_off=False)
-except StopIteration:
-    pass
-sleeps = iter([None])
-try:
-    stand_in_mod.keep_linking(fake_sm, "x", 1, every=0, package=HOME, mirror_off=True)
-except StopIteration:
-    pass
-stand_in_mod.link_diffusion_only, stand_in_mod.link_anima_checkpoints, stand_in_mod.mirror = real
-check(calls == ["anima", ("mirror", True), "anima"],
-      "a new link in the minute look updates the mirror (quietly), not when the mirror is switched off: %s" % calls)
-import contextlib as _ctx, io as _io
-sleeps = iter([None, None])
-stand_in_mod.link_diffusion_only = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer"))
-said = _io.StringIO()
-with _ctx.redirect_stdout(said):
-    try:
-        stand_in_mod.keep_linking(fake_sm, "x", 1, every=0, package=HOME)
-    except StopIteration:
-        pass
-stand_in_mod.link_diffusion_only = real[0]
-check(said.getvalue().count("did not get through (no answer)") == 1,
-      "a problem in the minute look is shown once, not swallowed and not repeated: %r" % said.getvalue())
-
-# smacle_sm 0.16.0: model information (.cm-info.json) next to DiffusionModels stand-ins whose base model SMACLE knows,
-# so Inference's "Auto" picks the Anima workflow also for names like "AnimaIka_v51" (SOURCE_REFERENCES 39-41)
-import json as _json2
-pkg3 = HOME / "sidecar" / "Packages" / "ComfyUI"
-(pkg3 / "custom_nodes").mkdir(parents=True)
-dm3 = HOME / "sidecar" / "Models" / "DiffusionModels"
-dm3.mkdir(parents=True)
-(dm3 / "theirs.cm-info.json").write_text('{"BaseModel": "Flux.1 D"}')          # someone else's: left alone
-stand_in_mod.remote_custom_nodes = lambda _sm, _iid: []
-unets = ["AnimaIka_v51.safetensors", "unknown.safetensors", "theirs.safetensors"]
-stand_in_mod.node_options = lambda port, node, field: list(unets) if node == "UNETLoader" else []
-sm.set_settings(models=[], model_info={
-    "AnimaIka_v51.safetensors": {"base": "Anima", "name": "AnimaIka - v5.1", "size": 1,
-                                 "page": "https://civitai.red/models/2426265?modelVersionId=3467859"},
-    "theirs.safetensors": {"base": "Flux.1 D", "name": "Theirs - v1", "page": None}})
-sm._remember_fingerprint("x", sm.MODELS_ROOT + "/checkpoints/AnimaIka_v51.safetensors", "ab" * 32, 1)
-(dm3 / "theirs.safetensors").write_bytes(b"real model")                         # a real file, no stand-in
-stand_in_mod.mirror(sm, "x", 1, pkg3)
-side = dm3 / "AnimaIka_v51.cm-info.json"
-info = _json2.loads(side.read_text()) if side.is_file() else {}
-check(info.get("BaseModel") == "Anima" and info.get("ModelId") == 2426265 and info.get("VersionId") == 3467859
-      and info.get("ModelName") == "AnimaIka" and info.get("VersionName") == "v5.1"
-      and info.get("Hashes") == {"SHA256": ("AB" * 32)} and info.get("Tags") == [] and info.get("ModelType") == "Checkpoint"
-      and not (dm3 / "unknown.cm-info.json").exists()
-      and _json2.loads((dm3 / "theirs.cm-info.json").read_text()) == {"BaseModel": "Flux.1 D"},
-      "a stand-in whose base model is known gets its .cm-info.json (base model, ids, SHA256, empty tags); an unknown "
-      "one gets none, someone else's file is left alone: %r" % info)
-unets[:] = ["unknown.safetensors"]
-stand_in_mod.mirror(sm, "x", 1, pkg3)
-check(not side.exists() and (dm3 / "theirs.cm-info.json").exists(),
-      "when the stand-in goes, its .cm-info.json goes too (only ours)")
-unets[:] = ["AnimaIka_v51.safetensors"]
-stand_in_mod.mirror(sm, "x", 1, pkg3)
-made_now = side.is_file()
-stand_in_mod.mirror(sm, "x", 1, pkg3, off=True)
-check(made_now and not side.exists(), "--smacle-no-mirror removes the model information files too")
-sm.set_settings(models=[], model_info={})
 # 0.75.1: a new instance shows only the models that are not on it yet (the author, 28 November 2026): the first time
 # the model list is shown for an instance SMACLE has not worked with before; instances from before stay as they were
 sm.get_instances = lambda: []
@@ -1078,19 +879,10 @@ check(any(">> [SMACLE]" in line and "this PC" in line for line in banner)
       and all(len(line) == 72 and line.isascii() for line in banner),
       "the banner explains the two marks, in plain ASCII, 72 characters wide")
 check(">> [SMACLE]   Starting" in kept.getvalue(), "terminal.txt (and the logs page) carry the same marks")
-# the stand-in's own first line carries the mark too (stand-in 0.16.1), and it is printed after SMACLE is loaded
-_fake = types.SimpleNamespace(MARK_SMACLE=sm.MARK_SMACLE, COMFY_DIR="/x", VERSION=sm.VERSION,
-                              run_package=lambda argv, before_ready=None: None)
-_real_load = stand_in_mod.load_smacle
-stand_in_mod.load_smacle = lambda: _fake
-_said = io.StringIO()
-_saved_out = sys.stdout
-sys.stdout = _said
-try:
-    stand_in_mod.main(["--port", "8188"])
-finally:
-    sys.stdout = _saved_out
-    stand_in_mod.load_smacle = _real_load
-check(_said.getvalue().startswith(">> [SMACLE]   SMACLE for Stability Matrix %s" % stand_in_mod.VERSION),
-      "the stand-in's first line is marked as SMACLE's: %r" % _said.getvalue()[:60])
+# 34. 0.98.0 (the author, 12 December 2026): smacle.py in package mode is the only program; the temporary stand-in
+# (smacle_sm.py, smacle_sm_main.py) is no longer shipped, and nothing that is shipped refers to it
+_gone = [f for f in ("smacle_sm.py", "smacle_sm_main.py") if (ROOT / f).exists()]
+_naming = [f for f in ("smacle.py", "smacle.bat", "smacle.sh", ".github/workflows/tests.yml")
+           if any(w in (ROOT / f).read_text(encoding="utf-8") for w in ("smacle_sm", "stand-in"))]
+check(not _gone and not _naming, "only smacle.py ships: no stand-in files (%s) and nothing names them (%s)" % (_gone, _naming))
 finish()
