@@ -369,6 +369,15 @@ check("not an official Stability Matrix product" in sm.DISCLAIMER_HTML
       and "not an official Stability Matrix product" in sm.UI_PAGE
       and "not an official Stability Matrix product" in (ROOT / "DISCLAIMER.md").read_text(encoding="utf-8"),
       "the disclaimer says SMACLE is not an official Stability Matrix product (screen, first start, DISCLAIMER.md)")
+# 0.98.2 (the author, 13 December 2026): no Stability Matrix package exists yet, so the disclaimer no longer says
+# SMACLE is made to work with Inference; the same sentence in both places
+NEW_DISCLAIMER = ("SMACLE is not an official Stability Matrix product; it is its own program, to be used by itself as a "
+                  "simple text-to-image tool (SMACLE Generate), and built so that Stability Matrix's Inference can use it "
+                  "through a package of its own, which does not exist yet.")
+_flat = lambda t: " ".join(t.split())
+check(NEW_DISCLAIMER in _flat(sm.DISCLAIMER_HTML) and NEW_DISCLAIMER in _flat(sm.UI_PAGE)
+      and "made to work with" not in sm.DISCLAIMER_HTML and "made to work with" not in sm.UI_PAGE,
+      "the disclaimer says Inference can use SMACLE only through a package that does not exist yet (first start and screen)")
 
 # 16. 0.59.0: the image folder: chosen at first start; on Linux it follows the desktop's own pictures folder
 xdg = HOME / "bin3"
