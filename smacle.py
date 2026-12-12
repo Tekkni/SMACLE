@@ -8700,7 +8700,8 @@ function compareOpen() {
   const one = kind => { const names = (opts && (kind === "encoders" ? opts.text_encoders : opts.checkpoints)) || [], was = cmpTicks[kind];
     return names.length ? names.map(t => '<label style="display:flex; gap:6px; align-items:flex-start; margin:2px 0">' +
       '<input type="checkbox" data-kind="' + kind + '" style="flex:none; margin-top:3px" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") +
-      ' onchange="compareEstimate()"><span>' + esc(t) + (kind === "checkpoints" && turbo.test(t) ? '<br><span class="muted" ' +
+      // 0.97.0: a ticked checkpoint can change which base models the tips offer, so the card is drawn again
+      ' onchange="' + (kind === "checkpoints" ? "compareOpen()" : "compareEstimate()") + '"><span>' + esc(t) + (kind === "checkpoints" && turbo.test(t) ? '<br><span class="muted" ' +
       'style="font-size:12px">name says turbo or distilled: usually wants its own steps and CFG, often CFG 1</span>' : "") +
       "</span></label>").join("")
       : '<span class="muted">No ' + (kind === "encoders" ? "text encoders" : "checkpoints") + " on the instance yet.</span>"; };
@@ -8718,18 +8719,19 @@ function compareOpen() {
   // selected whole with one click
   const tipPart = html => '<div style="margin-top:6px">' + html + "</div>";
   // 0.97.0: tips per base model (from the model on this screen, or chosen by hand); shipped text from the server
+  // (the author, live test of 0.97.0) the list offers only the base models that matter here, see cmpBases()
   const tips = (opts && opts.compare_tips) || {}, base = cmpBase(), tip = base ? tips[base] : null;
+  const offered = cmpBases(), shown = base && !offered.includes(base) ? offered.concat([base]) : offered;
   const choose = '<div style="margin-bottom:4px">Tips for: <select onchange="cmpSetBase(this.value)">' +
-    Object.keys(tips).map(k => '<option value="' + esc(k) + '"' + (k === base ? " selected" : "") + ">" + esc(k) + "</option>").join("") +
+    shown.map(k => '<option value="' + esc(k) + '"' + (k === base ? " selected" : "") + ">" + esc(k) + "</option>").join("") +
     '<option value=""' + (base ? "" : " selected") + ">Other / not sure</option></select>" +
-    (cmpTipBase === null ? ' <span class="muted">(from the model on this screen)</span>' : "") + "</div>";
+    (cmpTipBase === null && base && base === cmpScreenBase() ? ' <span class="muted">(from the model on this screen)</span>' : "") + "</div>";
   const baseTips = tip ? tip.lines.map(tipPart).join("") + tipPart('<a href="' + esc(tip.src) + '" target="_blank">model card &#8599;</a>')
     : ((opts && opts.compare_tip_neutral) || []).map(tipPart).join("");
   document.getElementById("cmp-tip").innerHTML = choose + (what === "encoders"
     ? "<b>Tip:</b> tick the text encoder the model was made with as well, as a reference." +
       tipPart("Encoders of one kind often differ only a little; several prompts and seeds show it better than one image.") + baseTips
-    : "<b>Tip:</b> tick the <b>base model</b> as well (for Anima: Anima's own checkpoint), as a reference, and use the " +
-      "base model's settings above." + baseTips +
+    : "<b>Tip:</b> tick the base model as well, as a reference, and use the base model's settings above." + baseTips +
       tipPart("<b>Turbo or distilled</b> checkpoints want their own steps and CFG: compare those apart.") +
       (what === "both" ? tipPart("<b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed.") : ""));
   const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
@@ -8745,10 +8747,25 @@ function compareOpen() {
 }
 // 0.97.0: which base model the Compare card's tips and test prompts are for (null: from the model on this screen)
 let cmpTipBase = null;
+// the base model of one checkpoint, when the Compare card has tips for it ("" otherwise)
+function cmpBaseOf(name) {
+  const k = ((opts && opts.known) || {})[name], key = baseKey(k && k.base);
+  return key && ((opts && opts.compare_tips) || {})[key] ? key : "";
+}
+function cmpScreenBase() { return cmpBaseOf(document.getElementById("model").value); }
+// the base models "Tips for:" offers: those of the ticked checkpoints (when checkpoints are compared), else those in
+// the model list, else all with tips; in the order of the tips
+function cmpBases() {
+  const all = Object.keys((opts && opts.compare_tips) || {});
+  const of = names => { const found = new Set(names.map(cmpBaseOf).filter(Boolean)); return all.filter(k => found.has(k)); };
+  let found = compareWhat() === "encoders" ? [] : of(compareTicked("checkpoints"));
+  if (!found.length) found = of((opts && opts.checkpoints) || []);
+  return found.length ? found : all;
+}
 function cmpBase() {
   if (cmpTipBase !== null) return cmpTipBase;
-  const k = ((opts && opts.known) || {})[document.getElementById("model").value], key = baseKey(k && k.base);
-  return key && ((opts && opts.compare_tips) || {})[key] ? key : "";
+  const screen = cmpScreenBase(), offered = cmpBases();
+  return !screen || offered.includes(screen) ? screen : (offered[0] || "");
 }
 function cmpSetBase(v) { cmpTipBase = v; compareOpen(); }
 // a shipped test prompt as it is sent: Anima's head swapped for the chosen base model's prefix (or none)

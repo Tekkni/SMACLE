@@ -62,4 +62,17 @@ for name, src in (("Krea 2", "https://huggingface.co/krea/Krea-2-Turbo"), ("MOSS
 check(re.search(r"/\^Krea", G) and re.search(r"/\^MOSS", G) and "/krea2/" in G and "/moss/" in G,
       "Krea 2 and MOSS are recognised by their base model's name, and their text encoder type suggested")
 
+# 5. (live test of 0.97.0, the author) "Tips for:" offers only bases that matter: those of the ticked checkpoints,
+# else those in the model list, else all six; always "Other / not sure" and the current choice. A text check of the
+# page (not run in a browser): the list comes from cmpBases(), ticking a checkpoint redraws the card, the default
+# falls back to the first base offered, and the general tip no longer names Anima.
+check("function cmpBases" in G and "Object.keys(tips).map(k =>" not in G
+      and 'data-kind="\' + kind + \'"' in G and "kind === \"checkpoints\" ? \"compareOpen()\" : \"compareEstimate()\"" in G,
+      "the list of bases comes from cmpBases(), and ticking a checkpoint redraws the card")
+check("offered.includes(screen)" in G and "offered[0]" in G,
+      "by default the screen's model's base, or the first base offered when that one is not in the list")
+check("for Anima: Anima's own checkpoint" not in G
+      and "<b>Tip:</b> tick the base model as well, as a reference, and use the base model's settings above." in G,
+      "the general tip names no base model; the block per base model has the specifics")
+
 finish()
