@@ -8,7 +8,7 @@ the state on 10 December 2026, and the mistakes not to repeat. Details: `docs/DE
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; until 11 November 2026 it stood for "Stability Matrix Cloud Edition", which read as an official Stability Matrix product) lets a Windows user drive a ComfyUI on a rented Vast.ai GPU through a
 private SSH tunnel: from its own screen (SMACLE Generate) or from Stability Matrix's Inference. The aim is a real
-Stability Matrix package (C#); until then `smacle_sm` is a stand-in that needs no change to Stability Matrix.
+Stability Matrix package (C#), made by Stability Matrix's developers; package mode is the launch contract for it.
 **One kind of instance: Vast.ai's own ComfyUI template (image `vastai/comfy`).** The Stability Matrix image with an
 SSH server is gone since 0.65.0 and is never used again (the author, 21 Nov 2026: the template on the rented machine
 and Stability Matrix on the user's own PC, which is to recognise SMACLE as `IsInferenceCompatible`, make it
@@ -19,11 +19,10 @@ unnecessary). Do not build anything for it or assume it.
   `/var/log/portal/comfyui.log` (constants `COMFY_*`, `MODELS_ROOT`, `OUTPUT_DIRS`, `FETCH_DIRS` in `smacle.py`).
 - Package mode (0.54.0): `python smacle.py --port <port>` is how a launcher starts SMACLE (contract in
   `docs/DEVELOPER_BRIEF.md`): instance, ComfyUI, tunnel, then ComfyUI's ready line. No `main.py` swap.
-- `smacle_sm.py` + `smacle_sm_main.py`: the stand-in, temporary: a thin layer over package mode that only adds the
-  `main.py` swap, the mirror's stand-in files and the links for UNETLoader (0.13.0: decided from each checkpoint's
-  own header on the instance, every minute; it should depend as little as possible on SMACLE's model list). `smacle_sm_main.py` replaces `main.py` of a ComfyUI package
-  inside Stability Matrix and runs `smacle_sm.py` from the first folder above it that has it, which imports
-  `smacle.py` from the same folder as a module.
+- No stand-in since 0.98.0: `smacle_sm.py` and `smacle_sm_main.py` (a thin layer over package mode that swapped `main.py` inside
+  Stability Matrix and mirrored model files; last version 0.16.1) were removed before the repository went public (the
+  author, 12 Dec 2026); they are in the git history up to 0.97.0. A real Stability Matrix package is for Stability
+  Matrix's developers to make; until then this repository has no route into Inference.
 - Keys, tokens and settings: `%USERPROFILE%\.smacle\` (outside the repository). Log: `terminal.txt` next to the script.
 
 ## Rules that do not bend
@@ -74,7 +73,7 @@ unnecessary). Do not build anything for it or assume it.
 - A test that needs a temporary setting (a launch argument such as `--smacle-no-mirror` or `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
   it (the author, 29 November 2026: a `--preview-method none` from an earlier test stayed on and hid the live preview).
-- Every change to the program (`smacle.py`, `smacle_sm.py`, `smacle_sm_main.py`): new version (SemVer) in the
+- Every change to the program (`smacle.py`): new version (SemVer) in the
   `VERSION` constant, an entry in the changelog saying what was and was not tested, and for SMACLE a git tag
   `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates from tags). A change
   to documents or tests only gets no new version (as in the git history so far); a "Seen" line goes under the version
@@ -107,7 +106,7 @@ unnecessary). Do not build anything for it or assume it.
   open points are done one at a time and tested live on a real instance, without extra layers of process or large
   plan documents; what stays guarded is that the author and the assistant have *seen* it together (the three kinds of
   evidence above). With every new version, when more than one assistant works on the repository, the work is split by
-  file, not by kind of work: **code** (`smacle.py`, `smacle_sm.py`, `smacle_sm_main.py`, `tests/`, the `VERSION`
+  file, not by kind of work: **code** (`smacle.py`, `tests/`, the `VERSION`
   constant, pushing) is written by a coding assistant, which reports what it changed, which tests went from red to
   green (with the numbers), what was simulated, read in the source or not checked, and for a statement about someone
   else's code the file, line and commit; the **documents** (`CHANGELOG.md`, `CHANGELOG_SM.md`, `README.md`, this
@@ -121,9 +120,9 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 10 December 2026
+## State on 12 December 2026
 
-SMACLE 0.97.0; SMACLE for Stability Matrix 0.16.1. What is in, by part; what each version did and how it was tested
+SMACLE 0.98.0 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -178,16 +177,17 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
   with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
   digits of its file's SHA256 (0.96.3, `comfy_up_report`, `OWN_FILE_HASH`); only logged.
-- **Stand-in** (`smacle_sm` 0.16.1): writes `.cm-info.json` next to DiffusionModels stand-ins, so Inference's "Auto"
-  workflow knows the base model; the mirror follows its every-minute link look, so Stability Matrix sees a new link
-  without a new launch; `--smacle-no-mirror` switches the mirror off per launch.
+- **No stand-in** (0.98.0): `smacle_sm` (last version 0.16.1) is removed; what it did is described in the brief
+  ("SMACLE for Stability Matrix", now history). `run_package`'s `before_ready` hook was only used by it and is still in
+  `smacle.py` (the author decides whether it goes). An old `--smacle-no-mirror` left in Stability Matrix's Extra Launch
+  Arguments is only listed in the console as an unused launch option (read in `unused_launch_options`, not run).
 
 **Seen on a real instance** (a summary; the source is the entry of each version in `CHANGELOG.md` and
 `CHANGELOG_SM.md`, and what was seen of Stability Matrix itself is in the brief's B items). Until 0.64.0 most
 features were first verified on the Stability Matrix image (last on 10 Nov); that route is gone, and what counts now is Vast.ai's template. Verified there (11 and 15 Nov 2026): kind
 detected, tunnel, downloads into ComfyUI's folders, Generate (Anima + text encoder), live preview, "Straight to this
 PC" and "Via the instance", both with ComfyUI's own output folder empty afterwards. 21 Nov: package mode through the
-stand-in (preview restart, Anima links, the mirror finding the template's custom nodes, the ready line, the live
+stand-in, since removed (preview restart, Anima links, the mirror finding the template's custom nodes, the ready line, the live
 log), delete on instance, the Show filter, a large download with percentage and speed. 5 and 6 Dec, by the author:
 the Civitai search fix (0.89.5), the full-size view on the comparison's screen (0.89.4), the crossed comparison
 (0.90.0), the speed line (0.91.0), "last image" (0.92.3), crosses on the spot (0.93.0), and 0.94.0's word per cross,
@@ -212,7 +212,7 @@ and MOSS Image with them, and whether Generate can choose a model that sits only
 code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
 pytorch to sage after RES4LYF and ComfyUI-GGUF were installed, with no log line about an attention restart, so the
-cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in).
+cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in, removed in 0.98.0).
 
 ## Open puzzles
 
@@ -253,8 +253,7 @@ image route removed, one lasting SSH connection, two security read-throughs with
 - Some techniques have to happen on the rented machine itself (an image must be there to work on); for those, "as few
   copies as possible, nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with
   Stability Matrix too).
-- Known gaps: `/workspace` and port 18188 are fixed; the stand-in's mirror is a workaround for Stability Matrix's
-  local-only lists; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
+- Known gaps: `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
   arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
 
@@ -400,4 +399,4 @@ included; none needs picking up at once.
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
-before every push. Not covered yet: most of `smacle_sm`'s mirror (its switch, clean-up and git addresses are).
+before every push. Not covered yet: package mode started by a real launcher.

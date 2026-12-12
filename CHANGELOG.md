@@ -5,6 +5,29 @@ Version numbers: MAJOR.MINOR.PATCH
 - MINOR: a new capability (PATCH starts again at 0)
 - MAJOR: 0.x versions are local work in progress; the first public release will be 1.0.0
 
+## 0.98.0 - 12 December 2026
+- Changed: `smacle.py` in package mode is the only program in the repository. The stand-in "SMACLE for Stability
+  Matrix" (`smacle_sm.py` and `smacle_sm_main.py`, last version 0.16.1) is no longer shipped (the author, 12 December
+  2026, before the repository goes public). Its files stay in the git history up to 0.97.0, and its own changelog
+  stays as `CHANGELOG_SM.md`, closed. A real Stability Matrix package is for Stability Matrix's developers to make;
+  until it exists, this repository has no ready-made route into Inference. Package mode itself (the launch contract in
+  `docs/DEVELOPER_BRIEF.md`) is unchanged.
+- In `smacle.py` only version 0.98.0 and three comments changed (they named the stand-in). No code was removed:
+  `run_package`'s `before_ready` hook was only used by the stand-in and is still there (and still tested); whether it
+  goes is for the author to decide. An old `--smacle-no-mirror` left in Stability Matrix's Extra Launch Arguments is
+  only listed in the console as an unused launch option (read in `unused_launch_options`, not run).
+- Whoever still has the stand-in files from an earlier copy keeps a stand-in that works with that copy; updating the
+  package from a tag of 0.98.0 or later no longer brings `smacle_sm.py` along, so that route stops there.
+- Tested with a simulated instance: a new check in `tests/test_package.py` (the two stand-in files are gone and
+  nothing in `smacle.py`, `smacle.bat`, `smacle.sh` or the workflow names them): red on 0.97.0 (157 passed, 1 failed),
+  green now (142 passed). 16 checks went with the stand-in (everything in `tests/test_package.py` that tested
+  `smacle_sm.py`: the Anima link, the minute look, `--smacle-no-mirror`, the mirror's files and `.cm-info.json`; none
+  of them tested `smacle.py`; the checks about package mode and the console marks stayed). The fingerprint check in
+  `tests/test_attention_start.py` now loads a changed copy of `smacle.py` as a module itself. `tests/test_docs.py`
+  checks `smacle.py` against `CHANGELOG.md` and `CLAUDE.md` only. 592 checks in all (607 on 0.97.0 plus the new one,
+  minus the 16). `node --check` on the three pages' scripts was run by the coding assistant (outside the repository).
+- Not seen: package mode started directly by a launcher (only ever seen through the stand-in).
+
 ## 0.97.0 - 10 December 2026
 - New: the Compare card's tips and its ready-made test prompts follow the base model, not only Anima (the author, 10
   December 2026; the six are the ones he chose after Civitai's own figures, SOURCE_REFERENCES 93: Illustrious, Anima,

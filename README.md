@@ -68,8 +68,9 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   also carries the A1111-style text that Stability Matrix's Inference reads when an image is dropped on it (see
   "SMACLE's images in Stability Matrix's Inference" in the table below).
 
-**Stability Matrix's Inference** (package mode, for now through the stand-in `smacle_sm`): you start the instance in
-SMACLE's main screen, then launch from Stability Matrix; SMACLE finds the running instance, opens the tunnel and
+**Stability Matrix's Inference** (package mode; a Stability Matrix package that starts it is for Stability Matrix's
+developers to make, until then there is no ready-made route in this repository): you start the instance in
+SMACLE's main screen, then a launcher starts `smacle.py --port <port>`; SMACLE finds the running instance, opens the tunnel and
 waits for ComfyUI, and Inference works with the ComfyUI on the instance. In the
 launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]`), with a cost line at the bottom.
 
@@ -80,10 +81,9 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `smacle.bat` | Double-click to start SMACLE (Windows). |
 | `smacle.sh` | The same for Linux: double-click it (mark it as executable first); its first start also puts SMACLE in the applications menu. |
 | `smacle.py` | SMACLE itself: one Python file, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
-| `smacle_sm.py`, `smacle_sm_main.py` | The stand-in ("SMACLE for Stability Matrix"), temporary: Stability Matrix's Inference on the instance without changing Stability Matrix, until there is a real package. Its versions are in `CHANGELOG_SM.md`. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
-| `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. |
+| `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. `CHANGELOG_SM.md` is the closed changelog of the stand-in "SMACLE for Stability Matrix" (0.1.0 to 0.16.1), which was removed in SMACLE 0.98.0; its files are in the git history. |
 | `docs/SOURCE_REFERENCES.md` | Every statement about Stability Matrix's and Vast.ai's source code, with file, line, commit, how it was checked, and what was corrected. |
 | `CLAUDE.md` | Project context for an AI assistant (Claude reads this file by itself when it works in the repository). |
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
@@ -121,7 +121,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.1) | yes, seen (0.87.0 to 0.96.1, 3 to 9 December; what was seen per version: `CHANGELOG.md`) |
 | Tips and test prompts per base model in Compare, starting settings for Krea 2 and MOSS Image (0.97.0) | not yet seen (tested with a simulated instance only; Illustrious, Anima, Pony, NoobAI, Krea 2 and MOSS Image; where a value is from the model's card and where from the community is said in the screen and in `docs/SOURCE_REFERENCES.md`) |
 | ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | yes, seen (0.85.0, 3 December: installed, and an image with a .gguf text encoder). "Look for a newer" (0.86.0): not yet tried against GitHub itself |
-| Stability Matrix Inference (package mode, through `smacle_sm` for now) | yes, verified (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December) |
+| Stability Matrix Inference (package mode; seen through the stand-in that was removed in 0.98.0, a real package: not yet) | yes, verified through the stand-in (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Evidence in the log (0.96.3): the longer speed line, and one line when ComfyUI is up (its version, attention and preview flags, GPU; SMACLE's version and file fingerprint) | yes, seen (0.96.3, 10 December: the line once ComfyUI is up, and the speed line with encoder type, VAE, upscaler and hires). Not yet: LoRAs and Scale in the speed line; the line after "Restart ComfyUI" |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
@@ -143,8 +143,8 @@ and Stability Matrix on your own PC (which will see SMACLE as an Inference backe
 would also have had to be rebuilt for every Stability Matrix release.
 
 `CHANGELOG.md` says per version what was verified on a real instance, what was only tested with a simulated one,
-and what was not seen yet. Not yet seen at all: Stability Matrix starting `smacle.py --port <port>` itself (it can
-only do so through the stand-in until a real package exists); the logs page with a real instance's logs.
+and what was not seen yet. Not yet seen at all: Stability Matrix starting `smacle.py --port <port>` itself (no package for it
+exists yet; it was only seen through the stand-in that was removed in 0.98.0); the logs page with a real instance's logs.
 
 ## Rules this project keeps
 
@@ -175,16 +175,17 @@ meant to be picked up without asking the author first; he can be asked, but noth
   other: the only thing they share is the launch contract in `docs/DEVELOPER_BRIEF.md` ("Package mode"), which
   stays stable within a MAJOR version. Either side can ship without the other.
 
-1. `docs/DEVELOPER_BRIEF.md`, sections "Package mode", "SMACLE for Stability Matrix" and "Open questions": what the stand-in does to
-   make Inference work against a remote ComfyUI, and what a real package or a small change in Stability Matrix
-   would make unnecessary.
+1. `docs/DEVELOPER_BRIEF.md`, sections "Package mode", "SMACLE for Stability Matrix" and "Open questions": what the stand-in (removed in 0.98.0, in
+   the git history) did to make Inference work against a remote ComfyUI, and what a real package or a small change
+   in Stability Matrix would make unnecessary.
 2. `docs/SOURCE_REFERENCES.md`: check the references. They were read in the **public** repository, each at the
    commit its section or row names (87dced7, 54c66e2, 3e85ca6 for `main`; d497418 for the release v2.17.0). The
    author runs a development build: 2.17.0-dev.3+812b9d8 until it updated itself on 13 November 2026. Commit 812b9d8
    itself is public (it is in v2.17.0); whether that build was exactly that commit is not known. Test builds from
    Stability Matrix's developers are not public. If a reference is wrong for your code, that is useful to know;
    please say so.
-3. To see it run: `GETTING_STARTED.md`, then the section "Optional: Stability Matrix's Inference on the instance".
+3. To see SMACLE run: `GETTING_STARTED.md`; for Inference, its section "Optional: Stability Matrix's Inference on the
+   instance" says what exists today.
 
 ## How this is written, and how far to trust it
 
@@ -196,7 +197,7 @@ kept apart; and what is not known is said to be not known.
 
 ## Layout and conventions
 
-- Fixed file names (`smacle.py`, `smacle_sm.py`); the version is the `VERSION` constant in each file, and each
+- A fixed file name (`smacle.py`); the version is the `VERSION` constant in it, and each
   SMACLE release is a git tag `<version>`, without a v (since 0.48.0; before that the version was in the file name and
   `smacle.bat` removed older copies). `smacle.bat` only starts `smacle.py`, for people who start it by double-click.
 - `tests/` runs on GitHub on every push; see `tests/README.md`.

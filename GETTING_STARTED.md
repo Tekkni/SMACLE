@@ -100,19 +100,14 @@ still costs storage; a deleted one costs nothing and is gone, with everything on
 
 ## Optional: Stability Matrix's Inference on the instance
 
-An experiment that needs no change to Stability Matrix. It makes Stability Matrix believe it launches a local
-ComfyUI, while in fact a tunnel to the instance opens.
-
-1. Put (portable) Stability Matrix in a sub-folder of this folder, for example `SM\`, and install the ComfyUI
-   package in it once. It is never really run locally, so the GPU of your PC does not matter.
-2. In `SM\Data\Packages\ComfyUI\`: rename `main.py` to `main_comfyui.py`, then copy `smacle_sm_main.py` there
-   and rename the copy to `main.py`. (To undo: delete it and rename `main_comfyui.py` back.) Updating the ComfyUI
-   package in Stability Matrix puts ComfyUI's own `main.py` back (seen on 3 December 2026): then do this step
-   again, after deleting the old `main_comfyui.py`. Until then, Launch starts a real ComfyUI on your own PC.
-3. Start SMACLE once first (step 2 above), so the API key and SSH key exist, and have an instance running.
-   SMACLE's own tunnel does not need to be open.
-4. In Stability Matrix press Launch on the ComfyUI package. The console shows what happens; when it prints
-   "To see the GUI go to: ...", Inference connects and works as usual.
+SMACLE can run in package mode (`python smacle.py --port <port>`; the launch contract is in
+`docs/DEVELOPER_BRIEF.md`, "Package mode"): it finds the running instance, opens the tunnel, waits for ComfyUI and
+prints ComfyUI's ready line, which is what a launcher waits for; Inference then connects to the port like to any
+running ComfyUI. A Stability Matrix package that starts it is for Stability Matrix's developers to make; it has not
+been seen working yet. Until it exists, this repository has no ready-made way to use Inference with SMACLE: the
+stand-in that did this until SMACLE 0.97.0 (it swapped ComfyUI's `main.py` inside Stability Matrix) is no longer
+shipped, and its files are in the git history. If you still have it from an earlier copy, it keeps working with
+that copy, but it is not kept up with newer versions of SMACLE.
 
 An image made in SMACLE Generate (with "Save the settings, prompt and workflow inside each image" ticked) can be
 dragged from its folder onto Inference's Text to Image tab. By Stability Matrix's source (read in its public
@@ -128,10 +123,6 @@ uploaded image with a Windows path that ComfyUI on the instance cannot find ("In
 Stability Matrix's developers, and a fix of theirs is not yet in a released version (`docs/DEVELOPER_BRIEF.md`, B12).
 By Stability Matrix's source (read in its public repository, not run) the same goes for ControlNet, IP-Adapter and
 image-to-image in Inference.
-
-What it does besides the tunnel is explained at the top of `smacle_sm.py` and in `docs/DEVELOPER_BRIEF.md`.
-It puts empty stand-in files in Stability Matrix's own model folders (and removes only those again), so use a
-Stability Matrix installation you keep for this.
 
 ## If something goes wrong
 

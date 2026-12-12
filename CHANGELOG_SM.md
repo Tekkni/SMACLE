@@ -4,6 +4,10 @@ A separate experiment next to SMACLE: Stability Matrix's Inference using ComfyUI
 without changing Stability Matrix. Its own version numbers (`VERSION` in smacle_sm.py; until 0.9.1 in the file name); it uses SMACLE's
 code (smacle.py in the same folder).
 
+**Closed on 12 December 2026.** The stand-in was removed from the repository in SMACLE 0.98.0 (the author's decision,
+before the repository went public); 0.16.1 was its last version. Its files are in the git history up to SMACLE 0.97.0.
+This changelog stays as the record of what it did and how it was tested.
+
 ## 0.16.1 - 29 November 2026
 - The stand-in's first line in the launcher's console ("SMACLE for Stability Matrix … (temporary stand-in)") carries
   SMACLE's mark `>> [SMACLE]   ` like SMACLE's own lines (SMACLE 0.77.1), and is printed after SMACLE is loaded.
