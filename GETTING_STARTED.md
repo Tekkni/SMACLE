@@ -141,9 +141,6 @@ image-to-image in Inference.
 - A download says "no answer, again in 30 s", or "No answer from the instance for … s": the rented machine did not
   answer over SSH for a moment. SMACLE keeps trying by itself; a download that already runs goes on there
   meanwhile. Only after ten minutes without any answer does it give up, and then says so.
-- Launch in Stability Matrix starts ComfyUI's own start-up on your PC (no lines marked `>> [SMACLE]` in the
-  console): the ComfyUI package was updated and its `main.py` is ComfyUI's again. Do step 2 of the Stability Matrix
-  part again.
 - Inference gives no image any more after a few runs that failed ("did not receive output images", or a
   "Global interrupt" line in the console before each job): close Stability Matrix entirely and start it again.
   Stopping and launching the package is not enough (seen on 29 November 2026).

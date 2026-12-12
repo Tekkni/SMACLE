@@ -70,7 +70,7 @@ unnecessary). Do not build anything for it or assume it.
   Download, Start, Stop, Delete, a tick box or setting) without his word for that action. Stability Matrix is a
   desktop program, not a page: what it does, he still checks.
 - Reproduce a bug with a test before fixing it, and run the test again after.
-- A test that needs a temporary setting (a launch argument such as `--smacle-no-mirror` or `--preview-method none`,
+- A test that needs a temporary setting (a launch argument such as `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
   it (the author, 29 November 2026: a `--preview-method none` from an earlier test stayed on and hid the live preview).
 - Every change to the program (`smacle.py`): new version (SemVer) in the
