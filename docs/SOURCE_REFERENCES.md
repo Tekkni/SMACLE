@@ -329,6 +329,12 @@ Added during the read-through before the repository went public: both statements
 | 94 | The command line tool judges an instance by what was asked of it first, `intended_status`, and by the status it reports (`actual_status`) only when there is none: `status = instance_info.get('intended_status') or instance_info.get('actual_status')`. SMACLE shows "starting (now: exited)" from the same two fields (0.74.1). | `vast.py` 8238, 8727 (50c16ea) |
 | 95 | The tool's ssh address (`_ssh_url`): when the instance has a port mapping for `22/tcp`, the address is `public_ipaddr` and that mapping's `HostPort`; otherwise it falls back to `ssh_host` and `ssh_port`, plus one when the instance's `image_runtype` contains "jupyter". | `vast.py` 4529-4570 (50c16ea) |
 
+## Dynamic Prompts, a templating language for prompts (public repository adieyal/sd-dynamic-prompts; read 13 December 2026, not run)
+
+(Same table columns as above.)
+
+| 98 | The Dynamic Prompts extension for Automatic1111 (public repository `adieyal/sd-dynamic-prompts`, `docs/SYNTAX.md`; read 13 December 2026 as a search result and stored copies of the page, not run): the templating language has variants (`{summer|autumn|winter|spring}` makes one of the four per prompt; `{2$$ and $$A|B|C}` chooses several) and wildcards (`__season__` takes a line from a text file `season.txt`). The names "variants" and "wildcards" are the extension's own. Not checked: how ComfyUI users get the same (custom nodes), and whether Stability Matrix's Inference has anything like it. | the extension's `docs/SYNTAX.md` (public, no commit read) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

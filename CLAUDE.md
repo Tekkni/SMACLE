@@ -291,6 +291,13 @@ image route removed, one lasting SSH connection, two security read-throughs with
 Nothing here is decided unless it says so; the author picks what comes next.
 
 **Compare**
+- Variants in a prompt, for tests like poses (13 Dec, the author; he had lost the name): `{standing|bowing|laying|jumping}` is
+  called "variants" in the templating language of the Dynamic Prompts extension for Automatic1111 (the same name for the whole
+  technique; `__name__` is its "wildcards", a text file of options; SOURCE_REFERENCES 98). Idea: in Compare, one prompt with
+  variants becomes one row per option, so poses can be tried next to each other. Catches to think over first: the frame (a
+  lying pose against a standing one, `COMPARE_TEST_FRAME` and "own frame"); rule 5 (the expanded prompts are the user's own
+  text: shown before sending, never logged, nothing added by SMACLE); and what to do with the picks and the saved sheet.
+  Not decided, nothing built.
 - Still open from the first idea (24 Nov): samplers, CFG and the like side by side, growing towards an X/Y/Z plot;
   mind the cost (show the estimate first) and rule 5.
 - "Both frames" (6 Dec, parked by the author, later as the user's own choice): every row once standing and once lying,
