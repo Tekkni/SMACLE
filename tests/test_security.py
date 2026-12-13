@@ -366,4 +366,50 @@ evidence = "".join(inspect.getsource(f) for f in (sm._speed_spec, sm._speed_extr
 check(not set(sm.SPEED_KEYS) & {"positive", "negative"}
       and not any(w in evidence for w in ("positive", "negative", "embedding:", "_prompt")),
       "the log's evidence lines take nothing from the prompt: no prompt key in their settings, no prompt in their code")
+# 0.98.5: an image from the outputs folder only (gen_image_file, behind /api/gen/image?path=...). A NUL character in
+# the path made Path.resolve() raise instead of refusing; now every odd path is simply refused (404)
+_out = HOME / "pictures-test"
+(_out / "sub").mkdir(parents=True)
+(_out / "sub" / "fine.png").write_bytes(b"\x89PNG")
+(_out / "notes.txt").write_text("x")
+(HOME / "outside.png").write_bytes(b"\x89PNG")
+sm.set_settings(outputs_folder=str(_out))
+_link_ok = True
+try:
+    (_out / "link.png").symlink_to(HOME / "outside.png")
+except (OSError, NotImplementedError):
+    _link_ok = False                    # no symlinks here (for example Windows without the right): that case is skipped
+
+
+def _gif(rel):
+    try:
+        return sm.gen_image_file(rel)
+    except Exception as err:            # an error instead of a refusal counts as a failure
+        return "error: %s" % type(err).__name__
+
+
+check(_gif("sub/fine.png") == (_out / "sub" / "fine.png").resolve(), "an image inside the outputs folder is served")
+_bad = {rel: _gif(rel) for rel in ["../outside.png", str(HOME / "outside.png"), "..\\outside.png", "", "notes.txt",
+                                   "sub", "sub/fine.png\x00", "a.png\x00"] + (["link.png"] if _link_ok else [])}
+check(all(v is None for v in _bad.values()),
+      "outside the folder, a link to outside%s, a backslash path, an empty path, another kind of file, a folder and a "
+      "NUL character are all refused, never an error: %r" % ("" if _link_ok else " (skipped: no symlinks here)",
+                                                             {k: v for k, v in _bad.items() if v is not None}))
+_ui2, _ui2_port = serve(sm.UiHandler)  # the screen above was stopped already; a fresh one for this check
+
+
+def _status(path):
+    conn = http.client.HTTPConnection("127.0.0.1", _ui2_port, timeout=10)
+    try:
+        conn.request("GET", path, headers={"Host": "127.0.0.1:%d" % _ui2_port})
+        resp = conn.getresponse()
+        resp.read()
+        return resp.status
+    except Exception as err:            # no answer (the handler broke off) counts as a failure
+        return type(err).__name__
+
+
+_st = _status("/api/gen/image?path=a.png%00"), _status("/api/gen/image?path=sub/fine.png")
+check(_st == (404, 200), "through the screen: %%00 in the path gives 404, a real image 200 (%s, %s)" % _st)
+_ui2.shutdown()
 finish()

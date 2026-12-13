@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.98.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.98.5"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -4830,10 +4830,14 @@ def _ensure_ws():
 
 
 def gen_image_file(rel):
-    """A result image on this PC, only from inside the outputs folder."""
-    root = outputs_folder().resolve()
-    path = (root / rel).resolve()
-    if root not in path.parents or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp") or not path.is_file():
+    """A result image on this PC, only from inside the outputs folder; None for anything else. A path the system
+    cannot even look up (a NUL character, a name that is too long) is refused too (0.98.5), never an error."""
+    try:
+        root = outputs_folder().resolve()
+        path = (root / rel).resolve()
+        if root not in path.parents or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp") or not path.is_file():
+            return None
+    except (ValueError, OSError):
         return None
     return path
 
@@ -7388,16 +7392,15 @@ def unused_launch_options(argv, used):
     return out
 
 
-def run_package(argv, before_ready=None):
-    """Package mode (see the contract above). before_ready(instance_id, port) runs after ComfyUI answers and
-    before the ready line (a hook for a launcher that loads SMACLE as a module). The console is marked from
+def run_package(argv):
+    """Package mode (see the contract above). The console is marked from
     SMACLE's first line on (0.77.1; until then only once ComfyUI's log followed), and a failure's one sentence on
     standard error carries the mark too."""
     plain_stdout = sys.stdout
     if not isinstance(plain_stdout, _TickerConsole):
         sys.stdout = _TickerConsole(plain_stdout)
     try:
-        return _run_package(argv, before_ready)
+        return _run_package(argv)
     except SystemExit as err:
         if isinstance(err.code, str):
             raise SystemExit(mark_smacle(err.code)) from None
@@ -7406,7 +7409,7 @@ def run_package(argv, before_ready=None):
         sys.stdout = plain_stdout
 
 
-def _run_package(argv, before_ready):
+def _run_package(argv):
     port = launch_port(argv)
     print("SMACLE %s, package mode, port %d." % (VERSION, port), flush=True)
     try:
@@ -7477,11 +7480,6 @@ def _run_package(argv, before_ready):
         comfy_up_report(iid)                  # one line about the ComfyUI that is up (only logged)
     except (Exception, SystemExit):
         pass
-    if before_ready:
-        try:
-            before_ready(iid, port)
-        except (Exception, SystemExit) as err:
-            print("Before connecting: %s (carrying on)." % err, flush=True)
     # The same words ComfyUI uses: the launcher waits for this line, then connects.
     print("%s: http://127.0.0.1:%d" % (READY_WORDS, port), flush=True)
     try:

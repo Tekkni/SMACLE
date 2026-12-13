@@ -190,21 +190,34 @@ sm.vast_package_preview = lambda iid, method, restart_anyway=False: "next-start"
 sm.package_tunnel_command = lambda iid, port: ["sleep", "30"]
 sm.comfy_answers = lambda port: argv_of(pkg) is not None
 seen_at_ready = []
+REAL_UP = sm.comfy_up_report
 
 
-def before_ready(iid, port):
+def stopping_at_ready(record):
+    """0.98.5 (no hook in package mode any more): the "is up" look runs right before the ready line; after it, `record`
+    notes what is there at that moment and package mode is stopped (enough for these checks)."""
+    def up(iid):
+        result = REAL_UP(iid)
+        record()
+        raise KeyboardInterrupt
+    return up
+
+
+def note_at_ready():
     seen_at_ready.append(argv_of(pkg))
     seen_at_ready.append([s for s in said if "is up:" in s])
-    raise KeyboardInterrupt                                           # enough: stop package mode here
 
 
 threading.Timer(1.0, lambda: pkg["PROV"].unlink()).start()
 said.clear()
 try:
     try:
-        sm._run_package(["--port", "8199"], before_ready)
+        sm.comfy_up_report = stopping_at_ready(note_at_ready)
+        sm._run_package(["--port", "8199"])
     except KeyboardInterrupt:
         pass
+    finally:
+        sm.comfy_up_report = REAL_UP
     up = seen_at_ready[1] if len(seen_at_ready) > 1 else []
     check(len(up) == 1 and FLAG in up[0] and "0.4.1" in up[0],
           "package mode: one line before the ready line once ComfyUI is up, after the restart: %r" % up)
@@ -337,17 +350,19 @@ def package_run(name, args):
     sm.comfy_answers = lambda port: argv_of(inst) is not None
     at_ready = []
 
-    def stop_at_ready(iid, port):
+    def stop_at_ready():
         at_ready.append(argv_of(inst))
-        raise KeyboardInterrupt
 
     threading.Timer(1.0, lambda: inst["PROV"].unlink()).start()
     said.clear()
     try:
         try:
-            sm._run_package(["--port", "8199"] + args, stop_at_ready)
+            sm.comfy_up_report = stopping_at_ready(stop_at_ready)
+            sm._run_package(["--port", "8199"] + args)
         except KeyboardInterrupt:
             pass
+        finally:
+            sm.comfy_up_report = REAL_UP
     finally:
         subprocess.run(["pkill", "-f", "^sleep 30$"])
         real_time.sleep(1.0)                                          # time for a second, unwanted restart

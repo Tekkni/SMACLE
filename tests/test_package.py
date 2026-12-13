@@ -112,10 +112,21 @@ real_stdout = sys.stdout
 sys.stdout = sm._Tee(console, log)
 seen = {}
 before = []
+# 0.98.5: no hook in package mode any more; the test watches the "is up" look instead, which runs once ComfyUI answers
+# through the tunnel and right before the ready line, and notes whether the ready line was printed by then
+_real_up = sm.comfy_up_report
+
+
+def _watch_up(iid):
+    before.append((iid, "To see the GUI go to" in console.getvalue()))
+    return _real_up(iid)
+
+
+sm.comfy_up_report = _watch_up
 
 
 def launch():
-    seen["code"] = sm.run_package(["--port", str(port)], before_ready=lambda iid, p: before.append((iid, p)))
+    seen["code"] = sm.run_package(["--port", str(port)])
 
 
 worker = threading.Thread(target=launch, daemon=True)
@@ -134,12 +145,13 @@ check(_before_ready and all(l.startswith(sm.MARK_SMACLE) for l in _before_ready)
       and any("Private tunnel" in l for l in _before_ready),
       "every line SMACLE prints before the ready line carries its mark: %r" % [l for l in _before_ready
                                                                              if not l.startswith(sm.MARK_SMACLE)][:3])
-check(before == [("7", port)] and text.index("Private tunnel") < text.index(ready),
-      "the before_ready hook runs after ComfyUI answers, before the ready line")
+check(before == [("7", False)] and text.index("Private tunnel") < text.index(ready),
+      "once ComfyUI answers through the tunnel, SMACLE looks at it once, before the ready line (%r)" % before)
 check("<< [instance] got prompt PRIVATE-WORKFLOW-TEXT" in text and "PRIVATE-WORKFLOW-TEXT" not in log.getvalue()
       and ready in log.getvalue(), "ComfyUI's log lines are shown, but not kept in terminal.txt")
 subprocess.run(["pkill", "-f", "serve_forever"], check=False)
 worker.join(10)
+sm.comfy_up_report = _real_up
 sys.stdout = real_stdout
 check(not worker.is_alive() and "ComfyUI keeps running on the instance" in console.getvalue(),
       "when the tunnel ends, package mode ends and says ComfyUI keeps running")
@@ -291,7 +303,7 @@ sm.vast_package_preview = lambda iid, method, restart_anyway=False: (_asked.appe
 sm.start_comfy = lambda iid: "notemplate"
 try:
     with _ctx1.redirect_stdout(io.StringIO()):
-        sm._run_package(["--port", "8197"], None)
+        sm._run_package(["--port", "8197"])
 except SystemExit:
     pass
 (sm.get_instances, sm.is_running, sm.ssh_address, sm.run_remote, sm.vast_package_preview, sm.start_comfy) = _saved1
@@ -967,4 +979,9 @@ _run = subprocess.run([sys.executable, "-I", str(ROOT / "smacle.py"), "--port", 
 check(_run.returncode == 1 and "no Vast.ai API key" in _run.stderr and "Traceback" not in _run.stderr,
       "package mode from another folder with python -I finds the pages and stops on the missing key (code %s, %r)"
       % (_run.returncode, _run.stderr.strip()[-200:]))
+# 36. 0.98.5: the before_ready hook is gone (only the removed stand-in used it; the launch contract is the command line)
+import inspect as _insp36
+check(list(_insp36.signature(sm.run_package).parameters) == ["argv"]
+      and list(_insp36.signature(sm._run_package).parameters) == ["argv"] and "before_ready" not in _insp36.getsource(sm),
+      "package mode takes only its command line; no hook is left in smacle.py")
 finish()
