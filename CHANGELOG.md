@@ -27,6 +27,13 @@ Version numbers: MAJOR.MINOR.PATCH
   all, all passing once the documents say 0.98.5. `smacle_pages.py` is unchanged. The assistant that wrote this entry
   read the code diff: the guard's `try`, the removed hook and the version, nothing else. Not seen: Windows (the
   backslash case was tried on Linux only), a real instance, a real launcher.
+- Seen by the author on 13 December 2026 on a real instance of Vast.ai's template, on Windows (the assistant read his
+  `terminal.txt`): SMACLE 0.98.5 runs there from both files. The line once ComfyUI is up ends with "(file d6b3500b,
+  pages bde192c5)", the first 8 hex digits of the two files of this release (the copies on his PC and in the
+  repository had the same MD5 before he started). Generate then made images (an Illustrious checkpoint and a Z-Image
+  Turbo file) with no error in his log. Not seen: the refusal of an odd image path on 0.98.5 (on 0.98.4 his Windows
+  answered `{}`, a "not found" body, for `a.png%00`, so there the fix shows no difference), and package mode with a
+  real launcher.
 
 ## 0.98.4 - 13 December 2026
 - Changed: four texts that stated "nothing is saved on the instance" as a fact now say that SMACLE aims for it (the
@@ -48,6 +55,12 @@ Version numbers: MAJOR.MINOR.PATCH
   documents say 0.98.4. `node --check` on the script of all five pages is fine. The assistant that wrote this entry read
   the code diff: four text changes and `VERSION`, nothing else. Not seen: how the texts look on the screen, the log
   line on a real instance, a start on Windows.
+- Seen by the author on 13 December 2026 on a real instance, on Windows (screenshots; the assistant read his
+  `terminal.txt`): "Where your images go" says "SMACLE aims to save nothing on the instance" under "Straight to this
+  PC"; the line under the prompt says "Ready. Images go straight to this PC (SMACLE aims to save nothing on the
+  instance)."; and every batch of that day in his log says "images straight to this PC (aim: nothing saved on the
+  instance)" (the older sessions in the same file still have the old wording). Not seen: the note on "Got an image you
+  did not want?".
 
 ## 0.98.3 - 13 December 2026
 - Changed: the five HTML pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page, the
@@ -67,6 +80,9 @@ Version numbers: MAJOR.MINOR.PATCH
   after and were byte for byte the same apart from the per-run token, session id and version number. The tests that read
   `smacle.py` as text (`test_docs`, `test_security`) now read `smacle_pages.py` too. Not seen: Windows (`smacle.bat`
   reads the same way, not run), a real launcher, a real instance (the "pages" part of the "is up:" line).
+- Seen by the author on 13 December 2026 on a real instance, on Windows (the assistant read his `terminal.txt`): the
+  line once ComfyUI is up carries the pages part ("pages bde192c5"), so SMACLE ran with both files. Not known: whether
+  he started it with `smacle.bat` (read, not run).
 
 ## 0.98.2 - 13 December 2026
 - Changed: the disclaimer's sentence about Stability Matrix. It said SMACLE was "made to work with Stability Matrix's
@@ -185,6 +201,21 @@ Version numbers: MAJOR.MINOR.PATCH
   folder (the official Krea 2 and MOSS Image files). Generate lists and loads its models with `CheckpointLoaderSimple`
   (read in the code), so such a file probably does not show there; the Anima and MOSS Image models seen working so
   far were chosen from Generate's own model list.
+- Seen by the author on 13 December 2026 on a real instance, in his browser (screenshots; Windows):
+  - Compare, "Tips for:": with an Illustrious checkpoint on the screen the list stands on "Illustrious" with "(from the
+    model on this screen)", the tip names the card (v0.1: Euler a, 20 to 28 steps, CFG 5 to 7.5, quality tags) and says
+    what comes from the community, with the "model card" link. "Other / not sure" gives the neutral block ("SMACLE has
+    no tips for this base model ..."). The tips follow the model on the screen: with a Z-Image file on the screen it
+    stood on "Other / not sure", and after he chose the Illustrious checkpoint it went to "Illustrious" by itself.
+  - The ready-made test prompts: with Illustrious each starts with "masterpiece, best quality, good quality"; with
+    "Other / not sure" the same prompts have no quality prefix.
+  - Generate's starting settings: lists for Illustrious ("Euler a, normal" and "DPM++ 2M, Karras"), NoobAI, Pony and
+    MOSS Image, each saying what is from the card and what is "SMACLE's own choice" or the community's. His screen then
+    held exactly the values of each Illustrious entry at different times (25 steps, CFG 5.5, CLIP skip 2; then 28
+    steps, CFG 5, DPM++ 2M, Karras); the press on "Use this" itself was not seen. A Z-Image Turbo file got no list (as
+    designed: a neutral block) and its maker's notes were shown ("Shown only; nothing is filled in").
+  - Not seen: Anima and Krea 2 (tips, test prompts, starting settings), the other bases in the "Tips for:" list,
+    "checkpoints" and "both, crossed" with these tips, and the NoobAI, Pony and MOSS Image settings applied.
 
 ## 0.96.3 - 10 December 2026
 - New, so the log can stand as evidence instead of a screenshot (the author, 10 December 2026):
@@ -227,6 +258,10 @@ Version numbers: MAJOR.MINOR.PATCH
     exactly one new "is up:" line; the logs page.
 - Known, not fixed (wording, for a later version): "(from its start arguments)" stands after the GPU, but the GPU
   comes from ComfyUI's list of devices; only the attention and the preview come from its start arguments.
+- Seen by the author on 13 December 2026 on a real instance (the assistant read his `terminal.txt`): the speed line
+  names the Scale when it is not 1 ("1536x1536, ... the checkpoint's own VAE, scale x1.5") and leaves it out at 1; with
+  an Illustrious checkpoint and with a Z-Image Turbo file it says "the checkpoint's own VAE" and names no text
+  encoder. Not seen: LoRAs in the line, and the line once ComfyUI is up after "Restart ComfyUI".
 
 ## 0.96.2 - 9 December 2026
 - Fixed (seen by the author on 9 December 2026 on a real instance): with SageAttention chosen, the first start of

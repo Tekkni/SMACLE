@@ -156,22 +156,23 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | --- | --- |
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
 | One lasting SSH connection per instance (0.68.0) | yes, seen (no SSH time-out in the author's log from 22 November to 6 December 2026; the cause of the earlier ones was never proven) |
-| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November; an Illustrious checkpoint, 0.96.1, 9 December) |
+| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November; an Illustrious checkpoint, 0.96.1, 9 December; Illustrious XL 1.0 with the checkpoint's own text encoder and VAE, 13 December; a Z-Image Turbo all-in-one file, 13 December, read in the log) |
 | Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
-| Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | the check: yes, seen (0.83.0, 3 December). The note for a download that pauses: not yet (tests only) |
+| Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | the check: yes, seen (0.83.0, 3 December; again on 13 December: seven Civitai downloads matched their fingerprint). The note for a download that pauses: not yet (tests only) |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships). On a new instance, one restart so the chosen attention takes effect (0.96.2): not yet |
 | Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.1) | yes, seen (0.87.0 to 0.96.1, 3 to 9 December; what was seen per version: `CHANGELOG.md`) |
 | Package mode: restart for any node pack that was installed or moved, and for the launcher's preview method on a new instance (0.98.1) | not yet seen (tested with a simulated instance only) |
-| Tips and test prompts per base model in Compare, starting settings for Krea 2 and MOSS Image (0.97.0) | not yet seen (tested with a simulated instance only; Illustrious, Anima, Pony, NoobAI, Krea 2 and MOSS Image; where a value is from the model's card and where from the community is said in the screen and in `docs/SOURCE_REFERENCES.md`) |
+| Tips and test prompts per base model in Compare, starting settings for Krea 2 and MOSS Image (0.97.0) | partly seen (13 December: "Tips for:" and the test prompts for Illustrious and "Other / not sure", following the model on the screen, and the starting settings listed for Illustrious, NoobAI, Pony and MOSS Image; not yet: Anima, Krea 2, the rest of the list; tested with a simulated instance; Illustrious, Anima, Pony, NoobAI, Krea 2 and MOSS Image; where a value is from the model's card and where from the community is said in the screen and in `docs/SOURCE_REFERENCES.md`) |
 | ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | yes, seen (0.85.0, 3 December: installed, and an image with a .gguf text encoder). "Look for a newer" (0.86.0): not yet tried against GitHub itself |
 | Stability Matrix Inference (package mode; seen through the stand-in that was removed in 0.98.0, a real package: not yet) | yes, verified through the stand-in (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
-| Evidence in the log (0.96.3): the longer speed line, and one line when ComfyUI is up (its version, attention and preview flags, GPU; SMACLE's version and file fingerprint) | yes, seen (0.96.3, 10 December: the line once ComfyUI is up, and the speed line with encoder type, VAE, upscaler and hires). Not yet: LoRAs and Scale in the speed line; the line after "Restart ComfyUI" |
+| Evidence in the log (0.96.3): the longer speed line, and one line when ComfyUI is up (its version, attention and preview flags, GPU; SMACLE's version and file fingerprint) | yes, seen (0.96.3, 10 December: the line once ComfyUI is up, and the speed line with encoder type, VAE, upscaler and hires). Scale in the speed line: seen 13 December. Not yet: LoRAs in the speed line; the line after "Restart ComfyUI" |
+| "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch). Not yet: the note on "Got an image you did not want?" |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
 | Hires fix in SMACLE Generate (0.82.0) | yes, seen (3 December: 1 pass and 2 passes) |
 | SMACLE's images in Stability Matrix's Inference (0.81.0) | yes, seen (2 December: a SMACLE image dropped on Inference's Text to Image tab; only with the settings saved inside the image) |
@@ -180,7 +181,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 
 **Which models were tried:** testing so far was done mostly with Anima models (a diffusion model with a separate text
-encoder). Also seen working in SMACLE Generate: an Illustrious checkpoint (9 December 2026) and MOSS-Image with its
+encoder). Also seen working in SMACLE Generate: an Illustrious checkpoint (9 and 13 December 2026), a Z-Image Turbo all-in-one file (13 December 2026, read in the log) and MOSS-Image with its
 own text encoder set to the encoder type "moss" (10 December 2026; see `CLAUDE.md`). The expectation is that other
 image models work too, both in SMACLE Generate and through Stability Matrix's Inference; that has not been checked
 model by model yet. Reports are welcome.

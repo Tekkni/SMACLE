@@ -182,7 +182,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   base model (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image; "Tips for:" at the top, offering the bases of the
   ticked checkpoints (else those on the instance), by default the screen's model, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
   the chosen model's prefix or left off (`COMPARE_TEST_PREFIX`, `COMPARE_TIPS`), and Generate's starting settings
-  have entries for the same six; each says what is from the model's card and what is the community's. Not seen yet.
+  have entries for the same six; each says what is from the model's card and what is the community's. Seen in part on 13 Dec (see below).
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
   console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
   with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
@@ -210,17 +210,24 @@ screenshot and `terminal.txt`), later its "upscaled with" and hires fields with 
 removed there ("Brought ... home ... removed them there" in his log). 8 Dec, in the developers' test build: the text
 encoder stand-ins listed in Inference; without stand-ins (`--smacle-no-mirror`) Inference still lists the instance's
 text encoders and upscaler, not its VAE (brief B7).
+13 Dec, by the author (screenshots; the assistant read his `terminal.txt`): SMACLE 0.98.5 running there, the "is up:" line
+with "(file d6b3500b, pages bde192c5)", the "aims to" texts of 0.98.4 (the card under "Straight to this PC", the line under
+the prompt, the log line per batch; not the note on "Got an image you did not want?"), the speed line's Scale (0.96.3),
+and 0.97.0's "Tips for:" in Compare for Illustrious and "Other / not sure" (following the model on the screen, test
+prompts with and without the quality head) and the starting settings listed for Illustrious, NoobAI, Pony and MOSS
+Image (a Z-Image file got the neutral block and its maker's notes); seven Civitai downloads matched their fingerprint,
+and a Hugging Face Illustrious file was identified by its fingerprint.
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
-Generate (9 Dec, 0.96.1, above); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
+Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
+log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
 should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_convrot and VAE flux2-vae, with
 "Encoder type" set to moss, not cosmos as for Anima (Generate offers the types ComfyUI's own CLIPLoader lists on the
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's four "aims to" texts on the screen and in the log (checked in the code and by tests only); 0.98.3 started on the author's PC from both files (`smacle.bat` on Windows, read not run; the "is up:" line with its "pages" part); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
-instance with attention on "auto"); 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
-and MOSS Image with them, and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
-code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after
+**Not yet seen on a real instance:** 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
+code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
 pytorch to sage after RES4LYF and ComfyUI-GGUF were installed, with no log line about an attention restart, so the
 cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in, removed in 0.98.0).
@@ -250,7 +257,7 @@ Done (0.64.0 to 0.82.2; see the History): downloads that ride out a moment witho
 image route removed, one lasting SSH connection, two security read-throughs with automated checks
 (`tests/test_security.py`), the five points of an outside review. Still to do:
 - Work for other base models as well as for Anima: 0.97.0 has tips, starting settings and test-prompt heads for six
-  (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image), not yet seen on a real instance; SDXL 1.0, SD 1.5, Z-Image,
+  (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image), seen in part on a real instance (13 Dec); SDXL 1.0, SD 1.5, Z-Image,
   Flux and Qwen show a neutral block (`tests/test_bases.py` lists them). The rest is for the community to report.
 - Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
 - The repository goes public with a 0.98.x version (the author, 12 Dec 2026); 1.0.0 comes later and is his decision.
@@ -436,6 +443,12 @@ included; none needs picking up at once.
   (SDXL-type models repeat things sooner than models made for bigger sizes). The author, 13 Dec, afterwards: it was the Scale
   (he tried it at x1.00 and says so; the assistant did not see the second picture). Decided: when the model is
   changed, do not reset the Scale; only notify, visibly ("we change nothing, we notify").
+- The amber note "This type needs its own text encoder (and often VAE): choose them below." shows for a Z-Image all-in-one
+  checkpoint too (13 Dec, the author, a Z-Image Turbo AIO file whose base shows as "ZImageTurbo"), but the speed lines of
+  his jobs with it name no text encoder and say "the checkpoint's own VAE": they ran with "From the checkpoint" for both
+  (read in his `terminal.txt`; the images were not seen by the assistant). An all-in-one file carries them itself. Better:
+  say "unless this is an all-in-one file" in the note, or leave the note off when the file name or the model page says
+  all-in-one. Read in the code (`NEEDS_OWN_FLOW`, `modelInfo`), not changed.
 
 ## Tests
 
