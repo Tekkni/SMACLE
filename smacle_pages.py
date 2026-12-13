@@ -982,6 +982,20 @@ GEN_PAGE = r"""<!doctype html>
         <div class="muted" style="margin-top:6px">Weight 1 = full strength. The right weight differs per LoRA (turbo and slider LoRAs especially): see its notes. Trigger words go in the prompt.</div>
       </section>
       <section class="card">
+        <h2>Custom checkpoint settings</h2>
+        <div id="cp-line" class="muted"></div>
+        <div id="cp-apply" style="margin-top:6px"></div>
+        <div style="margin-top:6px"><button id="cp-save-type" onclick="cpSave('type')">Save for this model type</button>
+          <button onclick="cpSave('model')">Save for this model</button></div>
+        <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:6px 0 0"><input type="checkbox" id="cp_scale" style="margin-top:3px">
+          <span>Also save Scale</span></label>
+        <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:2px 0 0"><input type="checkbox" id="cp_prompts" style="margin-top:3px">
+          <span>Also save my prompts</span></label>
+        <div id="cp-msg" class="muted" style="font-size:12px; margin-top:4px"></div>
+        <div class="muted" style="font-size:12px; margin-top:4px">Kept on this PC: sampler, scheduler, steps, CFG, CLIP skip,
+          width and height. Choosing another model changes nothing by itself: click Apply to fill them in.</div>
+      </section>
+      <section class="card">
         <h2>Sampler</h2>
         <div class="row"><label>Sampler</label><select id="sampler" class="grow"></select></div>
         <div class="row"><label>Scheduler</label><select id="scheduler" class="grow"></select></div>
@@ -1541,7 +1555,7 @@ async function load() {
   document.getElementById("auto_prompts_before").disabled = s.auto_prompts !== true;
   fill("te_type", opts.te_types, s.te_type);
   for (const id of ["ws_save", "ws_save_off", "keep_meta", "forget_prompt"])
-    document.getElementById(id).onchange = () => { const o = settings();
+    document.getElementById(id).onchange = () => { const o = settings(); cpRender();
       act("gen-saveway", { ws_save: o.ws_save, keep_meta: o.keep_meta, forget_prompt: o.forget_prompt }).catch(() => {}); };
   { const w = document.getElementById("ws_save"), off = document.getElementById("ws_save_off");
     w.checked = !!s.ws_save && opts.ws_save_available; off.checked = !w.checked; w.disabled = !opts.ws_save_available;
@@ -1781,6 +1795,7 @@ function modelInfo() {
   if (!k) {
     el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
     qpMaybe(null);
+    cpRender();
     return;
   }
   const own = k.base && NEEDS_OWN_FLOW.some(x => k.base.startsWith(x));
@@ -1790,6 +1805,79 @@ function modelInfo() {
     (k.page ? ' &middot; <a href="' + esc(k.page) + '" target="_blank">' + esc(k.name) + " &#8599;</a>" : " &middot; " + esc(k.name || "")) +
     (aio ? "<br>" + AIO_NOTE : own ? '<br><span class="warn">' + OWN_FLOW_NOTE + "</span>" : "");
   qpMaybe(k.base);
+  cpRender();
+}
+// Custom checkpoint settings (the author, 13 Dec 2026): kept per model type and per model on a click on Save, filled in
+// again only on a click on Apply. A change of model only updates the card's line: "we change nothing, we notify".
+const CP_NAMES = { sampler: "sampler", scheduler: "scheduler", steps: "steps", cfg: "CFG", clip_skip: "CLIP skip",
+                   width: "width", height: "height", scale: "Scale", positive: "prompt", negative: "negative prompt" };
+function cpTarget() {
+  const name = document.getElementById("model").value, k = ((opts && opts.known) || {})[name];
+  return { name: name, base: k && k.base ? (baseKey(k.base) || k.base) : null,
+           key: ((opts && opts.checkpoint_keys) || {})[name] || "name:" + name };
+}
+function cpRender() {
+  const t = cpTarget(), p = (opts && opts.checkpoint_presets) || {};
+  const m = (p.models || {})[t.key], ty = t.base ? (p.types || {})[t.base] : null;
+  const forget = document.getElementById("forget_prompt").checked, pr = document.getElementById("cp_prompts");
+  pr.disabled = forget;
+  pr.title = forget ? "Off while 'Forget my prompts' is ticked: your prompts are then never saved." : "";
+  const st = document.getElementById("cp-save-type");
+  st.disabled = !t.base;
+  st.title = t.base ? "" : "The base model of this checkpoint is not known, so only this model can be saved.";
+  document.getElementById("cp-line").innerHTML = (t.base ? "Model type: <b>" + esc(t.base) + "</b>. "
+      : "Model type: unknown (only this model can be saved). ") +
+    (m && ty ? "Saved settings found for this model and for its type." : m ? "Saved settings found for this model."
+      : ty ? "Saved settings found for this model type." : "Nothing saved for this model or its type yet.") +
+    (m || ty ? " Nothing is changed until you click Apply." : "") +
+    (forget ? " Your prompts are not saved while 'Forget my prompts' is ticked." : "");
+  document.getElementById("cp-apply").innerHTML =
+    (m ? '<button onclick="cpApply(\'model\')">Apply (this model)</button> <button onclick="cpForget(\'model\')">Forget</button> ' : "") +
+    (ty ? '<button onclick="cpApply(\'type\')">Apply (' + esc(t.base) + ')</button> <button onclick="cpForget(\'type\')">Forget</button>' : "");
+}
+function cpApply(scope) {
+  const t = cpTarget(), p = (opts && opts.checkpoint_presets) || {};
+  const entry = scope === "model" ? (p.models || {})[t.key] : t.base ? (p.types || {})[t.base] : null;
+  const msg = document.getElementById("cp-msg");
+  if (!entry || !entry.values) { msg.innerHTML = "Nothing saved there."; return; }
+  const changed = [], missing = [];
+  for (const [k, v] of Object.entries(entry.values)) {
+    const el = document.getElementById(k);
+    if (!el || !(k in CP_NAMES)) continue;
+    if (el.tagName === "SELECT" && !Array.from(el.options).some(o => o.value === String(v))) { missing.push(CP_NAMES[k]); continue; }
+    if (String(el.value) === String(v)) continue;
+    const old = el.value;
+    el.value = String(v);
+    el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change"));
+    // the prompts are named, never shown (rule 5)
+    changed.push(k === "positive" || k === "negative" ? CP_NAMES[k] : CP_NAMES[k] + " " + esc(old) + " \u2192 " + esc(v));
+  }
+  if ("scale" in entry.values) scaleText();
+  if (changed.length) rememberFields();
+  msg.innerHTML = (changed.length ? "Applied the saved settings for " + (scope === "model" ? "this model" : esc(t.base)) + ": " +
+    changed.join(", ") + "." : "The saved settings were already filled in.") +
+    (missing.length ? " Not available on this instance, so left as it is: " + missing.join(", ") + "." : "");
+}
+function cpSave(scope) {
+  const t = cpTarget(), o = settings(), values = {};
+  if (scope === "type" && !t.base) return;
+  const withScale = document.getElementById("cp_scale").checked;
+  const pr = document.getElementById("cp_prompts"), withPrompts = pr.checked && !pr.disabled;
+  for (const k of (opts.preset_keys || []).concat(withScale ? ["scale"] : [], withPrompts ? ["positive", "negative"] : []))
+    values[k] = o[k];
+  act("preset-save", { scope: scope, key: scope === "type" ? t.base : t.key, label: t.name, values: values,
+                       with_scale: withScale, with_prompts: withPrompts, forget_prompt: o.forget_prompt })
+    .then(p => { opts.checkpoint_presets = p; cpRender();
+      document.getElementById("cp-msg").innerHTML = "Saved for " + (scope === "type" ? "the model type " + esc(t.base) : "this model") +
+        (withScale ? ", with Scale" : "") + (withPrompts ? ", with your prompts" : "") + "."; })
+    .catch(e => say(e.message, "bad"));
+}
+function cpForget(scope) {
+  const t = cpTarget();
+  act("preset-forget", { scope: scope, key: scope === "type" ? t.base : t.key })
+    .then(p => { opts.checkpoint_presets = p; cpRender();
+      document.getElementById("cp-msg").innerHTML = "Forgot the saved settings for " + (scope === "type" ? esc(t.base) : "this model") + "."; })
+    .catch(e => say(e.message, "bad"));
 }
 async function identify() {
   const el = document.getElementById("model-info");

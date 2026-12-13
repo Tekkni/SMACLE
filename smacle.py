@@ -2540,6 +2540,10 @@ def ui_gen_options():
             # 0.99.0: the advice for the opt-in tick, the all-in-one pattern, and the shipped default prompts (a box
             # that still holds one of those counts as the user's own text being absent)
             "quality_prompts": QUALITY_PROMPTS, "aio_pattern": AIO_PATTERN,
+            # custom checkpoint settings: each checkpoint's key (fingerprint or name) and what is kept
+            "checkpoint_keys": {n: checkpoint_key(n, _tunnel["instance"])
+                                for n in _choices(info, "CheckpointLoaderSimple", "ckpt_name")},
+            "checkpoint_presets": checkpoint_presets(), "preset_keys": list(PRESET_KEYS),
             "prompt_defaults": {"positive": GEN_DEFAULTS["positive"], "negative": GEN_DEFAULTS["negative"]},
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
             "default_folder": str(default_pictures_folder())}
@@ -2551,6 +2555,73 @@ def _has_node(name):
         return bool(comfy_request("/object_info/" + name).get(name))
     except (UiError, AttributeError):
         return False
+
+
+# Custom checkpoint settings (the author, 13 Dec 2026): kept per model type (base model) and per model, on the user's
+# click only, and filled in again only on a click on Apply in the page; a change of model changes no field. Only these
+# fields, plus Scale and the prompts each with its own tick (never the prompts while "Forget my prompts" is on, rule 5).
+PRESET_KEYS = ("sampler", "scheduler", "steps", "cfg", "clip_skip", "width", "height")
+
+
+def checkpoint_key(name, instance_id=None):
+    """Which model is "the same model": "fp:<sha256>" when SMACLE knows the file's fingerprint (this instance's record,
+    else the model list's SHA256 for that file name), else "name:<file name>". Nothing is asked online."""
+    prints = _fingerprints(instance_id) if instance_id else {}
+    for folder in ("checkpoints", "diffusion_models"):
+        record = prints.get("%s/%s/%s" % (MODELS_ROOT, folder, name))
+        if record and re.fullmatch(r"[0-9a-fA-F]{64}", str(record[0] or "")):
+            return "fp:" + record[0].lower()
+    listed = next((m for m in _models() if m.get("filename") == name and m.get("sha256")), None)
+    if listed and re.fullmatch(r"[0-9a-fA-F]{64}", listed["sha256"]):
+        return "fp:" + listed["sha256"].lower()
+    return "name:" + name
+
+
+def checkpoint_presets():
+    """What is kept: {"types": {base: {"values": ...}}, "models": {key: {"values": ..., "label": file name}}}."""
+    kept = load_settings().get("checkpoint_presets") or {}
+    return {"types": dict(kept.get("types") or {}), "models": dict(kept.get("models") or {})}
+
+
+def _preset_target(body):
+    scope, key = body.get("scope"), body.get("key")
+    if scope not in ("type", "model") or not isinstance(key, str) or not key.strip() or len(key) > 300:
+        raise UiError("Nothing to save this for: choose a checkpoint first.")
+    if scope == "model" and not (key.startswith("fp:") or key.startswith("name:")):
+        raise UiError("This model could not be told apart from others; nothing was saved.")
+    return ("types" if scope == "type" else "models"), key
+
+
+def ui_preset_save(body):
+    """Keep the page's chosen fields for this model type or this model. The prompts only with their tick, and never
+    while "Forget my prompts" is on (on the screen or in the settings file); nothing of them is printed or logged."""
+    group, key = _preset_target(body)
+    values = body.get("values")
+    if not isinstance(values, dict):
+        raise UiError("Nothing to save.")
+    fields = list(PRESET_KEYS) + (["scale"] if body.get("with_scale") else [])
+    forget = bool(body.get("forget_prompt")) or bool(load_settings().get("generate", {}).get("forget_prompt"))
+    if body.get("with_prompts") and not forget:
+        fields += ["positive", "negative"]
+    kept = {k: values[k] for k in fields
+            if k in values and isinstance(values[k], (str, int, float)) and not isinstance(values[k], bool)
+            and len(str(values[k])) <= 20000}
+    entry = {"values": kept}
+    if group == "models":
+        entry["label"] = str(body.get("label") or "")[:300]
+    with changing_settings() as settings:
+        presets = settings.setdefault("checkpoint_presets", {})
+        presets.setdefault("types", {})
+        presets.setdefault("models", {})
+        presets[group][key] = entry
+    return checkpoint_presets()
+
+
+def ui_preset_forget(body):
+    group, key = _preset_target(body)
+    with changing_settings() as settings:
+        (settings.get("checkpoint_presets") or {}).get(group, {}).pop(key, None)
+    return checkpoint_presets()
 
 
 def known_checkpoints():
@@ -6587,6 +6658,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-saveway": lambda b: ui_gen_saveway(b),
     "gen-remember": ui_gen_remember,
+    "preset-save": ui_preset_save,
+    "preset-forget": ui_preset_forget,
     "gen-import": lambda b: ui_gen_import(b),
     "models-seen": lambda b: ui_models_seen(b),
     "models-set-save": lambda b: ui_models_set_save(b),
