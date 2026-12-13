@@ -195,8 +195,10 @@ else:
           "the fill logic (run in node): %s%s" % ("all %d cases right" % len(cases) if not bad else "wrong: %s" % bad,
                                                   "" if out["aio"] == [True, False, True] else "; isAio %r" % out.get("aio")))
     kinds = [x["did"] for x in out["fill"]]
-    check(kinds[3] == "kept" and kinds[7] == "none" and kinds[8] == "cleared" and kinds[0] == "filled",
-          "it says what it did (filled, left alone, cleared, nothing), for the status line: %r" % kinds)
+    # (0.99.2: taking out SMACLE's own block is "removed", told apart from emptying a box that held the default)
+    check(kinds[3] == "kept" and kinds[7] == "none" and kinds[8] == "removed" and kinds[10] == "cleared" and kinds[0] == "filled",
+          "it says what it did (filled, left alone, took its own block out, emptied the default, nothing), for the status "
+          "line: %r" % kinds)
 
 
 # 7. 0.99.0 (the author, 13 December 2026): ticking the main tick on fills in at once for the checkpoint loaded now;
@@ -243,6 +245,23 @@ run("no_advice", () => { const e = env("a cat", "neg", true); e.api.qpMaybe("SDX
 run("unknown", () => { const e = env("a cat", "neg", true); e.api.qpMaybe(null); e.tick(true); return e.box(); });
 run("change_still", () => { const e = env("a cat", "", true); e.el.auto_prompts.checked = true; e.api.qpMaybe("Illustrious");
                             return e.box()[0]; });
+// 0.99.2: a model that advises nothing (null) or has no entry takes out SMACLE's own block of the model before
+function on(pos, neg, before) { const e = env(pos, neg, before); e.el.auto_prompts.checked = true; return e; }
+run("noob_moss", () => { const e = on("a cat", "my neg", true); e.api.qpMaybe("NoobAI"); const mid = e.box();
+                         e.api.qpMaybe("MOSS Image"); return [mid, e.box(), e.said.slice(-1)[0] || ""]; });
+run("pony_zimage", () => { const e = on("a cat", "", true); e.api.qpMaybe("Pony"); e.api.qpMaybe("ZImageTurbo");
+                           return [e.box(), e.said.slice(-1)[0] || ""]; });
+run("only_block", () => { const e = on("", "", true); e.api.qpMaybe("NoobAI"); e.api.qpMaybe("MOSS Image"); return e.box(); });
+run("edited", () => { const e = on("a cat", "", true); e.api.qpMaybe("NoobAI");
+                      e.el.positive.value = "masterpiece, best quality\n\na cat"; e.api.qpMaybe("MOSS Image"); return e.box()[0]; });
+run("tick_off", () => { const e = on("a cat", "my neg", true); e.api.qpMaybe("NoobAI"); const mid = e.box();
+                        e.el.auto_prompts.checked = false; e.api.qpTicks(); e.api.qpMaybe("MOSS Image"); return [mid, e.box()]; });
+run("back_to_il", () => { const e = on("a cat", "my neg", true); e.api.qpMaybe("NoobAI"); e.api.qpMaybe("MOSS Image");
+                          e.api.qpMaybe("Illustrious"); e.api.qpMaybe("Krea 2"); e.api.qpMaybe("Illustrious"); return e.box(); });
+run("before_off", () => { const e = on("a cat", "", false); e.api.qpMaybe("NoobAI"); const mid = e.box();
+                          e.api.qpMaybe("MOSS Image"); return [mid, e.box()]; });
+run("after_reload", () => { const e = on(OPTS.quality_prompts["Pony"].positive + "\n\na cat", "", true);
+                            e.api.qpMaybe("ZImageTurbo"); return [e.box(), e.said.slice(-1)[0] || ""]; });
 console.log(JSON.stringify(out));
 """ % (json.dumps(QP), json.dumps({"quality_prompts": sm.QUALITY_PROMPTS,
                                     "prompt_defaults": {"positive": D["positive"], "negative": D["negative"]}}))
@@ -263,6 +282,29 @@ console.log(JSON.stringify(out));
           and res.get("subtick") == [IL + "\n\na cat", IL + "\n\na cat"] and res.get("off_untick") == "a cat",
           "on, off and on again does not stack; unticking and the sub-tick change nothing: %r"
           % {k: res.get(k) for k in ("on_off_on", "subtick", "off_untick")})
+    # 8. 0.99.2 (the author, 13 December 2026): with the tick on, a model that advises nothing for a box, or has no
+    # entry, takes out SMACLE's own advised block of any base model (never the user's text; an edited block stays)
+    NB, NN = sm.QUALITY_PROMPTS["NoobAI"]["positive"], sm.QUALITY_PROMPTS["NoobAI"]["negative"]
+    PB = sm.QUALITY_PROMPTS["Pony"]["positive"]
+    nm = res.get("noob_moss") or [None, None, ""]
+    check(nm[0] == [NB + "\n\na cat", NN + "\n\nmy neg"] and nm[1] == ["a cat", "my neg"]
+          and "Took the advised block of NoobAI out of the prompt (your own text stays)." in nm[2]
+          and "Took the advised block out of the negative prompt (your own text stays)." in nm[2] and "emptied" not in nm[2],
+          "NoobAI to MOSS Image: both of SMACLE's blocks go, the user's own text stays, and the message says so: %r" % nm)
+    pz, ar = res.get("pony_zimage") or [None, ""], res.get("after_reload") or [None, ""]
+    check(pz[0] == ["a cat", ""] and "Took the advised block of Pony out of the prompt" in pz[1]
+          and ar[0] == ["a cat", ""] and "Took the advised block of Pony out of the prompt" in ar[1],
+          "Pony to a model without advice (Z-Image): Pony's block goes, also one put there before the page was reloaded: "
+          "%r %r" % (pz, ar))
+    check(res.get("only_block") == ["", ""] and res.get("edited") == "masterpiece, best quality\n\na cat"
+          and res.get("tick_off") == [[NB + "\n\na cat", NN + "\n\nmy neg"], [NB + "\n\na cat", NN + "\n\nmy neg"]],
+          "only a block: the box ends empty; a block the user edited stays; with the tick off nothing changes: %r"
+          % {k: res.get(k) for k in ("only_block", "edited", "tick_off")})
+    IL = sm.QUALITY_PROMPTS["Illustrious"]["positive"]
+    check(res.get("back_to_il") == [IL + "\n\na cat", "my neg"]
+          and res.get("before_off") == [["a cat", NN], ["a cat", ""]],
+          "Illustrious after that fills in again without stacking; with 'before' off the box with own text stays and "
+          "the block that was put in goes: %r" % {k: res.get(k) for k in ("back_to_il", "before_off")})
     check(res.get("no_advice") == ["a cat", "neg"] and res.get("unknown") == ["a cat", "neg"]
           and res.get("change_still") == IL + "\n\na cat",
           "no advice for the base, or an unknown base: nothing happens and nothing fails; a base change still fills in: %r"

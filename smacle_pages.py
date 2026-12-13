@@ -1670,20 +1670,26 @@ function isAio(...names) {
 // advice = the new block (null: no advice, leave the box; "": the card says empty), before = "put them before my own
 // text", deflt = SMACLE's shipped default prompt. Our own block is recognised at the start of the box (with the empty
 // line after it), so switching back and forth never stacks; a block the user edited counts as the user's text.
-function qpFill(box, last, advice, before, deflt) {
+function qpFill(box, last, advice, before, deflt, known) {
+  // 0.99.2: known = [[base, block], ...] for this box, every advised block SMACLE ships; where a model advises nothing
+  // (null) or the card says empty (""), SMACLE's own block of any base model goes, never the user's text
   box = box || "";
-  if (advice === null || advice === undefined) return { text: box, block: last, did: "none" };
   const isDefault = t => !t.trim() || (!!deflt && t.trim() === deflt.trim());
-  let user = box, ours = false;
-  for (const b of [last, advice]) {
+  const remove = advice === null || advice === undefined || advice === "";
+  let user = box, ours = false, from = null;
+  const cands = [[null, last], [null, advice]].concat(remove ? (known || []) : []);
+  for (const [base, b] of cands) {
     if (!b || ours) continue;
-    if (user === b) { user = ""; ours = true; }
-    else if (user.startsWith(b + "\n\n")) { user = user.slice(b.length + 2); ours = true; }
+    if (user === b || user.startsWith(b + "\n\n")) {
+      user = user === b ? "" : user.slice(b.length + 2); ours = true;
+      from = base || ((known || []).find(k => k[1] === b) || [null])[0];
+    }
   }
-  if (advice === "") {
-    if (ours) return { text: user, block: null, did: "cleared" };          // only our own block goes
-    if (isDefault(box)) return { text: "", block: null, did: box ? "cleared" : "none" };
-    return { text: box, block: last, did: "kept" };
+  if (remove) {
+    if (ours) return { text: user, block: null, did: "removed", from: from };   // only our own block goes
+    if (advice === "" && isDefault(box)) return { text: "", block: null, did: box ? "cleared" : "none" };
+    if (advice === "") return { text: box, block: last, did: "kept" };
+    return { text: box, block: last, did: "none" };
   }
   if (ours) return { text: user.trim() ? advice + "\n\n" + user : advice, block: advice, did: "filled" };
   if (isDefault(box)) return { text: advice, block: advice, did: "filled" };
@@ -1723,22 +1729,26 @@ function qpMaybe(base) {
 }
 // fills both boxes for one base model (the rule is qpFill) and says in one or two sentences what happened
 function qpApply(key) {
-  const a = ((opts && opts.quality_prompts) || {})[key];
-  if (!a) return;
-  const before = document.getElementById("auto_prompts_before").checked, done = [], why = [];
+  const all = (opts && opts.quality_prompts) || {}, a = all[key];   // 0.99.2: no entry = no advice for either box
+  const before = document.getElementById("auto_prompts_before").checked, done = [], took = [], why = [];
   const defs = (opts && opts.prompt_defaults) || {};
   for (const [id, name] of [["positive", "prompt"], ["negative", "negative prompt"]]) {
-    const el = document.getElementById(id), r = qpFill(el.value, qpLast[id], a[id], before, defs[id]);
+    const known = Object.keys(all).filter(b => all[b][id]).map(b => [b, all[b][id]]);
+    const el = document.getElementById(id), r = qpFill(el.value, qpLast[id], a ? a[id] : null, before, defs[id], known);
     if (r.text !== el.value) el.value = r.text;
     qpLast[id] = r.block;
     if (r.did === "filled") done.push("filled in the " + name);
-    else if (r.did === "cleared") done.push("emptied the " + name + " (the card advises none)");
-    else if (r.did === "kept") why.push(a[id] === "" ? "Your " + name + " has your own text, so it was left as it is (the card advises an empty one)."
+    else if (r.did === "cleared") done.push("emptied the " + name + " (the card advises an empty one)");
+    else if (r.did === "removed") took.push("Took the advised block" + (id === "positive" && r.from ? " of " + r.from : "") +
+      " out of the " + name + " (your own text stays).");
+    else if (r.did === "kept") why.push(a && a[id] === "" ? "Your " + name + " has your own text, so it was left as it is (the card advises an empty one)."
       : "Your " + name + " already has your own text, so nothing was added. Switch on 'Put them before my own text' to put the advice first.");
   }
-  if (done.length) rememberFields();
-  say("Advised quality prompts for " + key + ": " + (done.length ? done.join("; ") : "nothing to fill in") + "." +
-      (why.length ? " " + why.join(" ") : ""), "ok");
+  if (done.length || took.length) rememberFields();
+  const text = (done.length ? "Advised quality prompts for " + key + ": " + done.join("; ") + "." :
+               a ? "Advised quality prompts for " + key + ": nothing to fill in." : "") +
+               (took.length ? " " + took.join(" ") : "") + (why.length ? " " + why.join(" ") : "");
+  if (text.trim()) say(text.trim(), "ok");
 }
 // For models that need their own text encoder: pick likely files and encoder type, if nothing is chosen yet.
 function suggestParts(base) {
