@@ -132,7 +132,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 13 December 2026
 
-SMACLE 0.99.0 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.99.1 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -167,8 +167,9 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   looked for. SMACLE's images carry `parameters` so Inference can open them; with the tick box off an image carries no
   text. A tick box keeps the prompt out of the settings file. Generate removes its own finished jobs from ComfyUI's
   job history. An opt-in tick (0.99.0, off by default) fills the advised quality prompts of the base model into the prompt
-  boxes when the model type changes (`QUALITY_PROMPTS`; a sub-tick puts them before the user's own text with an empty
-  line; own text is never lost). An all-in-one file (`AIO_PATTERN`) gets no suggested text encoder or VAE.
+  boxes when it is ticked on and when the model type changes (`QUALITY_PROMPTS`; a sub-tick puts them before the user's own
+  text with an empty line, and with it off a box that has own text is left alone and the status line says why; own text is
+  never lost). An all-in-one file (`AIO_PATTERN`) gets no suggested text encoder or VAE.
   The live preview is calm by default (rule 10). Per finished image the log has a speed line (it/s per
   sampling pass, GPU, size, sampler, attention, models; since 0.96.3 also encoder type, VAE, how many LoRAs, upscaler,
   Scale and hires, from a fixed list of settings, `SPEED_KEYS`; never the prompt), and "last image" counts the whole job.
@@ -230,8 +231,8 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.99.0 as a whole (the opt-in quality prompts and the all-in-one note: tested with a
-simulated instance and in node only; one unresolved choice, the tick not filling in at once); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.99.0 as a whole (the opt-in quality prompts, filling in at once when ticked on since cfd0465, and the all-in-one note: tested with a
+simulated instance and in node only) and 0.99.1 (a late live preview no longer replaces the finished image: the symptom was seen by the author on a screen recording on 13 Dec, the fix is tested in node only, the order of events set by hand); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -458,18 +459,18 @@ included; none needs picking up at once.
   say "unless this is an all-in-one file" in the note, or leave the note off when the file name or the model page says
   all-in-one. Read in the code (`NEEDS_OWN_FLOW`, `modelInfo`). Done in 0.99.0 (`AIO_PATTERN`: a file or Civitai name
   with "aio" or "all in one"), not yet seen on the screen.
-- The newest image sometimes does not enlarge (13 Dec, the author: "or am I impatient?", seen as a screenshot with the
-  picture half off the box). Read in the code, not reproduced, a suspicion: `showPreview` loads a preview picture
-  asynchronously, and when its `onload` fires after the finished image was put on the stage (`show`), it finds no
-  `img.live`, empties the stage and puts the stale preview there. That one is not the finished image
-  (`fullSize` only opens pictures from `/api/gen/image`), so a click does nothing until a thumbnail is clicked. A way to
-  tell it apart on the screen: over the finished image the cursor is a magnifier and the tooltip says "Click to see it
-  full size"; a stale preview has neither. Better: an `onload` that leaves the stage alone when it already shows a
-  finished image or the job is no longer running. A small patch, after the author has seen the cursor sign.
+- The newest image sometimes did not enlarge (13 Dec, the author: "or am I impatient?", a screenshot, then a screen recording).
+  Done in 0.99.1, not yet seen on the screen. Cause, read in the code and reproduced in node (not in a browser): `showPreview`
+  loads a preview picture asynchronously, and when its `onload` fired after the finished image was put on the stage (`show`),
+  the stale preview took its place, which `fullSize` ignores (it only opens pictures from `/api/gen/image`). On the recording
+  the finished-looking image had an arrow cursor and a click did nothing; after a click on another thumbnail and back it had
+  the magnifier and opened. Fix: a counter `stageGen` that `show()` raises; a preview asked for earlier is dropped. A rule of
+  "leave the stage alone while a finished image is shown" is wrong: at the start of a job the first preview must replace the
+  previous finished image. Left as it was: a thumbnail click during a running job is replaced again by the job's next preview.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all

@@ -6,6 +6,36 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.99.1 - 13 December 2026
+- Fixed: on SMACLE Generate's stage a live preview that arrived late could take the place of the finished image. The
+  picture then looked finished but was a preview: the cursor stayed an arrow, there was no "Click to see it full
+  size", and a click did nothing until another thumbnail was clicked and the first one again (the author, 13 December:
+  "the newest image does not always want to enlarge", then a screen recording). Cause, read in `smacle_pages.py` and
+  reproduced in node: `showPreview` loads its picture asynchronously and, when its `onload` fired after `show()` had put
+  the finished image on the stage, it found no live preview there and replaced the stage with the stale one. Now `show()`
+  counts up `stageGen` and a preview asked for before that is dropped when it arrives. The first preview of a new job
+  is asked for after the last `show()`, so it still replaces the previous finished image (a rule of "ignore previews
+  while a finished image is shown" would have broken that, and was not used).
+- Seen: the symptom, by the author on a screen recording on 13 December: right after a job the finished-looking image
+  had an arrow cursor over it and a click did nothing; after clicking another thumbnail and the first one again the same
+  picture had the magnifier cursor and opened full size; after the next job it worked at once. The cause itself was
+  not seen in a browser: the order of events is set by hand in the test.
+- Tested: new `tests/test_preview.py` (7 checks, seen failing first on 0.99.0 with 5 passed and 2 failed): the real
+  `showPreview` and `show` in node, with a made-up stage, a made-up `Image` whose `onload` is fired by hand and timers
+  that run on command. Failing first: a preview asked for before `show()` and loaded after it took the stage (a);
+  a thumbnail click during a running job did not drop the preview already on its way (d). Already green and kept as
+  guards: the first preview of a new job still replaces the previous finished image (b), the calm fade of two previews
+  (c), the fade's timer after `show()` only removes the old preview and leaves the finished image (c2), nothing
+  replaces the image while the preview is off, and the tooltip and the `/api/gen/image` limit in `fullSize` are still
+  there. The workflow `.github/workflows/tests.yml` has a step for it. 641 checks in all, all passing once the
+  documents say 0.99.1. `node --check` on the script of all five pages is fine. The assistant that wrote this entry
+  read the code diff.
+- Not changed, said in the agent's report: after a thumbnail click during a running job, the next preview of that job
+  replaces the clicked image again (usually within a second), as it did before. For a live preview that is right, but
+  someone who wants to look at an older image while a job runs will see it disappear.
+- Not seen: the fix on a real screen (several jobs in a row: after each, the finished image has the magnifier cursor
+  and "Click to see it full size", also when the last preview comes in late), a real instance.
+
 ## 0.99.0 - 13 December 2026
 - New: an opt-in tick in SMACLE Generate's Model card, "Fill in the advised quality prompts when I switch model type"
   (the author, 13 December 2026, with a sub-tick "Put them before my own text, with an empty line after them", on by
@@ -13,8 +43,9 @@ Version numbers: MAJOR.MINOR.PATCH
   (`auto_prompts`, `auto_prompts_before`, a real true or false only).
   - When the base model of the chosen checkpoint changes (and the first time it is known after the page loads) the
     advised text goes into the Prompt and Negative prompt boxes on the screen, where the user sees it. Within one base
-    model nothing happens. The status line says in a sentence what was done ("filled in the prompt; left your negative
-    prompt alone").
+    model nothing happens, except that ticking the main tick on fills in at once for the checkpoint loaded now (added
+    the same day, see "Changed the same day" below). The status line says in a sentence what was done ("filled in the
+    prompt") and, when a box was left alone, why.
   - What goes in, from each model's own card where it gives one (`QUALITY_PROMPTS` in `smacle.py`; the line under the
     ticks says what is from the card and what is not): Illustrious `masterpiece, best quality, good quality,` (the v0.1
     card; v1.0's card gives none); Anima `best quality, score_7, newest, safe,` and the card's negative prompt; Pony
@@ -23,7 +54,7 @@ Version numbers: MAJOR.MINOR.PATCH
     get no advice and the tick does nothing.
   - Your own text is never lost. With the sub-tick on the advised block goes before it with an empty line between; a box
     that is empty or still holds SMACLE's own default prompt is replaced instead. With the sub-tick off a box that has
-    your text is left alone. A block put in earlier is recognised at the start of the box and replaced, so switching
+    your text is left alone, and the status line says so and names the sub-tick. A block put in earlier is recognised at the start of the box and replaced, so switching
     back and forth never stacks. Where the card says "empty" the box is emptied only when it was empty, the default or
     our own block, never your text.
   - Nothing is added when a job is sent, nothing is in the workflow and nothing is logged: the prompt is not read by
@@ -49,14 +80,27 @@ Version numbers: MAJOR.MINOR.PATCH
   once the documents say 0.99.0. NoobAI's list was compared by the coding assistant with the model's README (a copy
   dated 26 September 2026, read in two quoted pieces through a web summary, the same 17 terms in the same order);
   nobody saw the page itself word for word. The assistant that wrote this entry read the code diff.
+- Changed the same day, after the first version (commit cfd0465, the author's decision of 13 December: "fill in at once"):
+  - Ticking the main tick on fills in at once for the checkpoint that is loaded now, with the same rule and the
+    sub-tick as it stands. Ticking it off, or changing the sub-tick, changes nothing in the boxes; on, off, on again
+    does not stack (the block put in earlier is recognised at the start of the box). Before this the first version
+    filled in only at the next change of base model, which the author thought would feel broken.
+  - The status line says why a box was left alone: "Your prompt already has your own text, so nothing was added.
+    Switch on 'Put them before my own text' to put the advice first." (and the same for the negative prompt). Where
+    the card advises an empty box and the box holds your text: "... so it was left as it is (the card advises an
+    empty one)". When both boxes were left alone the sub-tick sentence stands twice, once per box (not changed).
+  - Tested: `tests/test_bases.py` went from 31 passed and 3 failed to 34 passed on the new code: ticking on with an
+    empty box, with SMACLE's default prompt, with your own text and the sub-tick on; with your own text and the
+    sub-tick off (both boxes untouched, the message names the sub-tick); on, off, on again without stacking;
+    unticking and the sub-tick change nothing. Already green and kept as guards: no advice for the base model,
+    `qpMaybe(null)`, and a change of base model still fills in. 634 checks in all with the documents at 0.99.0.
+    All of it through the page's real functions run in node with a made-up document; not a real browser.
 - Choices made while building, and what is not handled:
-  - The base model last seen is also remembered while the tick is off, so ticking it on does not fill anything in until
-    the next change of base model (the coding assistant's choice, one line to change; the author decides).
   - After a reload with the prompt kept (the "Forget my prompts" tick off), a box that still holds the advised block of
     an earlier, other base model is not recognised, so a new block can be put before it.
   - A block the user edited counts as the user's own text.
 - Not seen: the screen in a real browser (where the ticks and the line stand, the grey sub-tick, the status line, the
-  fill-in at a real change of model), a real instance, Windows.
+  fill-in on ticking and at a real change of model), a real instance, Windows.
 
 ## 0.98.5 - 13 December 2026
 - Fixed: an image path with a NUL character in it (for example `/api/gen/image?path=a.png%00` on the screen's own
