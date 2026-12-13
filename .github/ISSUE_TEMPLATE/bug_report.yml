@@ -1,0 +1,49 @@
+name: Bug or question
+description: Something does not work, looks wrong, or is unclear
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. What you see on a real instance is worth more than what we guess.
+        **Never paste an API key, token, private key or prompt here.** For a security problem use the private route
+        (the **Security** tab, then *Report a vulnerability*).
+  - type: input
+    id: version
+    attributes:
+      label: SMACLE version
+      description: It is under the title on the main screen.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: In your own words; a short description is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Which screen, which button, which model and settings. How you started SMACLE (smacle.bat, smacle.sh, or a launcher).
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: Windows, Linux or macOS, and the kind of instance (SMACLE only supports Vast.ai's ComfyUI template).
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from terminal.txt
+      description: |
+        Only the lines around the problem. SMACLE does not write keys or prompts there, but the log can hold instance
+        numbers, addresses and model names: read it first and remove what you do not want to share.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: There is no API key, token, private key or prompt in what I wrote or pasted.
+          required: true

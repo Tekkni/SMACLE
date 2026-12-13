@@ -1,0 +1,33 @@
+name: Idea
+description: Something you would like SMACLE to do, or to do differently
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. What is thought of but not decided is kept under "Parked ideas" in `CLAUDE.md`, and the author
+        decides what comes next. **Never paste an API key, token, private key or prompt here.**
+        A longer chat about models and experiences fits better in a Discussion.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you trying to do?
+      description: The situation behind it helps more than the solution.
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Other tools or screens that do this well, links, a rough idea of how it could work.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: There is no API key, token, private key or prompt in what I wrote.
+          required: true

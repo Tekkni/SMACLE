@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: An experience or an idea
+    url: https://github.com/Tekkni/SMACLE/discussions
+    about: Which models you tried and how they went, what you would like SMACLE to do.
+  - name: A security problem (private)
+    url: https://github.com/Tekkni/SMACLE/security/advisories/new
+    about: A leaking key or token, or anything that could expose ComfyUI or the screen. Do not post it in an Issue.

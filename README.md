@@ -59,6 +59,8 @@ guesses. Tell him what works, what does not, and what is unclear, also if it is 
 - An experience or an idea: start a *Discussion* there: which models you tried and how they went, what you would
   like SMACLE to do. A model that works (or does not) is useful to know.
 - You can also find the author on Stability Matrix's Discord (TheTekk).
+Changing code or documents: see `CONTRIBUTING.md`. A security problem goes through the private route in `SECURITY.md`,
+not into an Issue.
 SMACLE is free. A few people helping to test is how it gets better.
 
 **How it works.** You rent an instance by hand on the Vast.ai website; SMACLE does the rest from two screens in your browser, both only
@@ -130,6 +132,8 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `CLAUDE.md` | Project context for an AI assistant (Claude reads this file by itself when it works in the repository). |
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
 | `tests/` | Automated checks with a simulated instance; GitHub runs them on every push (`tests/README.md`). |
+| `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` | How to help and what to keep in mind, how to behave, and how to report a security problem privately. |
+| `.github/` | The forms for Issues and the template for pull requests (`ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`), the automatic tests (`workflows/`) and the support link. |
 | `LICENSE` | GNU AGPL v3. |
 
 SMACLE creates these while running; none of them is in this folder: `%USERPROFILE%\.smacle\` (your API key, SSH
