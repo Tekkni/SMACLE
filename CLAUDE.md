@@ -275,7 +275,7 @@ image route removed, one lasting SSH connection, two security read-throughs with
 - Work for other base models as well as for Anima: 0.97.0 has tips, starting settings and test-prompt heads for six
   (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image), seen in part on a real instance (13 Dec); SDXL 1.0, SD 1.5, Z-Image,
   Flux and Qwen show a neutral block (`tests/test_bases.py` lists them). The rest is for the community to report.
-- Last: the whole of GETTING_STARTED once on a clean Windows PC, by the author.
+- Dropped as a condition (the author, 13 December 2026): the whole of GETTING_STARTED once on a clean Windows PC. The repository is public, and feedback from first users weighs more. It is still a known gap: GETTING_STARTED was never followed end to end on a clean Windows PC, so say so when asked.
 - The repository goes public with a 0.98.x version (the author, 12 Dec 2026); 1.0.0 comes later and is his decision.
 
 ## Standing notes
