@@ -412,6 +412,15 @@ included; none needs picking up at once.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
+- The text encoder and VAE stay as they were when the checkpoint is changed (13 Dec, the author, seen in screenshots of an
+  Illustrious, a NoobAI and a Pony checkpoint, all still with a Qwen text encoder, encoder type `lumina2` or `moss_image` and
+  `flux2-vae` left over from an earlier choice). Read in the code, not run: `suggestParts` in `smacle_pages.py` only fills
+  empty fields and only for base models with their own flow, nothing resets them, and `smacle.py` builds a `CLIPLoader` as
+  soon as a text encoder is chosen (about line 3017). Suspicion, not tried: such a checkpoint then gets the wrong encoder.
+  The one-line note under the fields ("From the checkpoint" works for most SD 1.5 / SDXL / Illustrious / Pony models ...)
+  is too quiet for this (the author: it should be clearer and more striking, and guide more). Better: when the base model
+  is one that carries its own text encoder, say so next to the fields and offer a one-click "use the checkpoint's own";
+  perhaps a warning when the chosen encoder does not fit the base model. Only on the user's click, nothing changed silently.
 
 ## Tests
 
