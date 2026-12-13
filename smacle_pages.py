@@ -1838,7 +1838,7 @@ function cpRender() {
     (m && ty ? "Saved settings found for this model and for its type." : m ? "Saved settings found for this model."
       : ty ? "Saved settings found for this model type." : "Nothing saved for this model or its type yet.") +
     (m || ty ? " Nothing is changed until you click Apply." : "") +
-    (forget ? " Your prompts are not saved while 'Forget my prompts' is ticked." : "");
+    (forget ? " <b>Your prompts are not saved while 'Forget my prompts' is ticked.</b>" : "");
   document.getElementById("cp-apply").innerHTML =
     (m ? '<button onclick="cpApply(\'model\')">Apply (this model)</button> <button onclick="cpForget(\'model\')">Forget</button> ' : "") +
     (ty ? '<button onclick="cpApply(\'type\')">Apply (' + esc(t.base) + ')</button> <button onclick="cpForget(\'type\')">Forget</button>' : "");

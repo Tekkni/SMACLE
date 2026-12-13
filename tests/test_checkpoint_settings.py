@@ -162,6 +162,9 @@ run("unknown", () => { const e = env({types: {Illustrious: T}, models: {}}, null
   return [e.el["cp-line"].innerHTML, e.el["cp-apply"].innerHTML, e.el["cp-save-type"].disabled]; });
 run("forget_on", () => { const e = env({types: {}, models: {}}, "Illustrious", "fp:aa"); e.el.forget_prompt.checked = true; e.api.cpRender();
   return [e.el.cp_prompts.disabled, e.el.cp_prompts.title]; });
+run("forget_lines", () => { const on = env({types: {}, models: {}}, "Illustrious", "fp:aa"); on.el.forget_prompt.checked = true;
+  on.api.cpRender(); const off = env({types: {}, models: {}}, "Illustrious", "fp:aa"); off.api.cpRender();
+  return [on.el["cp-line"].innerHTML, off.el["cp-line"].innerHTML]; });
 console.log(JSON.stringify(out));
 """ % (json.dumps(code), json.dumps(list(getattr(sm, "PRESET_KEYS", ()))))
     f = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False)
@@ -193,6 +196,10 @@ console.log(JSON.stringify(out));
     fo = res.get("forget_on") or [False, ""]
     check(fo[0] is True and "Forget my prompts" in fo[1],
           "with 'Forget my prompts' on, the prompts tick is off, with the reason: %r" % (fo,))
+    fl = res.get("forget_lines") if isinstance(res.get("forget_lines"), list) else ["", ""]
+    SENT = "Your prompts are not saved while 'Forget my prompts' is ticked."
+    check(("<b>" + SENT + "</b>") in fl[0] and SENT not in fl[1] and "<b>" not in fl[1].replace("<b>Illustrious</b>", ""),
+          "with 'Forget my prompts' on, the card says in bold that the prompts are not saved; off, no such sentence: %r" % (fl,))
 
 # 5. (the author, 13 December 2026) A model kept under "name:<file>" before its fingerprint was known stays findable
 # once its key is "fp:<sha256>": the page looks under the fingerprint first, then under the name; saving under the
