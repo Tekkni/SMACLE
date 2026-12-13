@@ -485,6 +485,12 @@ included; none needs picking up at once.
   recommendation (the tick is his opt-in, only SMACLE's own recognised block goes, never his text) and done in 0.99.2 (`qpFill`'s
   `known`); tested in node only, not yet seen on the screen. Known side effect, from the code, not tried: text typed letter for
   letter like a shipped block, followed by an empty line, is also taken for SMACLE's block.
+- The status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
+  his screen, MOSS Image after NoobAI, both boxes then empty): "Advised quality prompts for MOSS Image: nothing to fill in. Took the
+  advised block of NoobAI out of the prompt (your own text stays). Took ...". The first sentence is `qpApply`'s fallback when `done`
+  is empty; with `took` filled it should be left out (an "advised ... for <model>:" lead-in only where something was filled in or
+  there is nothing to do at all). "(your own text stays)" also reads oddly when the box ended up empty. A small wording fix for
+  the next version, not made yet.
 
 ## Tests
 
