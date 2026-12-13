@@ -74,6 +74,9 @@ unnecessary). Do not build anything for it or assume it.
   opening a folded section. Say in the chat when it looks. Nothing that costs money or changes anything (Generate,
   Download, Start, Stop, Delete, a tick box or setting) without his word for that action. Stability Matrix is a
   desktop program, not a page: what it does, he still checks.
+- While the author tests, an assistant linked to his PC reads `terminal.txt` (next to the script, never the `.smacle`
+  folder) itself right away, without being asked and without minding the cost in tokens (the author, 13 December 2026);
+  it says in the report which lines it read.
 - Reproduce a bug with a test before fixing it, and run the test again after.
 - A test that needs a temporary setting (a launch argument such as `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
