@@ -374,11 +374,18 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - Parked deep: several instances at once (17 Nov: not expected soon, if ever).
 
 **Other backends**
-- KoboldCpp on the instance, next to ComfyUI (13 Dec, the author: "if possible"; it has an API too). Nothing looked up yet:
-  what it needs on the instance (install, port, GPU memory next to ComfyUI) and how its API works are open, and a statement
-  about KoboldCpp needs its source and a row in `docs/SOURCE_REFERENCES.md` first. To think over: the same private tunnel
-  and 127.0.0.1 only (rule 4), rule 5 (what a user types is never logged), and that today there is one kind of instance
-  (Vast.ai's ComfyUI template). Not decided, nothing built.
+- KoboldCpp on the instance, as a street of its own next to ComfyUI (13 Dec, the author; pre-pre-WIP, nothing built). Idea:
+  SMACLE fetches a start script from GitHub, starts KoboldCpp on the instance and opens a second private tunnel, so a language
+  model on the instance's GPU can talk through character cards and help design prompts, more interactively than ComfyUI's
+  language-model nodes (the author's view, not checked). Read on 13 Dec in its public repository (SOURCE_REFERENCES 99 to 103,
+  bc74893, version 1.126.2, not run): AGPL v3, a single Linux executable, its own and an OpenAI-compatible API, and a web UI
+  (Lite) that imports Tavern character cards, so SMACLE might need no screen of its own for it. Catches from that read: it
+  listens on all interfaces unless started with `--host 127.0.0.1` (rule 4); `--quiet` keeps generation inputs and outputs out of
+  its terminal (rule 5); `--remotetunnel` (Cloudflare) must never be used; `--savedatafile` stays off, so saves are not kept on the
+  instance by it (an aim, rule 7; where Lite keeps them by default was not checked); the model file could come through SMACLE's
+  own download engine. Open: VRAM next to ComfyUI, whether its CUDA build runs on the template, which model, and whether SMACLE
+  ever sends a prompt through its API (only the user's own choice, rule 5). Today there is one kind of instance (Vast.ai's
+  ComfyUI template).
 
 **Stability Matrix**
 - Models from Stability Matrix's own model browser landing on the instance when SMACLE is the backend (22 Nov; B10).
