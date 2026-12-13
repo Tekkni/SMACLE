@@ -405,6 +405,10 @@ included; none needs picking up at once.
   fixed text for every checkpoint (the author, 10 Dec, seen with an Illustrious checkpoint; read in the code, not
   changed). Better: follow the base model: Pony "the card asks for 2"; Illustrious and NoobAI "the cards name none, the
   community mostly uses 2" (their lists of starting settings already say so); others "check your model's page".
+- A model list entry takes its display name from the Civitai model and version it comes from (`resolve_model`: "model - version"), also
+  when the file is a universal extra of that version (13 Dec, the author, seen with `flux2-vae.safetensors`, listed as "MOSS-Image 2.5D
+  Anime - SFT INT8" because it is a second file of that version). No way to rename an entry was found in the code. Better: for a
+  file that is not the version's main file, lead with its file name, or let the user change the name.
 - The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
