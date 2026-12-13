@@ -352,7 +352,9 @@ Nothing here is decided unless it says so; the author picks what comes next.
   prompt names children or teens while the checkpoint is flagged NSFW or "safe" is missing. Only a warning, never a
   block or a change to the prompt (rule 5), checked locally, never logged. If built: on by default with a switch to
   turn it off (the author's own doubt is about 50/50, no user feedback yet). A test for such drift uses adults in an
-  everyday scene, never minors.
+  everyday scene, never minors. 13 Dec: the author met the drift himself with Illustrious XL 1.0, from an everyday prompt
+  with one word that has a second, slang meaning ("so you see again"); a model takes text literally (rule 7). One case, no
+  conclusion about the checkpoint; the prompt is not written down here (rule 5).
 
 **Code**
 - Splitting the rest of `smacle.py` (about 7.6k lines) into a few standard-library modules once it becomes a package in a
