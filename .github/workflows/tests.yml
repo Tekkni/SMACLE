@@ -54,5 +54,7 @@ jobs:
         run: python tests/test_attention_start.py
       - name: Tips and test prompts per base model
         run: python tests/test_bases.py
+      - name: The live preview on Generate's stage
+        run: python tests/test_preview.py
       - name: Mechanical checks on the documents
         run: python tests/test_docs.py

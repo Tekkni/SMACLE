@@ -1265,11 +1265,15 @@ function setPreviewMode(mode) {
   previewMode = mode;
   try { localStorage.setItem("smacle-preview", mode); } catch (e) {}
 }
+// 0.99.1 (seen on video, 13 Dec 2026): a preview that finishes loading after a finished image was put on the stage
+// must not take its place. show() counts up stageGen; a preview asked for before that is dropped when it arrives. The
+// first preview of a new job is asked for after the last show(), so it still replaces the previous finished image.
+let stageGen = 0;
 function showPreview(src) {
   const stage = document.getElementById("stage");
-  const img = new Image();
+  const img = new Image(), gen = stageGen;
   img.onload = () => {
-    if (previewMode === "off") return;
+    if (previewMode === "off" || gen !== stageGen) return;
     const old = stage.querySelector("img.live");
     img.className = "live" + (previewMode === "calm" && old ? " fade" : "");
     if (!old) { stage.innerHTML = ""; stage.appendChild(img); return; }
@@ -2174,6 +2178,7 @@ function renderCompare(st) {
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {
   selected = r;
+  stageGen++;                                     // 0.99.1: previews still on their way are dropped (showPreview)
   document.getElementById("stage").innerHTML = '<img src="/api/gen/image?path=' + encodeURIComponent(r.path) +
     '" title="Click to see it full size">';
   document.getElementById("info").textContent = r.path + (r.seed !== null && r.seed !== undefined ? "  ·  seed " + r.seed : "");
