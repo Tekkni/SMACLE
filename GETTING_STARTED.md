@@ -7,7 +7,10 @@ From nothing to a first image. Windows 11 (Windows 10 was not tried; Linux: see 
 - **SMACLE itself.** On SMACLE's GitHub page, click **Releases** in the right-hand column, open the newest one and
   click **Source code (zip)** under Assets. Unzip it into a folder of your own, for example in Documents. Not in
   Program Files: SMACLE writes its log and a few small files next to itself.
-- **Python 3** from python.org. In the installer, tick "Add python.exe to PATH".
+- **Python 3** from python.org. Go to <https://www.python.org/downloads/windows/>. The big button on the front page and the
+  first block of that page ("Python install manager", an `.msix` file) are not what this guide was written for. Scroll down
+  to the block "Latest Python 3 Release" and click **Windows installer (64-bit)**. On the first screen of the installer,
+  tick **Add python.exe to PATH** (at the bottom) before you press Install.
 - **OpenSSH Client**. Normally already part of Windows. If it is missing, SMACLE's screen says so in red and
   tells you where to add it (Settings > System > Optional features > "OpenSSH Client").
 - A **Vast.ai account** with some credit.
