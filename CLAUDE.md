@@ -39,9 +39,9 @@ unnecessary). Do not build anything for it or assume it.
    prompts may ship. Nothing is injected into a prompt; a workflow is never changed silently in transit.
 6. End users never need a terminal. The command line of the script is for testing only.
 7. Assume good will: a model takes text literally and people make mistakes; an unwanted image is simply deleted.
-   - The aim: images stay on the user's PC, as few copies as possible, and nothing is left on the rented machine.
-   - It is an aim, not a guarantee (the author, 13 December 2026). A mistake in the code, something missed or a
-     leftover temporary file can break it.
+   - Images stay on the user's PC, as few copies as possible, and nothing is left on the rented machine. That is an aim,
+     not a guarantee (the author, 13 December 2026): a mistake in the code, something missed or a leftover temporary
+     file can break it.
    - So no document, screen text or reply states it as a fact: write "aims to", and name the known gaps (brief B13).
 8. No personal names, addresses, instance numbers or account details in code or documents. The one exception: the
    author's own handle, TheTekknician (TheTekk on Stability Matrix's Discord), as author and in the copyright lines.
