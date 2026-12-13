@@ -127,7 +127,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 13 December 2026
 
-SMACLE 0.98.4 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.98.5 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -186,8 +186,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   digits of the SHA256 of its file and (since 0.98.3) of `smacle_pages.py`: "(file XXXXXXXX, pages YYYYYYYY)" (0.96.3, `comfy_up_report`,
   `OWN_FILE_HASH`, `PAGES_FILE_HASH`); only logged.
 - **No stand-in** (0.98.0): `smacle_sm` (last version 0.16.1) is removed; what it did is described in the brief
-  ("SMACLE for Stability Matrix", now history). `run_package`'s `before_ready` hook was only used by it and is still in
-  `smacle.py` (the author decides whether it goes). An old `--smacle-no-mirror` left in Stability Matrix's Extra Launch
+  ("SMACLE for Stability Matrix", now history). `run_package`'s `before_ready` hook, only used by it, was removed in 0.98.5 (the author, 13 Dec). An old `--smacle-no-mirror` left in Stability Matrix's Extra Launch
   Arguments is only listed in the console as an unused launch option (read in `unused_launch_options`, not run).
 
 **Seen on a real instance** (a summary; the source is the entry of each version in `CHANGELOG.md` and
@@ -215,7 +214,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.98.4's four "aims to" texts on the screen and in the log (checked in the code and by tests only); 0.98.3 started on the author's PC from both files (`smacle.bat` on Windows, read not run; the "is up:" line with its "pages" part); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's four "aims to" texts on the screen and in the log (checked in the code and by tests only); 0.98.3 started on the author's PC from both files (`smacle.bat` on Windows, read not run; the "is up:" line with its "pages" part); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
 and MOSS Image with them, and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after

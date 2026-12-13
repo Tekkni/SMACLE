@@ -6,6 +6,28 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.98.5 - 13 December 2026
+- Fixed: an image path with a NUL character in it (for example `/api/gen/image?path=a.png%00` on the screen's own
+  address, 127.0.0.1 only) made SMACLE drop the connection instead of answering "not found": `gen_image_file` raised a
+  `ValueError` out of `Path.resolve()`. It now refuses any path the system cannot look up (a NUL character, a name that
+  is too long) like any other path outside the outputs folder. The guard itself is unchanged (resolved path inside the
+  outputs folder, image extension, a real file). Found while reading the first CodeQL alerts (GitHub's code scanning,
+  switched on the same day): the three "uncontrolled data used in a path expression" alerts on this function and its
+  caller were read against the code and tried with a temporary outputs folder (`../`, an absolute path, a link to
+  outside, a backslash path) and are false positives; this NUL case was the one real rough edge, not a way out of the
+  folder.
+- Removed: the `before_ready` hook of `run_package`. Only the stand-in, removed in 0.98.0, ever passed it; the launch
+  contract is the command line and does not mention it. `run_package(argv)` and `_run_package(argv)` take only the
+  command line now.
+- Tested: 4 new checks (3 in `tests/test_security.py`, one in `tests/test_package.py`); the two refusal checks
+  (including the NUL case, through the screen's own handler on 127.0.0.1) were seen failing first on 0.98.4. The checks
+  that used the hook as a measuring point (`tests/test_package.py` and `tests/test_attention_start.py`) now watch the
+  "is up" look, which runs at the same place (once ComfyUI answers, right before the ready line), and check the same
+  things; none was removed, and only the check of the hook itself was replaced by "no hook is left". 618 checks in
+  all, all passing once the documents say 0.98.5. `smacle_pages.py` is unchanged. The assistant that wrote this entry
+  read the code diff: the guard's `try`, the removed hook and the version, nothing else. Not seen: Windows (the
+  backslash case was tried on Linux only), a real instance, a real launcher.
+
 ## 0.98.4 - 13 December 2026
 - Changed: four texts that stated "nothing is saved on the instance" as a fact now say that SMACLE aims for it (the
   author, 13 December 2026: it is an aim, not a guarantee; a mistake in the code, something missed or a leftover

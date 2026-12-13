@@ -261,7 +261,9 @@ anything, and it is public like everything else here.
   corrections are listed in that file, and it also says which rows were read against the source again and which were not.
 - **Reviews.** Two security read-throughs, each finding being reproduced by a test before it was fixed
   (`docs/DEVELOPER_BRIEF.md`, "Security"), and one outside review by a person who read the code and ran the tests; its
-  five points were fixed in 0.98.1 (`CHANGELOG.md`).
+  five points were fixed in 0.98.1 (`CHANGELOG.md`). GitHub's CodeQL code scanning has been on since 13 December 2026: its
+  first six alerts were read against the code and dismissed with a reason (four are false positives in SMACLE's code, two
+  are in a throwaway server in the tests); reading them turned up one real rough edge, fixed in 0.98.5.
 - **Everything is open**, including the history of how decisions were made, so you can read the code, run the tests,
   and judge for yourself.
 
