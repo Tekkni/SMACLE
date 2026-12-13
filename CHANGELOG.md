@@ -221,8 +221,12 @@ Version numbers: MAJOR.MINOR.PATCH
   `terminal.txt`): "Where your images go" says "SMACLE aims to save nothing on the instance" under "Straight to this
   PC"; the line under the prompt says "Ready. Images go straight to this PC (SMACLE aims to save nothing on the
   instance)."; and every batch of that day in his log says "images straight to this PC (aim: nothing saved on the
-  instance)" (the older sessions in the same file still have the old wording). Not seen: the note on "Got an image you
-  did not want?".
+  instance)" (the older sessions in the same file still have the old wording). Not seen then: the note on "Got an image
+  you did not want?".
+- Seen later the same day by the author (a screenshot, SMACLE 0.99.2 running; the assistant read his `terminal.txt`):
+  the note on "Got an image you did not want?" under the finished image, headed "Only for images made in SMACLE Generate
+  with \"Straight to this PC\".", with the new sentence ("Just delete it on this PC; SMACLE aimed to leave nothing of it on
+  the rented machine.") and its "Got it" button. All four texts of this version are now seen.
 
 ## 0.98.3 - 13 December 2026
 - Changed: the five HTML pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page, the

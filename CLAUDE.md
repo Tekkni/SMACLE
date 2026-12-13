@@ -219,7 +219,7 @@ encoder stand-ins listed in Inference; without stand-ins (`--smacle-no-mirror`) 
 text encoders and upscaler, not its VAE (brief B7).
 13 Dec, by the author (screenshots; the assistant read his `terminal.txt`): SMACLE 0.98.5 running there, the "is up:" line
 with "(file d6b3500b, pages bde192c5)", the "aims to" texts of 0.98.4 (the card under "Straight to this PC", the line under
-the prompt, the log line per batch; not the note on "Got an image you did not want?"), the speed line's Scale (0.96.3),
+the prompt, the log line per batch; the note on "Got an image you did not want?" followed later on 13 Dec in a screenshot, with 0.99.2 running), the speed line's Scale (0.96.3),
 and 0.97.0's "Tips for:" in Compare for Illustrious and "Other / not sure" (following the model on the screen, test
 prompts with and without the quality head) and the starting settings listed for Illustrious, NoobAI, Pony and MOSS
 Image (a Z-Image file got the neutral block and its maker's notes); seven Civitai downloads matched their fingerprint,
@@ -236,7 +236,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Anima and Krea 2; the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Anima and Krea 2; the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
