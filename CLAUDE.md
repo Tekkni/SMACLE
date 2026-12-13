@@ -421,6 +421,14 @@ included; none needs picking up at once.
   is too quiet for this (the author: it should be clearer and more striking, and guide more). Better: when the base model
   is one that carries its own text encoder, say so next to the fields and offer a one-click "use the checkpoint's own";
   perhaps a warning when the chosen encoder does not fit the base model. Only on the user's click, nothing changed silently.
+- A Scale left over from an earlier session goes unnoticed (13 Dec, the author, seen with Illustrious XL 1.0: Scale x1.50 on
+  1024 x 1024, so one pass at 1536 x 1536, and a picture of evenly scattered, repeated blobs instead of the prompt; the
+  author called the remembered Scale "a bug"). Read in the code, not changed: Scale is remembered like every other field
+  (the default is x1.00, `gen-remember`), the size shown above it is the typed 1024 x 1024 and the real size is only in the
+  small text beside the slider, and the warning about repeating things shows only above x1.5 (`s > 1.5` in `scaleText`), not
+  at exactly x1.50. Whether the scale caused the picture was not yet tried (the test: Scale back to x1.00, same prompt).
+  Better: make the real size and a leftover Scale (not x1.00) more visible, and warn at x1.5 as well, or per base model
+  (SDXL-type models repeat things sooner than models made for bigger sizes).
 
 ## Tests
 
