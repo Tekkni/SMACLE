@@ -227,7 +227,7 @@ and a Hugging Face Illustrious file was identified by its fingerprint. 13 Dec, l
 running (the assistant read the video and `terminal.txt`): 0.99.0's two ticks, the line with the advice and its source, and the fill-in at
 a change of checkpoint for Illustrious, NoobAI, MOSS Image and Pony (no stacking when going back; the messages, also why a box with the
 user's own text was left alone; the calm note for a Z-Image all-in-one file); not the fill-in at the moment of ticking on, Anima, Krea 2. 13 Dec, later, by the assistant in the desktop app's browser pane on the real screen (the author allowed it; page-level clicks from a script, not real mouse input; jobs ran on the instance): the fill-in at the moment of ticking on, no stacking on off and on, the sub-tick-off messages, and after a finished job the image from `/api/gen/image` with magnifier cursor and tooltip, still so four seconds later, a click opening the full-size view (four jobs). 13 Dec, the author's word after testing 0.99.1: "enlarging works now"
-(0.99.1's late-preview fix; no recording, the race itself not shown to be gone, only that it did not come back). 13 Dec, later still, by the author (a screen recording and a screenshot, SMACLE 0.99.2 running; the assistant read the frames and `terminal.txt`): 0.99.0's fill-in at a change of checkpoint for Anima (from the Illustrious Realism file to Diving-Anima; Animalka_v51 in the screenshot), the block ahead of his own text; not Krea 2.
+(0.99.1's late-preview fix; no recording, the race itself not shown to be gone, only that it did not come back). 13 Dec, later still, by the author (a screen recording and a screenshot, SMACLE 0.99.2 running; the assistant read the frames and `terminal.txt`): 0.99.0's fill-in at a change of checkpoint for Anima (from the Illustrious Realism file to Diving-Anima; Animalka_v51 in the screenshot), the block ahead of his own text; not Krea 2. 13 Dec, later still, by the author: package mode started by hand on a real instance (a small `.bat` on his PC that runs `python smacle.py --port 8200`, not a launcher; the assistant read his `terminal.txt` and a screenshot): the start line, every SMACLE line marked, the tunnel on the given port, the ready line after the "is up:" line, the cost line, and after Ctrl+C "Tunnel closed ... ComfyUI keeps running on the instance" with the port refusing connections afterwards (not seen: a real launcher, Inference connecting, SMACLE's own exit code, that ComfyUI really kept running).
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
 Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
 log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
@@ -236,12 +236,12 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
 pytorch to sage after RES4LYF and ComfyUI-GGUF were installed, with no log line about an attention restart, so the
-cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started directly by a launcher (only seen through the stand-in, removed in 0.98.0).
+cause was not established); the upscaler stand-in (0.9.1) listed with the mirror on; package mode started by a real launcher (seen started by hand on 13 Dec, and through the stand-in, removed in 0.98.0).
 
 ## Open puzzles
 
@@ -502,6 +502,7 @@ included; none needs picking up at once.
   documented as a version): when a model has a saved entry and its type has one too, the card shows "Apply (this model)  Forget
   Apply (Anima)  Forget", two buttons that both say only "Forget". Better: "Forget (this model)" and "Forget (Anima)", like Apply.
   The same for the long grey note under the buttons, which repeats what the line above says.
+- The line after Ctrl+C in package mode says "Tunnel closed (ssh exit code 4294967295)" (13 Dec, the author, seen on a real instance on Windows, `smacle.py` line 7636 prints `proc.returncode`). Suspicion, not checked: it is -1 shown as a 32-bit number. For people who are not programmers a plain sentence without the number would do (the number could stay in the log).
 
 ## Tests
 

@@ -201,6 +201,16 @@ Version numbers: MAJOR.MINOR.PATCH
   Turbo file) with no error in his log. Not seen: the refusal of an odd image path on 0.98.5 (on 0.98.4 his Windows
   answered `{}`, a "not found" body, for `a.png%00`, so there the fix shows no difference), and package mode with a
   real launcher.
+- Seen later the same day by the author, 0.99.2 running: package mode started by hand on a real instance (a small `.bat` on his PC that runs `python smacle.py --port 8200`, not a launcher; the assistant read his `terminal.txt` and a screenshot). The start line "SMACLE 0.99.2, package mode, port
+  8200"; every line of SMACLE marked `>> [SMACLE]`; the private tunnel opening on the given port (8200); the "is up:"
+  line with the file codes of the files then on his PC; then the unmarked ready line "To see the GUI go to:
+  http://127.0.0.1:8200", the note on ComfyUI's attention, the banner that explains the marks, and the note that ComfyUI's
+  log is shown on the console and not kept in `terminal.txt`; no restart of ComfyUI in the log. After Ctrl+C: the cost line
+  (GPU, price per hour, spent this launch, balance, auto top-up), "Tunnel closed (ssh exit code 4294967295). ComfyUI
+  keeps running on the instance.", and the address on that port refused connections afterwards (screenshot). This is
+  package mode without the removed hook on a real instance. Not seen: a real launcher (Stability Matrix), Inference
+  connecting, SMACLE's own exit code (the window closed), that ComfyUI really kept running (only SMACLE's own line says
+  so), a restart for a node pack or the preview method, the refusal of an odd image path.
 
 ## 0.98.4 - 13 December 2026
 - Changed: four texts that stated "nothing is saved on the instance" as a fact now say that SMACLE aims for it (the
