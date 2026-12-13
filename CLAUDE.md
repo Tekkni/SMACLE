@@ -126,7 +126,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 13 December 2026
 
-SMACLE 0.98.3 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.98.4 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -154,7 +154,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   author, 17 Nov: no more rules for edge cases), and "Use these settings" uses only Civitai's data of the example
   images, never the maker's free text.
 - **SMACLE Generate.** Text to image with LoRAs, embeddings, an upscale model, hires fix (off, 1 or 2 passes), and a
-  Scale x1 to x2. Images go "Straight to this PC" (nothing saved on the instance) or "Via the instance" (removed
+  Scale x1 to x2. Images go "Straight to this PC" (SMACLE aims to save nothing on the instance, since 0.98.4 said so in the screen and the log) or "Via the instance" (removed
   there right away). Settings from an image (PNG: the workflow inside, then `parameters-json`, then A1111
   `parameters`); the image's own seed, read on this PC only; a fingerprint or Civitai version is matched only against
   the model list and the fingerprints already on this PC, never online; a model not on the instance is named, not
@@ -214,7 +214,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.98.3 started on the author's PC from both files (`smacle.bat` on Windows, read not run; the "is up:" line with its "pages" part); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.98.4's four "aims to" texts on the screen and in the log (checked in the code and by tests only); 0.98.3 started on the author's PC from both files (`smacle.bat` on Windows, read not run; the "is up:" line with its "pages" part); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0's tips, starting settings and test-prompt heads for six base models, Krea 2
 and MOSS Image with them, and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs and Scale in the speed line, and the "is up:" line after

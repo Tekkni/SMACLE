@@ -6,6 +6,27 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.98.4 - 13 December 2026
+- Changed: four texts that stated "nothing is saved on the instance" as a fact now say that SMACLE aims for it (the
+  author, 13 December 2026: it is an aim, not a guarantee; a mistake in the code, something missed or a leftover
+  temporary file can break it; CLAUDE.md rule 7). The same wording is in the documents since the same day.
+  - SMACLE Generate, "Where your images go", "Straight to this PC": "SMACLE aims to save nothing on the instance"
+    (was "Nothing is saved on the instance").
+  - The status line under the image once the tunnel is ready: "(SMACLE aims to save nothing on the instance)".
+  - The note on "Got an image you did not want?" (with "Straight to this PC"): "Just delete it on this PC; SMACLE aimed
+    to leave nothing of it on the rented machine." It said "The image is only on this PC: delete it and it is gone.
+    Nothing of it was saved on the rented machine."
+  - The log line per batch: "images straight to this PC (aim: nothing saved on the instance)".
+  - Left as they were, on purpose, because they describe what SMACLE does and not that nothing can stay behind: "Via the
+    instance" (SMACLE copies it here and removes it there right away; copied here, then removed there) and the same in
+    the note for that way; the tokens being "stored only on this PC" is about keys, not images. What a user types as a
+    prompt is untouched (rule 5).
+- Tested: 2 new checks in `tests/test_forget.py` (the old sentences are gone from the screen and the log line, the new
+  ones are there), seen failing first (13 passed, 2 failed, then 15 and 0); 614 checks in all, all passing once the
+  documents say 0.98.4. `node --check` on the script of all five pages is fine. The assistant that wrote this entry read
+  the code diff: four text changes and `VERSION`, nothing else. Not seen: how the texts look on the screen, the log
+  line on a real instance, a start on Windows.
+
 ## 0.98.3 - 13 December 2026
 - Changed: the five HTML pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page, the
   easter egg) moved out of `smacle.py` into a new file next to it, `smacle_pages.py` (3,314 lines, text only, no
