@@ -167,6 +167,11 @@ Version numbers: MAJOR.MINOR.PATCH
   nothing (the NoobAI tags stayed on a MOSS Image prompt, the Pony tags on the Z-Image one).
 - Not seen: the fill-in at the moment the main tick is switched on (the recording starts with both ticks on), Anima and
   Krea 2, the effect of the advised text on a generated image, a real instance, Windows.
+- Seen later the same day by the author (a screen recording and a screenshot, SMACLE 0.99.2 running; the assistant read
+  the frames of the video and `terminal.txt`): the fill-in at a change of checkpoint for Anima (from the Illustrious
+  Realism file to Diving-Anima, and again in the screenshot with Animalka_v51): "Advised quality prompts for Anima: filled
+  in the prompt; filled in the negative prompt.", the card's block ahead of the author's own text with an empty line
+  between, and the negative prompt as the card's block. Still not seen: Krea 2.
 
 ## 0.98.5 - 13 December 2026
 - Fixed: an image path with a NUL character in it (for example `/api/gen/image?path=a.png%00` on the screen's own
