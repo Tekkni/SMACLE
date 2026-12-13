@@ -498,6 +498,10 @@ included; none needs picking up at once.
   is empty; with `took` filled it should be left out (an "advised ... for <model>:" lead-in only where something was filled in or
   there is nothing to do at all). "(your own text stays)" also reads oddly when the box ended up empty. A small wording fix for
   the next version, not made yet.
+- Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
+  documented as a version): when a model has a saved entry and its type has one too, the card shows "Apply (this model)  Forget
+  Apply (Anima)  Forget", two buttons that both say only "Forget". Better: "Forget (this model)" and "Forget (Anima)", like Apply.
+  The same for the long grey note under the buttons, which repeats what the line above says.
 
 ## Tests
 
