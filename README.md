@@ -133,6 +133,7 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
 | `tests/` | Automated checks with a simulated instance; GitHub runs them on every push (`tests/README.md`). |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` | How to help and what to keep in mind, how to behave, and how to report a security problem privately. |
+| `ACCESSIBILITY.md` | What SMACLE does for people who are sensitive to flashing images (the calm live preview), and what has not been checked. |
 | `.github/` | The forms for Issues and the template for pull requests (`ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`), the automatic tests (`workflows/`) and the support link. |
 | `LICENSE` | GNU AGPL v3. |
 
