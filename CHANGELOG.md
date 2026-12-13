@@ -6,6 +6,34 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.99.2 - 13 December 2026
+- Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the
+  NoobAI tags stayed on a MOSS Image prompt and the Pony score tags on a Z-Image one): with the opt-in tick on, a model
+  that advises nothing for a box (MOSS Image's prompt, Krea 2's two boxes) or has no entry at all (Z-Image, SDXL,
+  "Other / not sure") now takes SMACLE's own advised block of the model before out of that box. Only text that is
+  exactly one of the shipped blocks, at the start of the box (with its empty line), goes, so also a block that was put
+  there before the page was reloaded; the user's own text stays, and a block the user edited counts as the user's text.
+  This is the removal that already happened where a card says "empty" (`qpFill`, new sixth parameter `known`), not a
+  second one. With the tick off nothing happens, and nothing changes at send time (rule 5).
+- Changed, the messages: "Took the advised block of NoobAI out of the prompt (your own text stays)." and "Took the
+  advised block out of the negative prompt (your own text stays)." replace "emptied the negative prompt (the card
+  advises none)", which read as if the user's text had gone too. "emptied" now only appears where the box held SMACLE's
+  default prompt and the card says empty, and then ends "(the card advises an empty one)". A model without advice and
+  nothing to take out gives no message, as before. Both parked items of 13 December in CLAUDE.md (the wording and the
+  open question) are done.
+- Tested: `tests/test_bases.py` 38 checks (was 35 with 3 failing on the new behaviour: NoobAI to MOSS Image, Pony to
+  Z-Image, only a block in the box; seen failing first). The new section 8 runs the real functions in node with a
+  made-up page: NoobAI to MOSS Image (both blocks go, own text and messages right), Pony to Z-Image also after a
+  reload, a box holding only the block ends empty, an edited block stays, the tick off changes nothing, Illustrious
+  again afterwards (also via Krea 2) fills without stacking, and with the sub-tick off the box with own text stays
+  while the block that was put in goes. One existing check changed with the text: the label for taking out the own
+  block is "removed", the label "cleared" stays for emptying the default prompt. The whole suite: 645 checks (the
+  assistant ran it itself) and all pass once the documents say 0.99.2. `node --check` on the script of all five pages is
+  fine. The assistant that wrote this entry read the code diff.
+- Not seen: on the real screen or an instance (simulated in node, order of events set by hand). Not checked: Anima and
+  Krea 2 on the screen. Known side effect, from the code, not tried: text that a user typed letter for letter the same as
+  a shipped block, followed by an empty line, is also taken for SMACLE's block when a model without advice is chosen.
+
 ## 0.99.1 - 13 December 2026
 - Fixed: on SMACLE Generate's stage a live preview that arrived late could take the place of the finished image. The
   picture then looked finished but was a preview: the cursor stayed an arrow, there was no "Click to see it full

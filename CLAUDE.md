@@ -132,7 +132,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 13 December 2026
 
-SMACLE 0.99.1 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.99.2 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -169,7 +169,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   job history. An opt-in tick (0.99.0, off by default) fills the advised quality prompts of the base model into the prompt
   boxes when it is ticked on and when the model type changes (`QUALITY_PROMPTS`; a sub-tick puts them before the user's own
   text with an empty line, and with it off a box that has own text is left alone and the status line says why; own text is
-  never lost). An all-in-one file (`AIO_PATTERN`) gets no suggested text encoder or VAE.
+  never lost; since 0.99.2 a model that advises nothing, or has no entry, takes SMACLE's own recognised block of the model
+  before out of the box, never the user's text). An all-in-one file (`AIO_PATTERN`) gets no suggested text encoder or VAE.
   The live preview is calm by default (rule 10). Per finished image the log has a speed line (it/s per
   sampling pass, GPU, size, sampler, attention, models; since 0.96.3 also encoder type, VAE, how many LoRAs, upscaler,
   Scale and hires, from a fixed list of settings, `SPEED_KEYS`; never the prompt), and "last image" counts the whole job.
@@ -475,14 +476,15 @@ included; none needs picking up at once.
   then back up. Wanted: let it stay, with an opt-in time (how long it may stay) and/or a small "OK, go away" to close it. Not per
   section: one way for the whole screen (the same `say()` serves the other cards). A quiet place for it that does not move the
   page would be better still. Not decided how.
-- The message after a fill-in says "emptied the negative prompt (the card advises none)" when only SMACLE's own earlier block
-  left the box and the user's own text stayed (13 Dec recording, MOSS Image after NoobAI; read in `qpFill`, `did: "cleared"` with
-  `ours`). Better: "took the advised block out of the negative prompt (your own text stays)".
-- Open question, not decided (13 Dec recording): when the new model advises nothing (`null`: MOSS Image's prompt, Krea 2's both
-  boxes) or has no entry at all (Z-Image, SDXL and others), the box is left as it is, so the advised block of the previous model stays:
-  the NoobAI tags stayed on a MOSS Image prompt, the Pony score tags on the Z-Image one. Option: take out SMACLE's own recognised
-  block (never the user's text) when the new model advises nothing, as is already done where a card says "empty". A recommendation
-  for the author to decide; the tick is the user's opt-in, so removing only our own block would fit it.
+- The message after a fill-in said "emptied the negative prompt (the card advises none)" when only SMACLE's own block left the box
+  (13 Dec recording, MOSS Image after NoobAI; seen again in the assistant's browser-pane test). Done in 0.99.2: "Took the advised block
+  out of the negative prompt (your own text stays)." Not yet seen on the screen.
+- Was an open question (13 Dec recording): a model that advises nothing (MOSS Image's prompt, Krea 2's both boxes) or has no entry
+  (Z-Image, SDXL and others) left the previous model's advised block in the box (NoobAI tags on a MOSS Image prompt, Pony score
+  tags on a Z-Image one; seen again in the browser-pane test). Decided by the author on 13 Dec after the assistant's
+  recommendation (the tick is his opt-in, only SMACLE's own recognised block goes, never his text) and done in 0.99.2 (`qpFill`'s
+  `known`); tested in node only, not yet seen on the screen. Known side effect, from the code, not tried: text typed letter for
+  letter like a shipped block, followed by an empty line, is also taken for SMACLE's block.
 
 ## Tests
 
