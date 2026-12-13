@@ -225,7 +225,8 @@ Image (a Z-Image file got the neutral block and its maker's notes); seven Civita
 and a Hugging Face Illustrious file was identified by its fingerprint. 13 Dec, later, by the author on a screen recording with 0.99.1
 running (the assistant read the video and `terminal.txt`): 0.99.0's two ticks, the line with the advice and its source, and the fill-in at
 a change of checkpoint for Illustrious, NoobAI, MOSS Image and Pony (no stacking when going back; the messages, also why a box with the
-user's own text was left alone; the calm note for a Z-Image all-in-one file); not the fill-in at the moment of ticking on, Anima, Krea 2.
+user's own text was left alone; the calm note for a Z-Image all-in-one file); not the fill-in at the moment of ticking on, Anima, Krea 2. 13 Dec, the author's word after testing 0.99.1: "enlarging works now"
+(0.99.1's late-preview fix; no recording, the race itself not shown to be gone, only that it did not come back).
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
 Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
 log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
@@ -234,7 +235,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: the fill-in at the moment of ticking on, since cfd0465, Anima and Krea 2) and 0.99.1 (a late live preview no longer replaces the finished image: the symptom was seen by the author on a screen recording on 13 Dec, the fix is tested in node only, the order of events set by hand); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: the fill-in at the moment of ticking on, since cfd0465, Anima and Krea 2); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -437,7 +438,7 @@ included; none needs picking up at once.
   Illustrious, a NoobAI and a Pony checkpoint, all still with a Qwen text encoder, encoder type `lumina2` or `moss_image` and
   `flux2-vae` left over from an earlier choice). Read in the code, not run: `suggestParts` in `smacle_pages.py` only fills
   empty fields and only for base models with their own flow, nothing resets them, and `smacle.py` builds a `CLIPLoader` as
-  soon as a text encoder is chosen (about line 3017). Suspicion, not tried: such a checkpoint then gets the wrong encoder. Seen again on the 13 Dec recording (Pony and a Z-Image all-in-one file still with the MOSS encoder type and the Qwen and flux2-vae files; with the all-in-one note saying to leave both on "From the checkpoint").
+  soon as a text encoder is chosen (about line 3017). Suspicion, not tried: such a checkpoint then gets the wrong encoder. Seen again on the 13 Dec recording (Pony and a Z-Image all-in-one file still with the MOSS encoder type and the Qwen and flux2-vae files; with the all-in-one note saying to leave both on "From the checkpoint"). Possibly related, not checked: the first job of 13 Dec with 0.99.1, a Pony file (v6), ended with ComfyUI's "KSampler: 'NoneType' object has no attribute 'shape'"; the next jobs with the same file ran, and what the encoder fields held in that first job is not known.
   The one-line note under the fields ("From the checkpoint" works for most SD 1.5 / SDXL / Illustrious / Pony models ...)
   is too quiet for this (the author: it should be clearer and more striking, and guide more). Better: when the base model
   is one that carries its own text encoder, say so next to the fields and offer a one-click "use the checkpoint's own";
@@ -462,7 +463,7 @@ included; none needs picking up at once.
   all-in-one. Read in the code (`NEEDS_OWN_FLOW`, `modelInfo`). Done in 0.99.0 (`AIO_PATTERN`: a file or Civitai name
   with "aio" or "all in one"), not yet seen on the screen.
 - The newest image sometimes did not enlarge (13 Dec, the author: "or am I impatient?", a screenshot, then a screen recording).
-  Done in 0.99.1, not yet seen on the screen. Cause, read in the code and reproduced in node (not in a browser): `showPreview`
+  Done in 0.99.1, seen working by the author's word on 13 Dec ("enlarging works now"; no recording). Cause, read in the code and reproduced in node (not in a browser): `showPreview`
   loads a preview picture asynchronously, and when its `onload` fired after the finished image was put on the stage (`show`),
   the stale preview took its place, which `fullSize` ignores (it only opens pictures from `/api/gen/image`). On the recording
   the finished-looking image had an arrow cursor and a click did nothing; after a click on another thumbnail and back it had

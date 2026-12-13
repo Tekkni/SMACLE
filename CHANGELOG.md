@@ -33,8 +33,19 @@ Version numbers: MAJOR.MINOR.PATCH
 - Not changed, said in the agent's report: after a thumbnail click during a running job, the next preview of that job
   replaces the clicked image again (usually within a second), as it did before. For a live preview that is right, but
   someone who wants to look at an older image while a job runs will see it disappear.
-- Not seen: the fix on a real screen (several jobs in a row: after each, the finished image has the magnifier cursor
-  and "Click to see it full size", also when the last preview comes in late), a real instance.
+- Seen (13 December, the author, in words after testing 0.99.1: "enlarging works now"; no recording of it, so no detail
+  of which jobs or how many): the symptom did not come back. His `terminal.txt` shows seven jobs sent since the start of
+  0.99.1 (file 379e2711, pages 73fe2fee), five finished with a speed line and one ended with a ComfyUI error that has
+  nothing to do with the stage (see below). That the late preview was the cause is still the reading of the code and of
+  the earlier recording; the fix was tried on a real screen, but a race that does not always happen is not proven gone
+  by a few good runs.
+- Not seen: the late-preview case itself after the fix (it did not have to happen), a real instance on Windows beyond this
+  test.
+- Noticed in the log, not part of this fix: the first job after the start (checkpoint v6, a Pony file) ended with "ComfyUI
+  reported an error in KSampler: 'NoneType' object has no attribute 'shape'"; the next jobs with the same file ran. What the
+  text encoder, encoder type and VAE fields held in that first job is not known (the screen recording before it showed those
+  fields still on the MOSS Image choices when a Pony file was selected, see the parked item in CLAUDE.md); no cause is
+  claimed.
 
 ## 0.99.0 - 13 December 2026
 - New: an opt-in tick in SMACLE Generate's Model card, "Fill in the advised quality prompts when I switch model type"
