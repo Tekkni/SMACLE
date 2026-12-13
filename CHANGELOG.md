@@ -45,7 +45,18 @@ Version numbers: MAJOR.MINOR.PATCH
   reported an error in KSampler: 'NoneType' object has no attribute 'shape'"; the next jobs with the same file ran. What the
   text encoder, encoder type and VAE fields held in that first job is not known (the screen recording before it showed those
   fields still on the MOSS Image choices when a Pony file was selected, see the parked item in CLAUDE.md); no cause is
-  claimed.
+  claimed. It happened a second time on 13 December, in the assistant's own test through the desktop app's browser pane
+  (the first job after the start, an Illustrious checkpoint, text encoder and VAE empty, so "From the checkpoint"): ComfyUI's
+  log, read on the logs page, ends in `comfy/model_base.py`, `encode_adm`, "'NoneType' object has no attribute 'shape'"
+  (`clip_pooled` is None). The next job with the same settings ran, and so did three more (two of them gave the earlier
+  result back at once, no speed line). So the encoder fields are not the whole explanation; the cause is not established.
+- Seen on 13 December in that test (a real instance, but the clicks were page-level events from a script in the browser
+  pane, not real mouse or keyboard input): 0.99.0's fill-in at the moment of ticking on (own text kept, the advised block
+  put before it, the message "Advised quality prompts for Illustrious: filled in the prompt."), no stacking when the tick
+  goes off and on again, the messages of the sub-tick being off ("... has your own text, so nothing was added. Switch on
+  'Put them before my own text' ..."), and the finished image after a job: from `/api/gen/image`, magnifier cursor, "Click to
+  see it full size", still so four seconds later, and a click opens the full-size view and Escape closes it (four finished
+  jobs). Not seen: the late-preview case itself, real mouse events, Anima, Krea 2.
 
 ## 0.99.0 - 13 December 2026
 - New: an opt-in tick in SMACLE Generate's Model card, "Fill in the advised quality prompts when I switch model type"
