@@ -128,6 +128,11 @@ image-to-image in Inference.
 ## If something goes wrong
 
 - The black window and `terminal.txt` (next to the program) say what SMACLE did. Prompts are never written there.
+- Once ComfyUI answers after a start or a restart, the log has one line that begins "ComfyUI on instance ... is up:".
+  It ends with the SMACLE version and two short codes, for example `(file d6b3500b, pages bde192c5)`. The codes are
+  a fingerprint of the two program files (`smacle.py` and `smacle_pages.py`) that are really running, so a report
+  shows which copy was used, also when an old file was left in place by mistake. Nothing is sent anywhere. When you
+  report a problem, paste that line.
 - Want to see more? At the bottom of the main screen, under **Advanced**, **Open the logs** shows every log on one
   page, each in its own box: SMACLE on this PC, and ComfyUI, the services and the start of the instance. Tokens
   are hidden there, and so are your prompts.

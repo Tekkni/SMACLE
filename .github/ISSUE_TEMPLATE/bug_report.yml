@@ -37,8 +37,10 @@ body:
     attributes:
       label: Lines from terminal.txt
       description: |
-        Only the lines around the problem. SMACLE does not write keys or prompts there, but the log can hold instance
-        numbers, addresses and model names: read it first and remove what you do not want to share.
+        Only the lines around the problem, and the last line that contains "is up:" (it ends with the SMACLE version and
+        a short code for each program file, so we know which copy ran). SMACLE does not write keys or prompts there,
+        but the log can hold instance numbers, addresses and model names: read it first and remove what you do not want
+        to share.
       render: text
   - type: checkboxes
     id: checks
