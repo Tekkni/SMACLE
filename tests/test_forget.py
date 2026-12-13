@@ -113,4 +113,19 @@ check(kept["positive"] == sm.GEN_DEFAULTS["positive"] and kept["forget_prompt"] 
 check('id="forget_prompt"' in sm.GEN_PAGE and "forget_prompt: o.forget_prompt" in sm.GEN_PAGE
       and sm.GEN_DEFAULTS["forget_prompt"] is False,
       "the tick box is on the screen, off by default, and saved the moment it is clicked")
+# 0.98.4 (the author, 13 December 2026, CLAUDE.md rule 7): "nothing left on the rented machine" is an aim, not a
+# guarantee, so the screen and the log say SMACLE aims for it instead of stating it as a fact
+import inspect as _inspect
+_flat = lambda t: " ".join(t.split())
+_gen, _src = _flat(sm.GEN_PAGE), _inspect.getsource(sm.ui_gen_generate) if hasattr(sm, "ui_gen_generate") else ""
+_old = ["Straight to this PC.</b> Nothing is saved on the instance", "The image is only on this PC",
+        "Nothing of it was saved on the rented machine", "(nothing is saved on the instance)"]
+_new = ["Straight to this PC.</b> SMACLE aims to save nothing on the instance",
+        "SMACLE aimed to leave nothing of it on the rented machine", "(SMACLE aims to save nothing on the instance)"]
+check(not [o for o in _old if o in _gen] and all(n in _gen for n in _new),
+      "Generate's screen says SMACLE aims to keep images off the instance, not that nothing is ever there: "
+      "old %s, missing %s" % ([o for o in _old if o in _gen], [n for n in _new if n not in _gen]))
+_all = _inspect.getsource(sm)
+check("images straight to this PC, nothing saved on the instance" not in _all and "images straight to this PC (aim: nothing saved on the instance)" in _all,
+      "the log line for a batch says the same as an aim")
 finish()

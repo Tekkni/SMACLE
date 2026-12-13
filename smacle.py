@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.98.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.98.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3268,7 +3268,7 @@ def ui_gen_start(o):
         seed = (fixed + i) if fixed >= 0 else secrets.randbelow(2 ** 48)
         ids.append(_queue_job(o, seed, i + 1))
     print("Generate: %d job(s) sent to ComfyUI (model %s; %s)." % (
-        len(ids), o["model"], "images straight to this PC, nothing saved on the instance" if o.get("ws_save")
+        len(ids), o["model"], "images straight to this PC (aim: nothing saved on the instance)" if o.get("ws_save")
         else "saved on the instance, then copied to this PC"))
     return {"queued": len(ids)}
 

@@ -1099,8 +1099,8 @@ GEN_PAGE = r"""<!doctype html>
       <section class="card">
         <h2>Where your images go</h2>
         <div class="saveway" id="ws-save-row">
-          <label><input type="radio" name="saveway" id="ws_save"><span><b>Straight to this PC.</b> Nothing is saved on the
-            instance; ComfyUI sends the finished image back like a preview, and SMACLE writes the workflow into it.</span></label>
+          <label><input type="radio" name="saveway" id="ws_save"><span><b>Straight to this PC.</b> SMACLE aims to save nothing
+            on the instance; ComfyUI sends the finished image back like a preview, and SMACLE writes the workflow into it.</span></label>
           <label><input type="radio" name="saveway" id="ws_save_off"><span><b>Via the instance.</b> ComfyUI saves the image
             there first; SMACLE copies it here and removes it there right away. A fallback, for when sending straight
             here does not work.</span></label>
@@ -1226,8 +1226,8 @@ function showUnwanted() {
   const box = document.getElementById("notice-unwanted");
   box.innerHTML = settings().ws_save
     ? "<b>Only for images made in SMACLE Generate with \"Straight to this PC\".</b><br>Got an image you did not want? " +
-      "No harm done. What you type as a prompt is never written to SMACLE's log. The image is only on this PC: delete " +
-      "it and it is gone. Nothing of it was saved on the rented machine."
+      "No harm done. What you type as a prompt is never written to SMACLE's log. Just delete it on this PC; " +
+      "SMACLE aimed to leave nothing of it on the rented machine."
     : "<b>Only for images made in SMACLE Generate.</b><br>With \"Via the instance\", an image passes through the " +
       "rented machine first; SMACLE Generate removes it there after bringing it home. What you type as a prompt is " +
       "never written to SMACLE's log.";
@@ -2124,7 +2124,7 @@ async function poll() {
   document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";
   document.getElementById("status").innerHTML = st.error ? '<span class="bad">' + esc(st.error) + "</span>"
     : st.running ? "Generating" + (st.max ? ": step " + st.value + " of " + st.max : "…") + (st.jobs > 1 ? " · " + st.jobs + " runs to go" : "")
-    : (st.tunnel_ready ? "Ready. Images go " + (settings().ws_save ? "straight to this PC (nothing is saved on the instance)."
+    : (st.tunnel_ready ? "Ready. Images go " + (settings().ws_save ? "straight to this PC (SMACLE aims to save nothing on the instance)."
                                                  : "via the instance to this PC (copied here, then removed there).")
                        : "The tunnel is closed; open it on the main SMACLE screen.");
   document.getElementById("go").disabled = st.running || !st.tunnel_ready;
