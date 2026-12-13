@@ -116,7 +116,7 @@ def js_function(src, name):
 
 
 node = shutil.which("node")
-names = ["cpTarget", "cpRender", "cpApply"]
+names = ["cpTarget", "cpRender", "cpApply"] + (["cpModel"] if "function cpModel(" in G else [])
 if not node:
     print("     (skipped: node is not installed here, so the card's functions were not run)")
 elif not all(("function " + n + "(") in G for n in names):
@@ -193,4 +193,98 @@ console.log(JSON.stringify(out));
     fo = res.get("forget_on") or [False, ""]
     check(fo[0] is True and "Forget my prompts" in fo[1],
           "with 'Forget my prompts' on, the prompts tick is off, with the reason: %r" % (fo,))
+
+# 5. (the author, 13 December 2026) A model kept under "name:<file>" before its fingerprint was known stays findable
+# once its key is "fp:<sha256>": the page looks under the fingerprint first, then under the name; saving under the
+# fingerprint replaces the old name entry (also_forget, only that file's own "name:" key); Forget removes the one shown.
+sm.set_settings(checkpoint_presets={"types": {"Illustrious": {"values": {"steps": "20"}}},
+                                    "models": {"name:il.safetensors": {"values": {"steps": "30"}, "label": "il.safetensors"},
+                                               "name:other.safetensors": {"values": {"steps": "31"}, "label": "other.safetensors"}}})
+FP = "fp:" + "ab" * 32
+refused = []
+for extra in ({"also_forget": "fp:" + "cd" * 32}, {"also_forget": "name:other.safetensors"}, {"also_forget": "il.safetensors"},
+              {"also_forget": "name:il.safetensors", "key": "name:il.safetensors"}):
+    body = dict({"scope": "model", "key": FP, "label": "il.safetensors", "values": {"steps": "40"}}, **extra)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            sm.ui_preset_save(body)
+        refused.append(False)
+    except sm.UiError:
+        refused.append(True)
+    except Exception as err:
+        refused.append("error %s" % type(err).__name__)
+left = sm.checkpoint_presets()
+check(refused == [True, True, True, True] and "name:il.safetensors" in left["models"]
+      and "name:other.safetensors" in left["models"],
+      "also_forget is refused unless it is 'name:' plus this file's own name, with a save under a fingerprint: %r" % refused)
+with contextlib.redirect_stdout(io.StringIO()):
+    try:
+        sm.ui_preset_save({"scope": "model", "key": FP, "label": "il.safetensors", "values": {"steps": "40"},
+                           "also_forget": "name:il.safetensors"})
+    except sm.UiError:
+        pass
+left = sm.checkpoint_presets()
+check(sorted(left["models"]) == sorted([FP, "name:other.safetensors"]) and left["models"][FP]["values"]["steps"] == "40"
+      and left["types"] == {"Illustrious": {"values": {"steps": "20"}}},
+      "saving under the fingerprint replaces the old name entry of that file only; types and other models stay: %r"
+      % sorted(left["models"]))
+sm.set_settings(checkpoint_presets={"types": {}, "models": {}})
+
+if node and "function cpTarget(" in G:
+    names5 = [n for n in ("cpModel", "cpTarget", "cpRender", "cpApply", "cpSave", "cpForget") if ("function " + n + "(") in G]
+    const = G[G.index("const CP_NAMES"):]
+    code5 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names5)
+    harness5 = r"""
+const SRC = %s, FIELDS = %s, FP = "fp:" + "ab".repeat(32);
+function env(models) {
+  const ids = {model: "il.safetensors", sampler: "euler", scheduler: "normal", steps: "25", cfg: "5.5", clip_skip: "2",
+               width: "1024", height: "1024", scale: "1", positive: "p", negative: "n"};
+  const el = {}, calls = [];
+  for (const k of Object.keys(ids)) el[k] = {value: ids[k], tagName: "INPUT", dispatchEvent() {}};
+  for (const k of ["cp-line", "cp-apply", "cp-msg"]) el[k] = {innerHTML: ""};
+  for (const k of ["cp-save-type", "cp_prompts", "cp_scale", "forget_prompt"]) el[k] = {disabled: false, checked: false, title: ""};
+  const opts = {known: {"il.safetensors": {base: "Illustrious"}}, checkpoint_keys: {"il.safetensors": FP},
+                checkpoint_presets: {types: {}, models: models}, preset_keys: FIELDS};
+  const act = (name, body) => { calls.push([name, body]); return Promise.resolve({types: {}, models: {}}); };
+  const settings = () => Object.fromEntries(Object.keys(ids).map(k => [k, el[k].value]));
+  const document = {getElementById: id => el[id]};
+  const f = new Function("document", "opts", "rememberFields", "baseKey", "esc", "scaleText", "act", "settings", "say", "Event",
+    SRC + "\nreturn {cpTarget, cpRender, cpApply, cpSave, cpForget};");
+  const api = f(document, opts, () => {}, b => b, s => String(s), () => {}, act, settings, () => {}, function (t) { this.type = t; });
+  return {el, api, calls};
+}
+const OLD = {values: {steps: "30"}, label: "il.safetensors"}, NEW = {values: {steps: "40"}, label: "il.safetensors"};
+(async () => {
+  const out = {};
+  async function run(n, fn) { try { out[n] = await fn(); } catch (e) { out[n] = "error: " + e.message; } }
+  await run("name_only", async () => { const e = env({"name:il.safetensors": OLD}); const t = e.api.cpTarget(); e.api.cpRender();
+    const line = e.el["cp-line"].innerHTML, before = e.el.steps.value; e.api.cpApply("model");
+    return [t.nameKey, line.includes("found for this model"), before, e.el.steps.value]; });
+  await run("fp_wins", async () => { const e = env({"name:il.safetensors": OLD, [FP]: NEW}); e.api.cpRender(); e.api.cpApply("model");
+    return e.el.steps.value; });
+  await run("forget_shown", async () => { const e = env({"name:il.safetensors": OLD}); e.api.cpRender(); e.api.cpForget("model");
+    await null; return e.calls.map(c => [c[0], c[1].key]); });
+  await run("save_replaces", async () => { const e = env({"name:il.safetensors": OLD}); e.api.cpRender(); e.api.cpSave("model");
+    await null; return e.calls.map(c => [c[0], c[1].key, c[1].also_forget || null]); });
+  await run("save_plain", async () => { const e = env({}); e.api.cpRender(); e.api.cpSave("model");
+    await null; return e.calls.map(c => [c[0], c[1].key, c[1].also_forget || null]); });
+  console.log(JSON.stringify(out));
+})();
+""" % (json.dumps(code5), json.dumps(list(sm.PRESET_KEYS)))
+    f = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False)
+    f.write(harness5)
+    f.close()
+    r = subprocess.run([node, f.name], capture_output=True, text=True, timeout=60)
+    res = json.loads(r.stdout) if r.returncode == 0 else {"error": r.stderr[-400:]}
+    check(res.get("name_only") == ["name:il.safetensors", True, "25", "30"],
+          "an entry kept only under the file name is found while the key is the fingerprint, and Apply uses it: %r"
+          % res.get("name_only", res.get("error")))
+    check(res.get("fp_wins") == "40", "with both, the entry under the fingerprint wins: %r" % res.get("fp_wins"))
+    check(res.get("forget_shown") == [["preset-forget", "name:il.safetensors"]],
+          "Forget removes the entry that is shown (here the one under the file name): %r" % res.get("forget_shown"))
+    check(res.get("save_replaces") == [["preset-save", FP, "name:il.safetensors"]]
+          and res.get("save_plain") == [["preset-save", FP, None]],
+          "saving under the fingerprint asks to replace the old name entry, and only when there is one: %r %r"
+          % (res.get("save_replaces"), res.get("save_plain")))
+
 finish()

@@ -1814,11 +1814,19 @@ const CP_NAMES = { sampler: "sampler", scheduler: "scheduler", steps: "steps", c
 function cpTarget() {
   const name = document.getElementById("model").value, k = ((opts && opts.known) || {})[name];
   return { name: name, base: k && k.base ? (baseKey(k.base) || k.base) : null,
-           key: ((opts && opts.checkpoint_keys) || {})[name] || "name:" + name };
+           key: ((opts && opts.checkpoint_keys) || {})[name] || "name:" + name, nameKey: "name:" + name };
+}
+// the model's entry: under its fingerprint first, else under its file name (kept before the fingerprint was known);
+// found = the key it was found under, so Apply and Forget use the entry that is shown
+function cpModel(t) {
+  const models = (((opts && opts.checkpoint_presets) || {}).models) || {};
+  if (models[t.key]) return { entry: models[t.key], found: t.key };
+  if (t.key !== t.nameKey && models[t.nameKey]) return { entry: models[t.nameKey], found: t.nameKey };
+  return { entry: null, found: null };
 }
 function cpRender() {
   const t = cpTarget(), p = (opts && opts.checkpoint_presets) || {};
-  const m = (p.models || {})[t.key], ty = t.base ? (p.types || {})[t.base] : null;
+  const m = cpModel(t).entry, ty = t.base ? (p.types || {})[t.base] : null;
   const forget = document.getElementById("forget_prompt").checked, pr = document.getElementById("cp_prompts");
   pr.disabled = forget;
   pr.title = forget ? "Off while 'Forget my prompts' is ticked: your prompts are then never saved." : "";
@@ -1837,7 +1845,7 @@ function cpRender() {
 }
 function cpApply(scope) {
   const t = cpTarget(), p = (opts && opts.checkpoint_presets) || {};
-  const entry = scope === "model" ? (p.models || {})[t.key] : t.base ? (p.types || {})[t.base] : null;
+  const entry = scope === "model" ? cpModel(t).entry : t.base ? (p.types || {})[t.base] : null;
   const msg = document.getElementById("cp-msg");
   if (!entry || !entry.values) { msg.innerHTML = "Nothing saved there."; return; }
   const changed = [], missing = [];
@@ -1865,8 +1873,10 @@ function cpSave(scope) {
   const pr = document.getElementById("cp_prompts"), withPrompts = pr.checked && !pr.disabled;
   for (const k of (opts.preset_keys || []).concat(withScale ? ["scale"] : [], withPrompts ? ["positive", "negative"] : []))
     values[k] = o[k];
-  act("preset-save", { scope: scope, key: scope === "type" ? t.base : t.key, label: t.name, values: values,
-                       with_scale: withScale, with_prompts: withPrompts, forget_prompt: o.forget_prompt })
+  const body = { scope: scope, key: scope === "type" ? t.base : t.key, label: t.name, values: values,
+                 with_scale: withScale, with_prompts: withPrompts, forget_prompt: o.forget_prompt };
+  if (scope === "model" && t.key.startsWith("fp:") && cpModel(t).found === t.nameKey) body.also_forget = t.nameKey;
+  act("preset-save", body)
     .then(p => { opts.checkpoint_presets = p; cpRender();
       document.getElementById("cp-msg").innerHTML = "Saved for " + (scope === "type" ? "the model type " + esc(t.base) : "this model") +
         (withScale ? ", with Scale" : "") + (withPrompts ? ", with your prompts" : "") + "."; })
@@ -1874,7 +1884,7 @@ function cpSave(scope) {
 }
 function cpForget(scope) {
   const t = cpTarget();
-  act("preset-forget", { scope: scope, key: scope === "type" ? t.base : t.key })
+  act("preset-forget", { scope: scope, key: scope === "type" ? t.base : (cpModel(t).found || t.key) })
     .then(p => { opts.checkpoint_presets = p; cpRender();
       document.getElementById("cp-msg").innerHTML = "Forgot the saved settings for " + (scope === "type" ? esc(t.base) : "this model") + "."; })
     .catch(e => say(e.message, "bad"));

@@ -2609,11 +2609,19 @@ def ui_preset_save(body):
     entry = {"values": kept}
     if group == "models":
         entry["label"] = str(body.get("label") or "")[:300]
+    # a model kept under its file name before its fingerprint was known: saving under the fingerprint replaces that
+    # entry. Only that file's own "name:" key, only with a save under "fp:"; anything else is refused.
+    also = body.get("also_forget")
+    if also is not None and not (group == "models" and key.startswith("fp:") and entry.get("label")
+                                 and also == "name:" + entry["label"]):
+        raise UiError("Only this model's own earlier entry can be replaced; nothing was saved.")
     with changing_settings() as settings:
         presets = settings.setdefault("checkpoint_presets", {})
         presets.setdefault("types", {})
         presets.setdefault("models", {})
         presets[group][key] = entry
+        if also:
+            presets["models"].pop(also, None)
     return checkpoint_presets()
 
 
