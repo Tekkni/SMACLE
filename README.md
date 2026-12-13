@@ -207,8 +207,12 @@ exists yet; it was only seen through the stand-in that was removed in 0.98.0); t
 - What SMACLE tells another site about you is kept to what a feature needs. Checkpoints it does not know are looked
   up at Civitai by a fingerprint of the file, without your Civitai token (only when Civitai does not know a file
   that way is it asked again with the token); this can be switched off in the main screen, under Models.
-- Assume good will: a model takes text literally and people make mistakes. Images stay on the user's own PC,
-  as few copies as possible; an unwanted result is simply deleted.
+- Assume good will: a model takes text literally and people make mistakes; an unwanted result is simply deleted.
+- **An aim, not a guarantee:** images stay on the user's own PC, as few copies as possible, and nothing of them is left on
+  the rented machine. That is what SMACLE is built for, and what it does in the author's tests, but a mistake in the code,
+  something we missed or a leftover temporary file can break it. There is a known case: the input images that
+  Stability Matrix's Inference uploads stay on the instance (`docs/DEVELOPER_BRIEF.md`, B13). If it matters to you, look
+  at the instance's folders yourself.
 
 ## For the developers: where to start
 

@@ -42,7 +42,8 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    setting itself up, and keeps checking.
 2. Press **Open SMACLE Generate**. Choose a model, type a prompt, press **Generate**. A live preview appears.
 3. Your images come straight to your PC (folder `Pictures\SMACLE`; change it under **Where your images go** in
-   SMACLE Generate). Nothing is left on the instance. If sending straight here ever fails, choose **Via the instance**
+   SMACLE Generate). SMACLE aims to leave nothing on the instance (in the author's tests ComfyUI's output folder stayed
+   empty, but a mistake or a leftover temporary file is possible). If sending straight here ever fails, choose **Via the instance**
    there: the image is then saved on the instance first, copied here and removed there.
    For finer detail, set **Hires fix** (under Size) to 1 or 2 passes: the image is enlarged and painted again at the
    bigger size. Every pass takes extra GPU time; the card shows the size it gives.

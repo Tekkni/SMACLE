@@ -13,7 +13,7 @@ SMACLE is written with an AI assistant (Claude) under the direction of its autho
 - ComfyUI on the instance is never exposed to the internet (it has no authentication). All traffic goes through a private SSH tunnel; ComfyUI listens on 127.0.0.1 there.
 - Design rule: end users never need cmd or a terminal. The `smacle` CLI is a development and testing harness only; everything a user needs is in a GUI.
 - Renting is done by hand on the Vast.ai website. SMACLE never rents; if renting is ever added, it must never be automatic.
-- Assume good will. There is intent and there is human error: a model takes text literally, and negative prompts, LoRAs and embeddings never give full control. So what users type is never logged or exported, images stay on the user's own PC only (as few copies as possible, nothing left on the rented host), and an unwanted result is simply deleted with nothing kept elsewhere.
+- Assume good will. There is intent and there is human error: a model takes text literally, and negative prompts, LoRAs and embeddings never give full control. So what users type is never logged or exported, the aim is that images stay on the user's own PC only (as few copies as possible, nothing left on the rented host) and that an unwanted result is simply deleted with nothing kept elsewhere. It is an aim, not a guarantee: a mistake in the code, something missed or a leftover temporary file can break it (the author, 13 December 2026).
 - Transparency rather than perfection: costs and risks are shown (GPU while running, storage always, bandwidth per GB), the user stays responsible. A disclaimer is accepted once at first start and stays at the bottom of every page.
 
 ## Architecture
@@ -390,7 +390,7 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     the stand-in): an inpaint and Wan 2.2 image-to-video from Inference both worked on Vast.ai's template. Not yet in
     a released version of Stability Matrix.
 13. **Input images left on the instance.** What Inference uploads stays in the instance's `input/Inference/` after
-    the job; SMACLE's clean-up only covers `temp`. That goes against "nothing left on the rented machine" (README,
+    the job; SMACLE's clean-up only covers `temp`. That goes against the aim "nothing left on the rented machine" (README,
     rules). ComfyUI has no call to delete an input file (SOURCE_REFERENCES 52), so Stability Matrix cannot remove its
     uploads through ComfyUI; SMACLE's package-mode clean-up could take `input/Inference/` too. To be decided
     with the developers (the author, 29 November 2026).
