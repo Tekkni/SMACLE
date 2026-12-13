@@ -594,7 +594,7 @@ Before a public release (the author, 21 Nov 2026), in this order:
   suggestions for the package (self-sufficient package mode, `SMACLE_HOME`, a `package` subcommand): parked by the
   author on 3 Dec, as they only make sense once the real package exists.
   The number format of Stability Matrix's `parameters` text (SOURCE_REFERENCES 55) is now B14 in the brief.
-- Dropped as a condition (the author, 13 December 2026): the whole of GETTING_STARTED once on a clean Windows PC. The repository is public, and feedback from first users weighs more. It is still a known gap: GETTING_STARTED was never followed end to end on a clean Windows PC, so say so when asked.
+- Dropped as a condition (the author, 13 December 2026): the whole of GETTING_STARTED once on a clean Windows PC. The repository is public, and feedback from first users weighs more. It is still a known gap: GETTING_STARTED was never followed end to end on a clean Windows PC, so say so when asked. Seen on 13 December 2026, by the author in Windows Sandbox (a clean Windows; screenshots, the assistant did not run it): steps 1 and 2 up to the screen opening (Python from python.org's classic installer with the PATH tick, the 0.99.2 source zip, `smacle.bat`, the disclaimer window); OpenSSH Client needed no action there. Not seen: steps 3 to 5 (renting, tunnel, a first image), and which Windows version the sandbox ran.
 - The repository goes public with a 0.98.x version (the author, 12 December 2026); 1.0.0 comes later and is his decision.
 
 Downloads (0.72.0): before a download, Civitai's SHA256 of the file is compared with the fingerprint of what is on
