@@ -75,4 +75,127 @@ check("for Anima: Anima's own checkpoint" not in G
       and "<b>Tip:</b> tick the base model as well, as a reference, and use the base model's settings above." in G,
       "the general tip names no base model; the block per base model has the specifics")
 
+# 6. 0.99.0 (the author, 13 December 2026). A. All-in-one files carry their own text encoder and VAE: no suggestions, a
+# calm note. B. An opt-in tick fills the visible prompt boxes with the advised quality prompts when the base model changes
+# (the user's own choice; nothing is added when a job is sent, nothing is logged).
+import inspect
+import json
+import shutil
+import subprocess
+import tempfile
+pattern = getattr(sm, "AIO_PATTERN", None)
+is_aio = getattr(sm, "is_aio", lambda *n: None)
+yes = ["z-image-turbo-bf16-aio.safetensors", "ANIMA-V1-Turbo-AIO_V5.safetensors", "Z-Image-Turbo/Base-AIO - v1",
+       "model all-in-one v2", "All_In_One.safetensors", "aio.safetensors", "x all in one"]
+no = ["Illustrious-XL-v1.0.safetensors", "v6.safetensors", "radiocaio.safetensors", "aioli-mix.safetensors",
+      "naiomi.safetensors", "allinone.safetensors", "", None]
+check(pattern and [n for n in yes if not is_aio(n)] == [] and [n for n in no if is_aio(n)] == []
+      and is_aio("v6.safetensors", "Z-Image-Turbo/Base-AIO - fp8"),
+      "an all-in-one file is recognised by its file name or its Civitai name ('aio' as a word, or all-in-one); "
+      "'aio' inside another word is not: wrongly no %s, wrongly yes %s"
+      % ([n for n in yes if not is_aio(n)], [n for n in no if is_aio(n)]))
+check("This looks like an all-in-one file: it should carry its own text encoder and VAE, so leave both on "
+      "'From the checkpoint'." in G
+      and "(An all-in-one file has them built in: then leave both on 'From the checkpoint'.)" in G
+      and "function isAio" in G and "aio_pattern" in G,
+      "the page: a calm note for an all-in-one file, and the amber note says what to do with one")
+
+table = getattr(sm, "QUALITY_PROMPTS", {})
+shape = all(set(table.get(b, {})) >= {"src", "positive", "negative", "positive_from", "negative_from"}
+            and table[b]["src"].startswith("https://") and table[b]["positive_from"] and table[b]["negative_from"]
+            and all(table[b][k] is None or isinstance(table[b][k], str) for k in ("positive", "negative")) for b in SIX)
+check(sorted(table) == sorted(SIX) and shape,
+      "advised quality prompts for the six base models, each with its source and where each part comes from")
+noob = (table.get("NoobAI") or {}).get("negative") or ""
+want = ["nsfw", "worst quality", "old", "early", "low quality", "lowres", "signature", "username", "logo", "bad hands",
+        "mutated hands", "mammal", "anthro", "furry", "ambiguous form", "feral", "semi-anthro"]
+check([t.strip() for t in noob.split(",")] == want,
+      "NoobAI's negative prompt is the card's 17 terms in its order: %r" % noob)
+expect = {"Illustrious": ("masterpiece, best quality, good quality,", None),
+          "Anima": (sm.COMPARE_TEST_HEAD.strip(), "worst quality, low quality, score_1, score_2, score_3, artist name, "
+                    "blurry, jpeg artifacts, chromatic aberration"),
+          "Pony": ("score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up,", ""),
+          "NoobAI": ("masterpiece, best quality, newest, absurdres, highres, safe,", ", ".join(want)),
+          "Krea 2": (None, None), "MOSS Image": (None, "")}
+check({b: (table.get(b, {}).get("positive"), table.get(b, {}).get("negative")) for b in SIX} == expect
+      and table.get("Anima", {}).get("negative", "") in " ".join(tips["Anima"]["lines"]),
+      "each base model's advice is what its card says (none, empty or the text), Anima's negative as in its tip")
+ui = sm.ui_gen_options.__code__.co_names
+check({"QUALITY_PROMPTS", "AIO_PATTERN"} <= set(ui) and "quality_prompts" in inspect.getsource(sm.ui_gen_options)
+      and "prompt_defaults" in inspect.getsource(sm.ui_gen_options),
+      "the page gets the advice, the all-in-one pattern and the default prompts with its other options")
+
+# the two ticks: off and on by default, kept like the other settings, only real true / false accepted
+check(sm.GEN_DEFAULTS.get("auto_prompts") is False and sm.GEN_DEFAULTS.get("auto_prompts_before") is True,
+      "the tick is off by default; 'before my own text' is on by default")
+sm.ui_gen_remember({"auto_prompts": True, "auto_prompts_before": False})
+kept = sm.load_settings().get("generate", {})
+sm.ui_gen_remember({"auto_prompts": "yes", "auto_prompts_before": 1})
+kept2 = sm.load_settings().get("generate", {})
+check(kept.get("auto_prompts") is True and kept.get("auto_prompts_before") is False
+      and kept2.get("auto_prompts") is True and kept2.get("auto_prompts_before") is False,
+      "the ticks are remembered, and anything but true or false is refused: %r %r" % (kept, kept2))
+sm.ui_gen_remember({"auto_prompts": False, "auto_prompts_before": True})
+check('id="auto_prompts"' in G and 'id="auto_prompts_before"' in G and 'id="qp-line"' in G
+      and "Fill in the advised quality prompts when I switch model type" in G
+      and "Put them before my own text, with an empty line after them" in G
+      and "auto_prompts: document.getElementById(\"auto_prompts\").checked" in G,
+      "the two ticks and the line about the advice are on the screen, and they are sent with the other settings")
+# rule 5: the advice is shipped text; nothing at send time, in the workflow or in a log uses it
+send = "".join(inspect.getsource(f) for f in (sm.build_graph, sm._queue_job, sm.ui_gen_start, sm._speed_spec,
+                                               sm._speed_line, sm._prompt_request))
+check(not any(w in send for w in ("QUALITY_PROMPTS", "auto_prompts", "quality_prompts")),
+      "nothing at send time, in the workflow or in the speed line uses the advice or the ticks (rule 5)")
+
+# the fill logic, run in node without a page: one pure function, qpFill(box, lastBlock, advice, before, default)
+def js_function(src, name):
+    i = src.index("function " + name + "(")
+    depth, j = 0, src.index("{", i)
+    for k in range(j, len(src)):
+        depth += {"{": 1, "}": -1}.get(src[k], 0)
+        if depth == 0:
+            return src[i:k + 1]
+
+
+node = shutil.which("node")
+if not node:
+    print("     (skipped: node is not installed here, so the fill logic was not run)")
+elif "function qpFill(" not in G or "function isAio(" not in G:
+    check(False, "the page has qpFill and isAio to run in node")
+else:
+    D = "masterpiece, best quality, "
+    A, B = "best quality, score_7, newest, safe,", "masterpiece, best quality, good quality,"
+    cases = [
+        ["", None, A, True, D], [D, None, A, True, D], ["a cat", None, A, True, D], ["a cat", None, A, False, D],
+        [A + "\n\na cat", A, B, True, D], [B + "\n\na cat", B, A, True, D], [A + "\n\na cat", None, A, True, D],
+        ["a cat", None, None, True, D], [A + "\n\na cat", A, "", True, D], ["a cat", None, "", True, D],
+        [D, None, "", True, D], ["best quality, newest\n\na cat", A, B, True, D], [A, A, B, False, D],
+        [A + "\n\na cat", A, B, False, D]]
+    script = ("const opts = {aio_pattern: %s};\n%s\n%s\nconsole.log(JSON.stringify({fill: %s.map(c => qpFill(...c)), "
+              "aio: [isAio('z-aio.safetensors'), isAio('radiocaio.safetensors'), isAio('x', 'Base-AIO - v1')]}));"
+              % (json.dumps(pattern), js_function(G, "qpFill"), js_function(G, "isAio"), json.dumps(cases)))
+    f = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False)
+    f.write(script)
+    f.close()
+    r = subprocess.run([node, f.name], capture_output=True, text=True, timeout=60)
+    out = json.loads(r.stdout) if r.returncode == 0 else {"fill": [], "aio": [], "error": r.stderr[-300:]}
+    got = [(x["text"], x["block"]) for x in out["fill"]] or [None] * len(cases)
+    want = [(A, A), (A, A), (A + "\n\na cat", A), ("a cat", None),
+            (B + "\n\na cat", B), (A + "\n\na cat", A), (A + "\n\na cat", A),
+            ("a cat", None), ("a cat", None), ("a cat", None),
+            ("", None), (B + "\n\nbest quality, newest\n\na cat", B), (B, B),
+            (B + "\n\na cat", B)]
+    names = ["empty box", "default box", "own text, before on", "own text, before off (left alone)",
+             "switch A to B", "and back to A", "the same block already there (a reload): not added twice",
+             "no advice: left alone", "empty advice: only the block goes", "empty advice: own text stays",
+             "empty advice: the default is cleared", "a block the user edited stays as their text", "before off: block swapped",
+             "before off: block swapped, own text kept"]
+    bad = [names[i] for i in range(len(cases)) if i >= len(got) or got[i] != want[i]]
+    check(not bad and out["aio"] == [True, False, True],
+          "the fill logic (run in node): %s%s" % ("all %d cases right" % len(cases) if not bad else "wrong: %s" % bad,
+                                                  "" if out["aio"] == [True, False, True] else "; isAio %r" % out.get("aio")))
+    kinds = [x["did"] for x in out["fill"]]
+    check(kinds[3] == "kept" and kinds[7] == "none" and kinds[8] == "cleared" and kinds[0] == "filled",
+          "it says what it did (filled, left alone, cleared, nothing), for the status line: %r" % kinds)
+
 finish()

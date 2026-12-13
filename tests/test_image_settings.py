@@ -391,6 +391,11 @@ g = sm.load_settings()["generate"]
 check(g["positive"] == sm.GEN_DEFAULTS["positive"] and g["negative"] == sm.GEN_DEFAULTS["negative"],
       "with \"Forget my prompts\" ticked the prompts are not kept, as with Generate")
 G = sm.GEN_PAGE
-check("gen-remember" in sm.UI_ACTIONS and G.count("rememberFields();") == 2 and "if (filled.length) rememberFields();" in G,
+# (0.99.0: the advised-prompt ticks call it too, so the two places are named instead of counted)
+def _body(name):
+    k = G.index("function " + name + "(")
+    return G[k:G.index("\nfunction ", k + 1)]
+check("gen-remember" in sm.UI_ACTIONS and "rememberFields();" in _body("applyImport")
+      and "if (filled.length) rememberFields();" in _body("useExampleSettings"),
       "the screen keeps the fields after an image filled them and after Use these settings")
 finish()

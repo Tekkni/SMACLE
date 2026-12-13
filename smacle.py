@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.98.5"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "0.99.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2448,6 +2448,9 @@ GEN_DEFAULTS = {
     "width": 832, "height": 1216, "seed": -1, "batch_size": 1, "batch_count": 1, "clip_skip": 2,
     "text_encoder": "", "te_type": "", "vae": "", "ws_save": True, "upscaler": "", "keep_meta": True,
     "forget_prompt": False,    # 0.75.0: the prompt is not kept in the settings file
+    # 0.99.0 (the author, 13 Dec 2026): on the user's tick, the advised quality prompts are filled into the boxes on the
+    # screen when the base model changes (QUALITY_PROMPTS); "before" puts them in front of the user's own text
+    "auto_prompts": False, "auto_prompts_before": True,
     "scale": 1.0,              # 0.80.0: the size times this, the ratio kept (1 to 2)
     # 0.82.0: hires fix, 0, 1 or 2 passes; per pass an upscale model ("" = plainly), "upscale by", denoise, and steps
     # and CFG ("" = the same as the first pass)
@@ -2534,6 +2537,10 @@ def ui_gen_options():
             "turbo_words": list(TURBO_WORDS),
             "compare_head": COMPARE_TEST_HEAD, "compare_prefixes": COMPARE_TEST_PREFIX, "compare_tips": COMPARE_TIPS,
             "compare_tip_neutral": COMPARE_TIP_NEUTRAL,
+            # 0.99.0: the advice for the opt-in tick, the all-in-one pattern, and the shipped default prompts (a box
+            # that still holds one of those counts as the user's own text being absent)
+            "quality_prompts": QUALITY_PROMPTS, "aio_pattern": AIO_PATTERN,
+            "prompt_defaults": {"positive": GEN_DEFAULTS["positive"], "negative": GEN_DEFAULTS["negative"]},
             "ws_save_available": _has_node("SaveImageWebsocket"), "folder": str(outputs_folder()),
             "default_folder": str(default_pictures_folder())}
 
@@ -3185,6 +3192,9 @@ def _gen_to_keep(gen):
     return gen
 
 
+GEN_BOOL_KEYS = ("auto_prompts", "auto_prompts_before")    # 0.99.0: kept only as a real true or false
+
+
 def ui_gen_remember(o):
     """0.88.2 (the author: settings from a dropped image were gone after a restart): keep Generate's fields as they
     are now, without generating. Until then only Generate saved them. The prompts follow "forget_prompt" as always."""
@@ -3196,6 +3206,8 @@ def ui_gen_remember(o):
             value = o[key]
             if isinstance(default, list):
                 ok = isinstance(value, list) and len(value) <= 20 and all(isinstance(x, (dict, str)) for x in value)
+            elif key in GEN_BOOL_KEYS:
+                ok = isinstance(value, bool)          # 0.99.0: only a real true or false
             else:
                 ok = isinstance(value, (str, int, float, bool)) and len(str(value)) <= 20000
             if ok:
@@ -3258,7 +3270,11 @@ def _queue_job(o, seed, n, cmp=None):
 def ui_gen_start(o):
     _check_gen_settings(o)
     _keep_prompts_out_of_log(o)
-    set_settings(generate=_gen_to_keep({k: o.get(k, v) for k, v in GEN_DEFAULTS.items()}))
+    keep = {k: o.get(k, v) for k, v in GEN_DEFAULTS.items()}
+    for key in GEN_BOOL_KEYS:                 # 0.99.0: a tick that is not a real true or false keeps what was kept
+        if not isinstance(keep[key], bool):
+            keep[key] = load_settings().get("generate", {}).get(key, GEN_DEFAULTS[key])
+    set_settings(generate=_gen_to_keep(keep))
     _ensure_ws()
     fixed = int(o.get("seed", -1))
     with _gen_lock:
@@ -3373,14 +3389,16 @@ def compare_test_text(name, base="Anima"):
 # 0.97.0: the Compare card's tips per base model, each from the model's card (src); what is not on the card is called
 # the community's or SMACLE's own. Anima's lines are the ones the card showed until 0.96.3. Shipped text, no user input.
 ANIMA_CARD = "https://huggingface.co/circlestone-labs/Anima"
+ANIMA_NEGATIVE = ("worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, "
+                  "chromatic aberration")     # Anima's model card
 COMPARE_TIPS = {
     "Anima": {"src": ANIMA_CARD, "lines": [
         "<b>Anima's model card:</b> sampler <b>er_sde</b>, <b>30 to 50</b> steps, CFG <b>4 to 5</b>, text encoder "
         "<b>qwen_3_06b_base</b>, VAE <b>qwen_image_vae</b>.<br><b>Scheduler: simple</b> (the card names none; comparisons of "
         "Anima checkpoints in the community use simple).",
         "<b>Negative prompt</b> from the model card (put it in the Negative prompt box yourself: SMACLE adds "
-        'nothing to a prompt; one click selects it all):<br><code style="user-select:all; overflow-wrap:anywhere">worst quality, '
-        "low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration</code>"]},
+        'nothing to a prompt; one click selects it all):<br><code style="user-select:all; overflow-wrap:anywhere">'
+        + ANIMA_NEGATIVE + "</code>"]},
     "Illustrious": {"src": "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0", "lines": [
         "<b>Illustrious's model card (v0.1):</b> sampler <b>Euler a</b>, <b>20 to 28</b> steps, CFG <b>5 to 7.5</b>. The card "
         "lists quality tags such as <b>masterpiece, best quality, good quality</b>; composition tags such as "
@@ -3409,6 +3427,42 @@ COMPARE_TIPS = {
         "<b>Not on the card:</b> the scheduler (<b>simple</b> is SMACLE's own choice) and the text encoder (the community "
         "uses <b>Qwen3.5 9B</b>, encoder type <b>moss</b>, VAE <b>flux2-vae</b>)."]},
 }
+# 0.99.0 (the author, 13 Dec 2026): the advised quality prompts per base model, for the opt-in tick in Generate's Model
+# card. Shipped text, from each model's card where it gives one (src); "from" says where each part comes from. None = no
+# advice (the box is left alone); "" = the card says the box stays empty. Only the page uses this, and only to fill the
+# boxes on the screen when the user ticked it: nothing is added when a job is sent, nothing is logged (rule 5).
+NOOBAI_NEGATIVE = ("nsfw, worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, "
+                   "mutated hands, mammal, anthro, furry, ambiguous form, feral, semi-anthro")    # NoobAI-XL 1.0's card
+QUALITY_PROMPTS = {
+    "Illustrious": {"src": COMPARE_TIPS["Illustrious"]["src"], "positive": COMPARE_TEST_PREFIX["Illustrious"].strip(),
+                    "positive_from": "the model card (v0.1; the card of v1.0 gives none)",
+                    "negative": None, "negative_from": "neither card gives one, so SMACLE's own default stays"},
+    "Anima": {"src": ANIMA_CARD, "positive": COMPARE_TEST_HEAD.strip(), "positive_from": "the model card",
+              "negative": ANIMA_NEGATIVE, "negative_from": "the model card"},
+    "Pony": {"src": COMPARE_TIPS["Pony"]["src"],
+             "positive": "score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up,",
+             "positive_from": "the model card", "negative": "",
+             "negative_from": "the model card: none needed in most cases"},
+    "NoobAI": {"src": COMPARE_TIPS["NoobAI"]["src"], "positive": COMPARE_TEST_PREFIX["NoobAI"].strip(),
+               "positive_from": "the model card (1.0)", "negative": NOOBAI_NEGATIVE,
+               "negative_from": "the model card (1.0)"},
+    "Krea 2": {"src": COMPARE_TIPS["Krea 2"]["src"], "positive": None,
+               "positive_from": "the model card: plain sentences, no quality tags",
+               "negative": None, "negative_from": "the model card names none"},
+    "MOSS Image": {"src": COMPARE_TIPS["MOSS Image"]["src"], "positive": None,
+                   "positive_from": "the model card: no quality tags", "negative": "",
+                   "negative_from": "the model card: empty by default"},
+}
+# 0.99.0: an all-in-one file (it carries its own text encoder and VAE) by its file name or Civitai name: "aio" as a word
+# of its own, or "all in one" with spaces, dashes or underscores. The same text works as a pattern in the page's script.
+AIO_PATTERN = r"(?:^|[^A-Za-z0-9])(?:aio|all[ _-]in[ _-]one)(?:[^A-Za-z0-9]|$)"
+
+
+def is_aio(*names):
+    """True when any of the names (file name, Civitai model name) marks an all-in-one file."""
+    return any(re.search(AIO_PATTERN, n, re.I) for n in names if n)
+
+
 COMPARE_TIP_NEUTRAL = ["SMACLE has no tips for this base model: check your model's page for its own settings and "
                        "negative prompt. The test prompts are used without a quality prefix."]
 _compare = {}

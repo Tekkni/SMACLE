@@ -968,6 +968,11 @@ GEN_PAGE = r"""<!doctype html>
         <div class="row"><label>VAE</label><select id="vae" class="grow"></select></div>
         <div class="muted">"From the checkpoint" works for most SD 1.5 / SDXL / Illustrious / Pony models. Anima, Flux,
           Z-Image and the like need their own text encoder (and often VAE).</div>
+        <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:8px 0 0"><input type="checkbox" id="auto_prompts" style="margin-top:3px" onchange="qpTicks()">
+          <span>Fill in the advised quality prompts when I switch model type</span></label>
+        <label class="muted" style="display:flex; gap:6px; align-items:flex-start; margin:2px 0 0 22px"><input type="checkbox" id="auto_prompts_before" style="margin-top:3px" onchange="qpTicks()">
+          <span>Put them before my own text, with an empty line after them</span></label>
+        <div id="qp-line" class="muted" style="font-size:12px; margin-top:2px"></div>
       </section>
       <section class="card">
         <h2>LoRAs</h2>
@@ -1508,6 +1513,8 @@ function settings() {
     ws_save: document.getElementById("ws_save").checked && !document.getElementById("ws_save").disabled,
     keep_meta: document.getElementById("keep_meta").checked,
     forget_prompt: document.getElementById("forget_prompt").checked,
+    auto_prompts: document.getElementById("auto_prompts").checked,
+    auto_prompts_before: document.getElementById("auto_prompts_before").checked,
     hires_passes: +v("hires_passes"),
     hires: [1, 2].map(i => ({ upscaler: v("hr" + i + "_upscaler"), factor: +v("hr" + i + "_factor"),
       denoise: +v("hr" + i + "_denoise"), steps: v("hr" + i + "_steps").trim(), cfg: v("hr" + i + "_cfg").trim() })),
@@ -1525,6 +1532,9 @@ async function load() {
   fillUpscalers("");                         // upscaling starts at "none" every time (the author's choice)
   document.getElementById("keep_meta").checked = s.keep_meta !== false;
   document.getElementById("forget_prompt").checked = !!s.forget_prompt;
+  document.getElementById("auto_prompts").checked = s.auto_prompts === true;
+  document.getElementById("auto_prompts_before").checked = s.auto_prompts_before !== false;
+  document.getElementById("auto_prompts_before").disabled = s.auto_prompts !== true;
   fill("te_type", opts.te_types, s.te_type);
   for (const id of ["ws_save", "ws_save_off", "keep_meta", "forget_prompt"])
     document.getElementById(id).onchange = () => { const o = settings();
@@ -1551,6 +1561,7 @@ async function load() {
   scaleText();
   document.getElementById("loras").innerHTML = "";
   (s.loras || []).forEach(l => addLora(l.name, l.weight));
+  qpLoaded = true; modelInfo();              // 0.99.0: the prompt boxes are filled in now, so the advice may follow
   poll();
 }
 async function reloadLists(quiet) {
@@ -1643,6 +1654,75 @@ function fillOpt(id, list, value) {
 function teTypeRow() {
   document.getElementById("te-type-row").style.display = document.getElementById("text_encoder").value ? "flex" : "none";
 }
+// 0.99.0: an all-in-one file carries its own text encoder and VAE (its file name or Civitai name says so; the pattern
+// comes from SMACLE, AIO_PATTERN)
+function isAio(...names) {
+  const re = new RegExp((opts && opts.aio_pattern) || "(?!)", "i");
+  return names.some(n => !!n && re.test(n));
+}
+// 0.99.0 (the author's design): on the user's tick, the advised quality prompts go into the boxes on the screen when
+// the base model changes. Only the boxes are changed, where the user sees it; nothing is added when a job is sent and
+// nothing is logged. qpFill is the whole rule for one box: box = its text now, last = the block put there before,
+// advice = the new block (null: no advice, leave the box; "": the card says empty), before = "put them before my own
+// text", deflt = SMACLE's shipped default prompt. Our own block is recognised at the start of the box (with the empty
+// line after it), so switching back and forth never stacks; a block the user edited counts as the user's text.
+function qpFill(box, last, advice, before, deflt) {
+  box = box || "";
+  if (advice === null || advice === undefined) return { text: box, block: last, did: "none" };
+  const isDefault = t => !t.trim() || (!!deflt && t.trim() === deflt.trim());
+  let user = box, ours = false;
+  for (const b of [last, advice]) {
+    if (!b || ours) continue;
+    if (user === b) { user = ""; ours = true; }
+    else if (user.startsWith(b + "\n\n")) { user = user.slice(b.length + 2); ours = true; }
+  }
+  if (advice === "") {
+    if (ours) return { text: user, block: null, did: "cleared" };          // only our own block goes
+    if (isDefault(box)) return { text: "", block: null, did: box ? "cleared" : "none" };
+    return { text: box, block: last, did: "kept" };
+  }
+  if (ours) return { text: user.trim() ? advice + "\n\n" + user : advice, block: advice, did: "filled" };
+  if (isDefault(box)) return { text: advice, block: advice, did: "filled" };
+  if (before) return { text: advice + "\n\n" + box, block: advice, did: "filled" };
+  return { text: box, block: last, did: "kept" };
+}
+const AIO_NOTE = "This looks like an all-in-one file: it should carry its own text encoder and VAE, so leave both on 'From the checkpoint'.";
+const OWN_FLOW_NOTE = "This type needs its own text encoder (and often VAE): choose them below. (An all-in-one file has them built in: then leave both on 'From the checkpoint'.)";
+let qpLoaded = false, qpBase, qpLast = { positive: null, negative: null };
+function qpTicks() {
+  document.getElementById("auto_prompts_before").disabled = !document.getElementById("auto_prompts").checked;
+  rememberFields();
+}
+// the line under the ticks: what is advised for this base model and where it comes from (shipped text only)
+function qpLine(key) {
+  const el = document.getElementById("qp-line"), a = key && ((opts && opts.quality_prompts) || {})[key];
+  if (!a) { el.innerHTML = key ? "No advised quality prompts for this base model." : ""; return; }
+  const part = (label, text, from) => label + ": " + (text === null ? "none advised" : text === "" ? "leave it empty" :
+    "<code>" + esc(text) + "</code>") + " (" + esc(from) + ")";
+  el.innerHTML = "Advised for <b>" + esc(key) + "</b>: " + part("prompt", a.positive, a.positive_from) + "; " +
+    part("negative", a.negative, a.negative_from) + ' &middot; <a href="' + esc(a.src) + '" target="_blank" rel="noopener">model card &#8599;</a>';
+}
+// called with the base model of the chosen checkpoint; acts only when that base differs from the one before
+function qpMaybe(base) {
+  const key = base ? (baseKey(base) || base) : null;
+  qpLine(key);
+  if (!qpLoaded || !key || key === qpBase) return;
+  qpBase = key;
+  const a = ((opts && opts.quality_prompts) || {})[key];
+  if (!document.getElementById("auto_prompts").checked || !a) return;
+  const before = document.getElementById("auto_prompts_before").checked, done = [];
+  const defs = (opts && opts.prompt_defaults) || {};
+  for (const [id, name] of [["positive", "prompt"], ["negative", "negative prompt"]]) {
+    const el = document.getElementById(id), r = qpFill(el.value, qpLast[id], a[id], before, defs[id]);
+    if (r.text !== el.value) el.value = r.text;
+    qpLast[id] = r.block;
+    if (r.did === "filled") done.push("filled in the " + name);
+    else if (r.did === "cleared") done.push("emptied the " + name + " (the card advises none)");
+    else if (r.did === "kept") done.push("left your " + name + " alone");
+  }
+  if (done.some(d => !d.startsWith("left"))) rememberFields();
+  say("Advised quality prompts for " + key + ": " + (done.length ? done.join("; ") : "nothing to fill in") + ".", "ok");
+}
 // For models that need their own text encoder: pick likely files and encoder type, if nothing is chosen yet.
 function suggestParts(base) {
   if (!base) return;
@@ -1673,13 +1753,16 @@ function modelInfo() {
   if (cmpTipBase === null && box && box.open && opts) compareOpen();   // 0.97.0: the Compare tips follow the model
   if (!k) {
     el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
+    qpMaybe(null);
     return;
   }
   const own = k.base && NEEDS_OWN_FLOW.some(x => k.base.startsWith(x));
-  if (own) suggestParts(k.base);
+  const aio = own && isAio(name, k.name);     // 0.99.0: an all-in-one file brings its own; nothing is suggested
+  if (own && !aio) suggestParts(k.base);
   el.innerHTML = "Base model: <b>" + esc(k.base || "unknown") + "</b>" +
     (k.page ? ' &middot; <a href="' + esc(k.page) + '" target="_blank">' + esc(k.name) + " &#8599;</a>" : " &middot; " + esc(k.name || "")) +
-    (own ? '<br><span class="warn">This type needs its own text encoder (and often VAE): choose them below.</span>' : "");
+    (aio ? "<br>" + AIO_NOTE : own ? '<br><span class="warn">' + OWN_FLOW_NOTE + "</span>" : "");
+  qpMaybe(k.base);
 }
 async function identify() {
   const el = document.getElementById("model-info");
