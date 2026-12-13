@@ -439,8 +439,10 @@ included; none needs picking up at once.
   (the default is x1.00, `gen-remember`), the size shown above it is the typed 1024 x 1024 and the real size is only in the
   small text beside the slider, and the warning about repeating things shows only above x1.5 (`s > 1.5` in `scaleText`), not
   at exactly x1.50. Whether the scale caused the picture was not yet tried (the test: Scale back to x1.00, same prompt).
-  Better: make the real size and a leftover Scale (not x1.00) more visible, and warn at x1.5 as well, or per base model
-  (SDXL-type models repeat things sooner than models made for bigger sizes). The author, 13 Dec, afterwards: it was the Scale
+  Better: make the real size and a leftover Scale (not x1.00) more visible, and warn at x1.5 as well. A warning per base
+  model needs care: the card of Illustrious XL 1.0 claims a native 1536 x 1536 (SOURCE_REFERENCES 96, a claim of the
+  makers, not tried), so "SDXL-type models repeat things above 1024" is not established for that checkpoint; the
+  author's before and after was one picture each, and what else changed between them was not checked. The author, 13 Dec, afterwards: it was the Scale
   (he tried it at x1.00 and says so; the assistant did not see the second picture). Decided: when the model is
   changed, do not reset the Scale; only notify, visibly ("we change nothing, we notify").
 - The amber note "This type needs its own text encoder (and often VAE): choose them below." shows for a Z-Image all-in-one
