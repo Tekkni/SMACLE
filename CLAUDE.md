@@ -90,6 +90,11 @@ unnecessary). Do not build anything for it or assume it.
   it is about. File names stay fixed; no version in a file name (that was the rule until 0.47.1).
   The assistant's session cannot create tags (pushing a tag and the refs API are refused); the author makes them
   on GitHub under Releases, "Draft a new release", new tag `<version>` on `main`.
+  The release form only offers `main` and a short list of recent commits as the target, so tag when a version is pushed,
+  one version per push where you can. When several versions were pushed together (13 December 2026: 0.98.5 to 0.99.2,
+  where the older commits were not offered), the coding assistant pushes a temporary branch `release-<version>` at each
+  release commit (the commit that holds the version's code and its changelog entry), the author picks that branch as the
+  target, and the branch is deleted once the release exists (the author, 13 December 2026).
   With every new tag the assistant gives the author release notes to paste into the release's description (English,
   short: New / Changed, the number of checks, a pointer to CHANGELOG.md); otherwise the release only shows the
   commit's first line (the author, 17 November 2026).
