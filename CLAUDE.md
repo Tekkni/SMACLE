@@ -36,7 +36,9 @@ unnecessary). Do not build anything for it or assume it.
 3. SMACLE never rents an instance. Never automate renting.
 4. ComfyUI on the instance listens on 127.0.0.1 only; all traffic goes through the SSH tunnel.
 5. What a user types as a prompt is never written to the log, the notes, an export or this file. Default helper
-   prompts may ship. Nothing is injected into a prompt; a workflow is never changed silently in transit.
+   prompts may ship. Nothing is injected into a prompt; a workflow is never changed silently in transit. What a user
+   switches on to have filled into the visible prompt boxes is not injection (the author, 13 December 2026: there the
+   user chooses it): the opt-in advised quality prompts (0.99.0) fill the boxes on the screen only, never at send time.
 6. End users never need a terminal. The command line of the script is for testing only.
 7. Assume good will: a model takes text literally and people make mistakes; an unwanted image is simply deleted.
    - Images stay on the user's PC, as few copies as possible, and nothing is left on the rented machine. That is an aim,
@@ -130,7 +132,7 @@ unnecessary). Do not build anything for it or assume it.
 
 ## State on 13 December 2026
 
-SMACLE 0.98.5 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 0.99.0 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -164,7 +166,10 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   the model list and the fingerprints already on this PC, never online; a model not on the instance is named, not
   looked for. SMACLE's images carry `parameters` so Inference can open them; with the tick box off an image carries no
   text. A tick box keeps the prompt out of the settings file. Generate removes its own finished jobs from ComfyUI's
-  job history. The live preview is calm by default (rule 10). Per finished image the log has a speed line (it/s per
+  job history. An opt-in tick (0.99.0, off by default) fills the advised quality prompts of the base model into the prompt
+  boxes when the model type changes (`QUALITY_PROMPTS`; a sub-tick puts them before the user's own text with an empty
+  line; own text is never lost). An all-in-one file (`AIO_PATTERN`) gets no suggested text encoder or VAE.
+  The live preview is calm by default (rule 10). Per finished image the log has a speed line (it/s per
   sampling pass, GPU, size, sampler, attention, models; since 0.96.3 also encoder type, VAE, how many LoRAs, upscaler,
   Scale and hires, from a fixed list of settings, `SPEED_KEYS`; never the prompt), and "last image" counts the whole job.
 - **Compare** (in Generate, results on `/compare`). Text encoders (up to 6), checkpoints (up to 12) or both crossed
@@ -225,7 +230,8 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.99.0 as a whole (the opt-in quality prompts and the all-in-one note: tested with a
+simulated instance and in node only; one unresolved choice, the tick not filling in at once); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -450,7 +456,16 @@ included; none needs picking up at once.
   his jobs with it name no text encoder and say "the checkpoint's own VAE": they ran with "From the checkpoint" for both
   (read in his `terminal.txt`; the images were not seen by the assistant). An all-in-one file carries them itself. Better:
   say "unless this is an all-in-one file" in the note, or leave the note off when the file name or the model page says
-  all-in-one. Read in the code (`NEEDS_OWN_FLOW`, `modelInfo`), not changed.
+  all-in-one. Read in the code (`NEEDS_OWN_FLOW`, `modelInfo`). Done in 0.99.0 (`AIO_PATTERN`: a file or Civitai name
+  with "aio" or "all in one"), not yet seen on the screen.
+- The newest image sometimes does not enlarge (13 Dec, the author: "or am I impatient?", seen as a screenshot with the
+  picture half off the box). Read in the code, not reproduced, a suspicion: `showPreview` loads a preview picture
+  asynchronously, and when its `onload` fires after the finished image was put on the stage (`show`), it finds no
+  `img.live`, empties the stage and puts the stale preview there. That one is not the finished image
+  (`fullSize` only opens pictures from `/api/gen/image`), so a click does nothing until a thumbnail is clicked. A way to
+  tell it apart on the screen: over the finished image the cursor is a magnifier and the tooltip says "Click to see it
+  full size"; a stale preview has neither. Better: an `onload` that leaves the stage alone when it already shows a
+  finished image or the job is no longer running. A small patch, after the author has seen the cursor sign.
 
 ## Tests
 

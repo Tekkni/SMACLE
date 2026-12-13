@@ -6,6 +6,58 @@ Version numbers: MAJOR.MINOR.PATCH
 - MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
   2026); 1.0.0 is for later and the author's decision
 
+## 0.99.0 - 13 December 2026
+- New: an opt-in tick in SMACLE Generate's Model card, "Fill in the advised quality prompts when I switch model type"
+  (the author, 13 December 2026, with a sub-tick "Put them before my own text, with an empty line after them", on by
+  default once the main tick is on). Both are off or on as the user leaves them and are kept with the other settings
+  (`auto_prompts`, `auto_prompts_before`, a real true or false only).
+  - When the base model of the chosen checkpoint changes (and the first time it is known after the page loads) the
+    advised text goes into the Prompt and Negative prompt boxes on the screen, where the user sees it. Within one base
+    model nothing happens. The status line says in a sentence what was done ("filled in the prompt; left your negative
+    prompt alone").
+  - What goes in, from each model's own card where it gives one (`QUALITY_PROMPTS` in `smacle.py`; the line under the
+    ticks says what is from the card and what is not): Illustrious `masterpiece, best quality, good quality,` (the v0.1
+    card; v1.0's card gives none); Anima `best quality, score_7, newest, safe,` and the card's negative prompt; Pony
+    the card's six score tags, negative empty; NoobAI the card's prefix and its 17-term negative prompt (SOURCE_REFERENCES
+    97); Krea 2 nothing (plain sentences); MOSS Image no quality tags and an empty negative prompt. Other base models
+    get no advice and the tick does nothing.
+  - Your own text is never lost. With the sub-tick on the advised block goes before it with an empty line between; a box
+    that is empty or still holds SMACLE's own default prompt is replaced instead. With the sub-tick off a box that has
+    your text is left alone. A block put in earlier is recognised at the start of the box and replaced, so switching
+    back and forth never stacks. Where the card says "empty" the box is emptied only when it was empty, the default or
+    our own block, never your text.
+  - Nothing is added when a job is sent, nothing is in the workflow and nothing is logged: the prompt is not read by
+    any code outside the page's fill-in (CLAUDE.md rule 5; the author's reading of it, 13 December: what the user
+    switches on to have filled into the visible boxes is the user's own choice, not an injection).
+- Changed: all-in-one checkpoints (a file or Civitai name with "aio" as a word, or "all in one" with spaces, dashes or
+  underscores; `AIO_PATTERN`) no longer get a text encoder, encoder type and VAE filled in for them, and the amber note
+  "This type needs its own text encoder" gives way to "This looks like an all-in-one file: it should carry its own text
+  encoder and VAE, so leave both on 'From the checkpoint'." Other files that need their own parts keep the amber note,
+  with one sentence added about all-in-one files. Nothing is reset: only the filling-in and the wording changed. Seen
+  on 13 December in the author's log: a Z-Image Turbo all-in-one file ran in Generate with both on "From the
+  checkpoint".
+- Tested: 11 new checks in `tests/test_bases.py` (30 in all there), seen failing first on 0.98.5 (19 passed, 10
+  failed): the pattern on file and Civitai names (true and false cases), both notes on the page, the shape and sources
+  of the advice table, NoobAI's 17 terms, the value per base model, what the page is given, the two ticks' defaults,
+  that only a true or false is kept, the ticks on the screen, the check that nothing at send time, in the workflow or in
+  the speed line uses the advice or the ticks (it was already green on the old code and only guards), and the fill-in
+  rule run in node without a page (14 cases: an empty box, the default box, own text with the sub-tick on and off,
+  A to B to A without stacking, a block already there after a reload, no advice, "empty" with our block, with own
+  text and with the default box, a block the user edited). One older check in `tests/test_image_settings.py` counted
+  exactly two calls of `rememberFields()` in the page; it now names the two places that matter, because the ticks and
+  the fill-in call it as well. `node --check` on the script of all five pages is fine. 630 checks in all, all passing
+  once the documents say 0.99.0. NoobAI's list was compared by the coding assistant with the model's README (a copy
+  dated 26 September 2026, read in two quoted pieces through a web summary, the same 17 terms in the same order);
+  nobody saw the page itself word for word. The assistant that wrote this entry read the code diff.
+- Choices made while building, and what is not handled:
+  - The base model last seen is also remembered while the tick is off, so ticking it on does not fill anything in until
+    the next change of base model (the coding assistant's choice, one line to change; the author decides).
+  - After a reload with the prompt kept (the "Forget my prompts" tick off), a box that still holds the advised block of
+    an earlier, other base model is not recognised, so a new block can be put before it.
+  - A block the user edited counts as the user's own text.
+- Not seen: the screen in a real browser (where the ticks and the line stand, the grey sub-tick, the status line, the
+  fill-in at a real change of model), a real instance, Windows.
+
 ## 0.98.5 - 13 December 2026
 - Fixed: an image path with a NUL character in it (for example `/api/gen/image?path=a.png%00` on the screen's own
   address, 127.0.0.1 only) made SMACLE drop the connection instead of answering "not found": `gen_image_file` raised a

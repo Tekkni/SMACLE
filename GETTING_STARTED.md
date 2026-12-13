@@ -47,6 +47,10 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    there: the image is then saved on the instance first, copied here and removed there.
    For finer detail, set **Hires fix** (under Size) to 1 or 2 passes: the image is enlarged and painted again at the
    bigger size. Every pass takes extra GPU time; the card shows the size it gives.
+   Different models like different prompts (quality words in front, or none). If you tick **Fill in the advised quality
+   prompts when I switch model type** (under Model, off until you tick it), SMACLE puts the advice from the model's own
+   card into the prompt boxes when you change to another type of model, in front of what you typed, with an empty line
+   after it. You can always edit it, and the line under the ticks says where it comes from.
 4. Which text encoder suits your model best, or which checkpoint? Open **Compare text encoders or checkpoints** (under
    Seed and batch), choose text encoders, checkpoints, or both crossed, tick two or more
    (take the one the model was made with along, as a reference), choose the prompts (the one on the screen, SMACLE's
