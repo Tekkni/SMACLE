@@ -373,6 +373,13 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - Other GPU providers (28 Nov): only when users ask, and then with some sponsorship first; until then Vast.ai only.
 - Parked deep: several instances at once (17 Nov: not expected soon, if ever).
 
+**Other backends**
+- KoboldCpp on the instance, next to ComfyUI (13 Dec, the author: "if possible"; it has an API too). Nothing looked up yet:
+  what it needs on the instance (install, port, GPU memory next to ComfyUI) and how its API works are open, and a statement
+  about KoboldCpp needs its source and a row in `docs/SOURCE_REFERENCES.md` first. To think over: the same private tunnel
+  and 127.0.0.1 only (rule 4), rule 5 (what a user types is never logged), and that today there is one kind of instance
+  (Vast.ai's ComfyUI template). Not decided, nothing built.
+
 **Stability Matrix**
 - Models from Stability Matrix's own model browser landing on the instance when SMACLE is the backend (22 Nov; B10).
 - The disclaimer and first-start notice visible in the Stability Matrix route; an opt-in flag for filling
