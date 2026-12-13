@@ -198,4 +198,74 @@ else:
     check(kinds[3] == "kept" and kinds[7] == "none" and kinds[8] == "cleared" and kinds[0] == "filled",
           "it says what it did (filled, left alone, cleared, nothing), for the status line: %r" % kinds)
 
+
+# 7. 0.99.0 (the author, 13 December 2026): ticking the main tick on fills in at once for the checkpoint loaded now;
+# unticking and the sub-tick change nothing. With the sub-tick off and own text in a box, the message says why nothing
+# was added. Run in node with a minimal fake page: the real qp functions, a fake document, say() and rememberFields().
+if node and "function qpFill(" in G:
+    def qp_source():
+        src = js_function(G, "qpFill")
+        let = G[G.index("let qpLoaded"):]
+        src += "\n" + let[:let.index("\n")]
+        for name in ("qpApply", "qpTicks", "qpLine", "qpMaybe"):
+            if ("function " + name + "(") in G:
+                src += "\n" + js_function(G, name)
+        return src
+    QP = qp_source()
+    D = sm.GEN_DEFAULTS
+    harness = r"""
+const SRC = %s, OPTS = %s;
+function env(pos, neg, before) {
+  const el = {auto_prompts: {checked: false}, auto_prompts_before: {checked: before, disabled: true},
+              "qp-line": {innerHTML: ""}, positive: {value: pos}, negative: {value: neg}};
+  const said = [], doc = {getElementById: id => el[id]};
+  const f = new Function("document", "opts", "say", "rememberFields", "baseKey", "esc",
+    SRC + "; qpLoaded = true; return {qpMaybe, qpTicks};");
+  const api = f(doc, OPTS, t => said.push(t), () => {}, b => b, s => String(s));
+  return {el, said, api, tick(on) { el.auto_prompts.checked = on; api.qpTicks(); },
+          box() { return [el.positive.value, el.negative.value]; }};
+}
+const out = {};
+function run(name, fn) { try { out[name] = fn(); } catch (e) { out[name] = "error: " + e.message; } }
+const IL = OPTS.quality_prompts["Illustrious"].positive, AN = OPTS.quality_prompts["Anima"];
+run("empty", () => { const e = env("", "", true); e.api.qpMaybe("Illustrious"); e.tick(true); return e.box()[0]; });
+run("default", () => { const e = env(OPTS.prompt_defaults.positive, "", true); e.api.qpMaybe("Illustrious"); e.tick(true); return e.box()[0]; });
+run("own_before", () => { const e = env("a cat", "", true); e.api.qpMaybe("Illustrious"); e.tick(true); return e.box()[0]; });
+run("own_after", () => { const e = env("a cat", "my neg", false); e.api.qpMaybe("Anima"); e.tick(true);
+                         return [e.box(), e.said.slice(-1)[0] || ""]; });
+run("on_off_on", () => { const e = env("a cat", "", true); e.api.qpMaybe("Illustrious"); e.tick(true); const one = e.box()[0];
+                         e.tick(false); const off = e.box()[0]; e.tick(true); return [one, off, e.box()[0]]; });
+run("subtick", () => { const e = env("a cat", "", true); e.api.qpMaybe("Illustrious"); e.tick(true); const one = e.box()[0];
+                       e.el.auto_prompts_before.checked = false; e.api.qpTicks(); e.el.auto_prompts_before.checked = true;
+                       e.api.qpTicks(); return [one, e.box()[0]]; });
+run("off_untick", () => { const e = env("a cat", "", true); e.api.qpMaybe("Illustrious"); e.tick(false); return e.box()[0]; });
+run("no_advice", () => { const e = env("a cat", "neg", true); e.api.qpMaybe("SDXL 1.0"); e.tick(true); return e.box(); });
+run("unknown", () => { const e = env("a cat", "neg", true); e.api.qpMaybe(null); e.tick(true); return e.box(); });
+run("change_still", () => { const e = env("a cat", "", true); e.el.auto_prompts.checked = true; e.api.qpMaybe("Illustrious");
+                            return e.box()[0]; });
+console.log(JSON.stringify(out));
+""" % (json.dumps(QP), json.dumps({"quality_prompts": sm.QUALITY_PROMPTS,
+                                    "prompt_defaults": {"positive": D["positive"], "negative": D["negative"]}}))
+    f = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False)
+    f.write(harness)
+    f.close()
+    r = subprocess.run([node, f.name], capture_output=True, text=True, timeout=60)
+    res = json.loads(r.stdout) if r.returncode == 0 else {"error": r.stderr[-300:]}
+    IL = sm.QUALITY_PROMPTS["Illustrious"]["positive"]
+    check(res.get("empty") == IL and res.get("default") == IL and res.get("own_before") == IL + "\n\na cat",
+          "ticking on fills in at once for the loaded checkpoint: an empty box, the default, own text with the advice "
+          "first: %r" % {k: res.get(k) for k in ("empty", "default", "own_before", "error")})
+    oa = res.get("own_after") or [[None, None], ""]
+    check(oa[0] == ["a cat", "my neg"] and "Put them before my own text" in oa[1] and "already has your own text" in oa[1]
+          and "negative prompt" in oa[1],
+          "with 'before' off and own text, both boxes stay as they are and the message says why and what to switch on: %r" % oa)
+    check(res.get("on_off_on") == [IL + "\n\na cat", IL + "\n\na cat", IL + "\n\na cat"]
+          and res.get("subtick") == [IL + "\n\na cat", IL + "\n\na cat"] and res.get("off_untick") == "a cat",
+          "on, off and on again does not stack; unticking and the sub-tick change nothing: %r"
+          % {k: res.get(k) for k in ("on_off_on", "subtick", "off_untick")})
+    check(res.get("no_advice") == ["a cat", "neg"] and res.get("unknown") == ["a cat", "neg"]
+          and res.get("change_still") == IL + "\n\na cat",
+          "no advice for the base, or an unknown base: nothing happens and nothing fails; a base change still fills in: %r"
+          % {k: res.get(k) for k in ("no_advice", "unknown", "change_still")})
+
 finish()

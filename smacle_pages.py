@@ -1688,9 +1688,14 @@ function qpFill(box, last, advice, before, deflt) {
 }
 const AIO_NOTE = "This looks like an all-in-one file: it should carry its own text encoder and VAE, so leave both on 'From the checkpoint'.";
 const OWN_FLOW_NOTE = "This type needs its own text encoder (and often VAE): choose them below. (An all-in-one file has them built in: then leave both on 'From the checkpoint'.)";
-let qpLoaded = false, qpBase, qpLast = { positive: null, negative: null };
+let qpLoaded = false, qpBase, qpKey = null, qpOn = false, qpLast = { positive: null, negative: null };
+// the ticks: switching the main tick on fills in at once for the checkpoint loaded now (the author, 13 Dec 2026);
+// switching it off, or the sub-tick, changes nothing in the boxes
 function qpTicks() {
-  document.getElementById("auto_prompts_before").disabled = !document.getElementById("auto_prompts").checked;
+  const on = document.getElementById("auto_prompts").checked;
+  document.getElementById("auto_prompts_before").disabled = !on;
+  if (on && !qpOn && qpLoaded && qpKey) { qpBase = qpKey; qpApply(qpKey); }
+  qpOn = on;
   rememberFields();
 }
 // the line under the ticks: what is advised for this base model and where it comes from (shipped text only)
@@ -1706,11 +1711,17 @@ function qpLine(key) {
 function qpMaybe(base) {
   const key = base ? (baseKey(base) || base) : null;
   qpLine(key);
+  qpKey = key;
+  if (document.getElementById("auto_prompts")) qpOn = document.getElementById("auto_prompts").checked;
   if (!qpLoaded || !key || key === qpBase) return;
   qpBase = key;
+  if (qpOn) qpApply(key);
+}
+// fills both boxes for one base model (the rule is qpFill) and says in one or two sentences what happened
+function qpApply(key) {
   const a = ((opts && opts.quality_prompts) || {})[key];
-  if (!document.getElementById("auto_prompts").checked || !a) return;
-  const before = document.getElementById("auto_prompts_before").checked, done = [];
+  if (!a) return;
+  const before = document.getElementById("auto_prompts_before").checked, done = [], why = [];
   const defs = (opts && opts.prompt_defaults) || {};
   for (const [id, name] of [["positive", "prompt"], ["negative", "negative prompt"]]) {
     const el = document.getElementById(id), r = qpFill(el.value, qpLast[id], a[id], before, defs[id]);
@@ -1718,10 +1729,12 @@ function qpMaybe(base) {
     qpLast[id] = r.block;
     if (r.did === "filled") done.push("filled in the " + name);
     else if (r.did === "cleared") done.push("emptied the " + name + " (the card advises none)");
-    else if (r.did === "kept") done.push("left your " + name + " alone");
+    else if (r.did === "kept") why.push(a[id] === "" ? "Your " + name + " has your own text, so it was left as it is (the card advises an empty one)."
+      : "Your " + name + " already has your own text, so nothing was added. Switch on 'Put them before my own text' to put the advice first.");
   }
-  if (done.some(d => !d.startsWith("left"))) rememberFields();
-  say("Advised quality prompts for " + key + ": " + (done.length ? done.join("; ") : "nothing to fill in") + ".", "ok");
+  if (done.length) rememberFields();
+  say("Advised quality prompts for " + key + ": " + (done.length ? done.join("; ") : "nothing to fill in") + "." +
+      (why.length ? " " + why.join(" ") : ""), "ok");
 }
 // For models that need their own text encoder: pick likely files and encoder type, if nothing is chosen yet.
 function suggestParts(base) {
