@@ -222,7 +222,10 @@ the prompt, the log line per batch; not the note on "Got an image you did not wa
 and 0.97.0's "Tips for:" in Compare for Illustrious and "Other / not sure" (following the model on the screen, test
 prompts with and without the quality head) and the starting settings listed for Illustrious, NoobAI, Pony and MOSS
 Image (a Z-Image file got the neutral block and its maker's notes); seven Civitai downloads matched their fingerprint,
-and a Hugging Face Illustrious file was identified by its fingerprint.
+and a Hugging Face Illustrious file was identified by its fingerprint. 13 Dec, later, by the author on a screen recording with 0.99.1
+running (the assistant read the video and `terminal.txt`): 0.99.0's two ticks, the line with the advice and its source, and the fill-in at
+a change of checkpoint for Illustrious, NoobAI, MOSS Image and Pony (no stacking when going back; the messages, also why a box with the
+user's own text was left alone; the calm note for a Z-Image all-in-one file); not the fill-in at the moment of ticking on, Anima, Krea 2.
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
 Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
 log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
@@ -231,8 +234,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.99.0 as a whole (the opt-in quality prompts, filling in at once when ticked on since cfd0465, and the all-in-one note: tested with a
-simulated instance and in node only) and 0.99.1 (a late live preview no longer replaces the finished image: the symptom was seen by the author on a screen recording on 13 Dec, the fix is tested in node only, the order of events set by hand); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: the fill-in at the moment of ticking on, since cfd0465, Anima and Krea 2) and 0.99.1 (a late live preview no longer replaces the finished image: the symptom was seen by the author on a screen recording on 13 Dec, the fix is tested in node only, the order of events set by hand); 0.98.5's refusal of an odd image path and package mode without the hook (tested with a simulated instance and a local handler only); 0.98.4's note on "Got an image you did not want?" (the other three "aims to" texts are seen); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -435,7 +437,7 @@ included; none needs picking up at once.
   Illustrious, a NoobAI and a Pony checkpoint, all still with a Qwen text encoder, encoder type `lumina2` or `moss_image` and
   `flux2-vae` left over from an earlier choice). Read in the code, not run: `suggestParts` in `smacle_pages.py` only fills
   empty fields and only for base models with their own flow, nothing resets them, and `smacle.py` builds a `CLIPLoader` as
-  soon as a text encoder is chosen (about line 3017). Suspicion, not tried: such a checkpoint then gets the wrong encoder.
+  soon as a text encoder is chosen (about line 3017). Suspicion, not tried: such a checkpoint then gets the wrong encoder. Seen again on the 13 Dec recording (Pony and a Z-Image all-in-one file still with the MOSS encoder type and the Qwen and flux2-vae files; with the all-in-one note saying to leave both on "From the checkpoint").
   The one-line note under the fields ("From the checkpoint" works for most SD 1.5 / SDXL / Illustrious / Pony models ...)
   is too quiet for this (the author: it should be clearer and more striking, and guide more). Better: when the base model
   is one that carries its own text encoder, say so next to the fields and offer a one-click "use the checkpoint's own";
@@ -467,6 +469,19 @@ included; none needs picking up at once.
   the magnifier and opened. Fix: a counter `stageGen` that `show()` raises; a preview asked for earlier is dropped. A rule of
   "leave the stage alone while a finished image is shown" is wrong: at the start of a job the first preview must replace the
   previous finished image. Left as it was: a thumbnail click during a running job is replaced again by the job's next preview.
+- The green status message of Generate should stay (13 Dec, the author, after the recording of 0.99.x): `say()` hides it after
+  9 seconds (`say.t`, 9000 ms in `smacle_pages.py`), and while it is there it pushes the rest of the page down about one line,
+  then back up. Wanted: let it stay, with an opt-in time (how long it may stay) and/or a small "OK, go away" to close it. Not per
+  section: one way for the whole screen (the same `say()` serves the other cards). A quiet place for it that does not move the
+  page would be better still. Not decided how.
+- The message after a fill-in says "emptied the negative prompt (the card advises none)" when only SMACLE's own earlier block
+  left the box and the user's own text stayed (13 Dec recording, MOSS Image after NoobAI; read in `qpFill`, `did: "cleared"` with
+  `ours`). Better: "took the advised block out of the negative prompt (your own text stays)".
+- Open question, not decided (13 Dec recording): when the new model advises nothing (`null`: MOSS Image's prompt, Krea 2's both
+  boxes) or has no entry at all (Z-Image, SDXL and others), the box is left as it is, so the advised block of the previous model stays:
+  the NoobAI tags stayed on a MOSS Image prompt, the Pony score tags on the Z-Image one. Option: take out SMACLE's own recognised
+  block (never the user's text) when the new model advises nothing, as is already done where a card says "empty". A recommendation
+  for the author to decide; the tick is the user's opt-in, so removing only our own block would fit it.
 
 ## Tests
 

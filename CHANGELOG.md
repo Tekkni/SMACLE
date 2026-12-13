@@ -99,8 +99,24 @@ Version numbers: MAJOR.MINOR.PATCH
   - After a reload with the prompt kept (the "Forget my prompts" tick off), a box that still holds the advised block of
     an earlier, other base model is not recognised, so a new block can be put before it.
   - A block the user edited counts as the user's own text.
-- Not seen: the screen in a real browser (where the ticks and the line stand, the grey sub-tick, the status line, the
-  fill-in on ticking and at a real change of model), a real instance, Windows.
+- Seen (13 December, by the author, on a screen recording of about 45 seconds; the assistant watched it frame by frame and
+  read his `terminal.txt`, which shows 0.99.1 running with "file 379e2711, pages 73fe2fee", and the screen's header says
+  version 0.99.1, so these are the 0.99.0 pieces as they stood in 0.99.1): the two ticks under the Model card, the line
+  "Advised for ..." with its model card link, and the fill-in at a change of checkpoint, going Illustrious, NoobAI, MOSS
+  Image, Pony, an all-in-one Z-Image, Illustrious and on. The advised block went before the author's own text with an
+  empty line between, and going back to an earlier model replaced the block instead of stacking one on the other. The
+  status line read: "filled in the prompt; filled in the negative prompt" (NoobAI), "emptied the negative prompt (the
+  card advises none)" (MOSS Image), "filled in the prompt. Your negative prompt has your own text, so it was left as it
+  is (the card advises an empty one)." (Pony), and with the sub-tick off "... Your negative prompt already has your own
+  text, so nothing was added. Switch on 'Put them before my own text' to put the advice first." (NoobAI). The Z-Image
+  all-in-one file got the calm note ("This looks like an all-in-one file ...") and the line "No advised quality prompts
+  for this base model."; the MOSS Image file kept the amber note with the extra sentence about all-in-one files.
+  Noticed on the recording, not changed (parked in CLAUDE.md): the green message goes away after about 9 seconds and moves
+  the page down while it is there; "emptied the negative prompt" was said when only SMACLE's own earlier block left the
+  box and the author's text stayed; the advised block of the previous model stays in a box when the new model advises
+  nothing (the NoobAI tags stayed on a MOSS Image prompt, the Pony tags on the Z-Image one).
+- Not seen: the fill-in at the moment the main tick is switched on (the recording starts with both ticks on), Anima and
+  Krea 2, the effect of the advised text on a generated image, a real instance, Windows.
 
 ## 0.98.5 - 13 December 2026
 - Fixed: an image path with a NUL character in it (for example `/api/gen/image?path=a.png%00` on the screen's own
