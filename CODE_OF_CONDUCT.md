@@ -28,7 +28,8 @@ project in public.
 
 ## Reporting a problem
 
-- For a comment in this repository, use GitHub's **Report content** option on that comment, if it is shown.
+- For a comment or a person on GitHub, you can always report it to GitHub itself (the "Report abuse" option on the
+  comment or the profile). That goes to GitHub Support, not to the maintainers of this project.
 - To tell the maintainers privately, use GitHub's private route: on the repository's page open the **Security** tab,
   choose **Report a vulnerability**, and start the title with "Conduct:". GitHub offers no other private channel here, so
   this one is used for this purpose too. Nothing is posted in public.
