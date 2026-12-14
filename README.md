@@ -49,6 +49,10 @@ own: your keys and settings stay on your PC.
 - **Development goes on.** New versions come in small steps (every one is in `CHANGELOG.md`, with what was and was not
   tested), and what is thought of but not decided is kept in the "Parked ideas" of `CLAUDE.md`. All 0.x versions are
   work in progress; 1.0.0 comes later.
+- **A very early idea, nothing built (pre-pre-WIP).** Running KoboldCpp on the rented instance, next to ComfyUI and through
+  the same private tunnel, so you could use a language model with character cards to brainstorm and design prompts on the
+  instance's GPU. So far only KoboldCpp's public repository has been read (notes in `docs/SOURCE_REFERENCES.md`, rows 99
+  to 103). No promise and no date, and it may turn out not to fit. Thoughts are welcome as an Issue on this repository.
 
 **What helps.** The author tests alone, on rented GPUs that cost money, so what you see is worth more than what he
 guesses. Tell him what works, what does not, and what is unclear, also if it is small:
