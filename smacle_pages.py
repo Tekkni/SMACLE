@@ -1754,13 +1754,13 @@ function qpApply(key) {
     if (r.did === "filled") done.push("filled in the " + name);
     else if (r.did === "cleared") done.push("emptied the " + name + " (the card advises an empty one)");
     else if (r.did === "removed") took.push("Took the advised block" + (id === "positive" && r.from ? " of " + r.from : "") +
-      " out of the " + name + " (your own text stays).");
+      " out of the " + name + (r.text.trim() ? " (your own text stays)." : "."));
     else if (r.did === "kept") why.push(a && a[id] === "" ? "Your " + name + " has your own text, so it was left as it is (the card advises an empty one)."
       : "Your " + name + " already has your own text, so nothing was added. Switch on 'Put them before my own text' to put the advice first.");
   }
   if (done.length || took.length) rememberFields();
   const text = (done.length ? "Advised quality prompts for " + key + ": " + done.join("; ") + "." :
-               a ? "Advised quality prompts for " + key + ": nothing to fill in." : "") +
+               a && !took.length && !why.length ? "Advised quality prompts for " + key + ": nothing to fill in." : "") +
                (took.length ? " " + took.join(" ") : "") + (why.length ? " " + why.join(" ") : "");
   if (text.trim()) say(text.trim(), "ok");
 }

@@ -252,6 +252,8 @@ run("noob_moss", () => { const e = on("a cat", "my neg", true); e.api.qpMaybe("N
 run("pony_zimage", () => { const e = on("a cat", "", true); e.api.qpMaybe("Pony"); e.api.qpMaybe("ZImageTurbo");
                            return [e.box(), e.said.slice(-1)[0] || ""]; });
 run("only_block", () => { const e = on("", "", true); e.api.qpMaybe("NoobAI"); e.api.qpMaybe("MOSS Image"); return e.box(); });
+run("only_block_said", () => { const e = on("", "", true); e.api.qpMaybe("NoobAI"); e.api.qpMaybe("MOSS Image");
+                               return e.said.slice(-1)[0] || ""; });
 run("edited", () => { const e = on("a cat", "", true); e.api.qpMaybe("NoobAI");
                       e.el.positive.value = "masterpiece, best quality\n\na cat"; e.api.qpMaybe("MOSS Image"); return e.box()[0]; });
 run("tick_off", () => { const e = on("a cat", "my neg", true); e.api.qpMaybe("NoobAI"); const mid = e.box();
@@ -291,6 +293,13 @@ console.log(JSON.stringify(out));
           and "Took the advised block of NoobAI out of the prompt (your own text stays)." in nm[2]
           and "Took the advised block out of the negative prompt (your own text stays)." in nm[2] and "emptied" not in nm[2],
           "NoobAI to MOSS Image: both of SMACLE's blocks go, the user's own text stays, and the message says so: %r" % nm)
+    # 1.0.0 (the author, 13 December 2026, seen with 0.99.2): no "nothing to fill in" in front of what was taken out,
+    # and no "(your own text stays)" when the box ended up empty
+    ob = res.get("only_block_said") or ""
+    check("nothing to fill in" not in nm[2] and "nothing to fill in" not in ob
+          and "Took the advised block of NoobAI out of the prompt." in ob
+          and "Took the advised block out of the negative prompt." in ob and "your own text stays" not in ob,
+          "the status line does not contradict itself: %r / %r" % (nm[2], ob))
     pz, ar = res.get("pony_zimage") or [None, ""], res.get("after_reload") or [None, ""]
     check(pz[0] == ["a cat", ""] and "Took the advised block of Pony out of the prompt" in pz[1]
           and ar[0] == ["a cat", ""] and "Took the advised block of Pony out of the prompt" in ar[1],
