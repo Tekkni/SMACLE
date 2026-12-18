@@ -323,4 +323,178 @@ finally:
 check(calls == ["stop", "download", "start", "tunnel"],
       "a KoboldCpp that runs with a program without the fingerprint mark is stopped, the pinned one fetched and "
       "started: %r" % calls)
+
+# 11. A story file (--preloadstory): checked on this PC, only its path kept, put on the instance for the start only
+SECRET = "Moonlit-heron-7731"                     # stands for the text inside a card; must never reach a log or message
+cards = HOME / "my cards"
+cards.mkdir()
+good_card = cards / "Card one.json"
+good_card.write_text(json.dumps({"gamestarted": True, "memory": SECRET, "actions": []}), encoding="utf-8")
+bom_card = cards / "bom.json"
+bom_card.write_bytes(b"\xef\xbb\xbf" + json.dumps({"memory": SECRET}).encode())
+bad = {"missing": cards / "nope.json", "empty": cards / "empty.json", "large": cards / "large.json",
+       "text": cards / "notes.json", "list": cards / "list.json", "binary": cards / "pic.json"}
+bad["empty"].write_bytes(b"")
+bad["large"].write_text(json.dumps({"memory": SECRET + "x" * (kb.STORY_MAX)}))
+bad["text"].write_text("memory: " + SECRET)
+bad["list"].write_text(json.dumps([SECRET]))
+bad["binary"].write_bytes(b"\x89PNG\r\n" + SECRET.encode() + b"\xff\xfe")
+said_bad = {}
+for k, path in bad.items():
+    try:
+        kb.story_read(str(path))
+        said_bad[k] = "accepted"
+    except sm.UiError as err:
+        said_bad[k] = str(err)
+check(all(v != "accepted" and SECRET not in v and Path(bad[k]).name in v for k, v in said_bad.items())
+      and "too large" in said_bad["large"] and "not a JSON save" in said_bad["list"],
+      "a missing, empty, too large, non-JSON or non-object story file is refused, naming only the file: %r" % said_bad)
+data, name, size = kb.story_read('"%s"' % good_card)
+bdata = kb.story_read(str(bom_card))[0]
+check(name == "Card one.json" and data == good_card.read_bytes() and size == len(data) and not bdata.startswith(b"\xef")
+      and json.loads(bdata)["memory"] == SECRET,
+      "a JSON save is taken as it is (quotes from 'Copy as path' and a byte-order mark are left off)")
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    msg = kb.ui_story({"path": str(good_card)})
+stored = sm.load_settings().get(kb.STORY_KEY)
+raw_settings = "".join(p.read_text(errors="ignore") for p in (HOME / ".smacle").glob("*.json"))
+check(stored == str(good_card) and SECRET not in raw_settings and SECRET not in out.getvalue() + msg
+      and "Card one.json" in msg and kb.ui_state()["story_path"] == str(good_card),
+      "Use keeps only the path on this PC (not the text), and says the file name and size: %r" % msg)
+args_story = kb.kobold_args("m.gguf", 8192, True)
+check(args_story[-2:] == ["--preloadstory", kb.STORY_FILE] and "--preloadstory" not in kb.kobold_args("m.gguf", 8192)
+      and kb.story_clear_cmd() in kb.stop_cmd() and kb.story_clear_cmd() in kb.start_cmd("m.gguf", 8192)
+      and kb.story_clear_cmd() not in kb.start_cmd("m.gguf", 8192, True),
+      "with a story KoboldCpp gets --preloadstory; Stop and a start without one remove a story and its mark")
+# the story goes through run_remote with a time limit the lasting connection takes (so never on a command line)
+seen_limits = []
+real_rr = sm.run_remote
+kb._S["run_remote"] = lambda iid, cmd, timeout=None: (seen_limits.append(timeout), (0, ""))[1]
+kb._remote("5", kb.story_put_cmd(data))
+kb._S["run_remote"] = real_rr
+check(seen_limits and 0 < seen_limits[0] <= sm.LASTING_LIMIT and "_run_once" not in src,
+      "the story goes over the lasting SSH connection (its time limit %r is within LASTING_LIMIT %d)"
+      % (seen_limits, sm.LASTING_LIMIT))
+check(SECRET not in kb.story_put_cmd(data) and "printf %s" in kb.story_put_cmd(data),
+      "the story's text travels base64-encoded through printf (a shell builtin), not as plain text")
+
+# a whole start with a story, on the simulated instance: the file is there for the start only, for its owner only
+story_dir = Path(kb.STORY_DIR.replace("/workspace/", str(ws) + "/"))
+story_file = Path(kb.STORY_FILE.replace("/workspace/", str(ws) + "/"))
+mark_file = Path(kb.STORY_MARK.replace("/workspace/", str(ws) + "/"))
+sim = {"phase": "stopped", "args": "", "seen_at_start": None, "cmds": []}
+
+
+def story_remote(iid, cmd, timeout=60):
+    sim["cmds"].append(cmd)
+    if "KB_FREE" in cmd:
+        story = mark_file.read_text()[:64] if mark_file.is_file() else ""
+        run_ = "KB_RUN=1\nKB_ARGS=1 %s\nKB_UP=200\n" % sim["args"] if sim["phase"] == "up" else "KB_RUN=0\nKB_UP=000\n"
+        return 0, "KB_FREE=999999999999\nKB_BIN=5\nKB_BINPART=-\nKB_MOD=104\nKB_MODPART=-\nKB_DL=0\nKB_STORY=%s\n%s" % (
+            story, run_)
+    if "KB_STARTED" in cmd and "--model" in cmd:
+        if kb.story_clear_cmd() in cmd:
+            on_instance(kb.story_clear_cmd())
+        sim["seen_at_start"] = (story_file.is_file() and story_file.read_bytes() == data,
+                                oct(story_file.stat().st_mode & 0o777) if story_file.is_file() else None,
+                                oct(story_dir.stat().st_mode & 0o777) if story_dir.is_dir() else None)
+        sim["args"] = " ".join(kb.kobold_args("tiny.gguf", 8192, "--preloadstory" in cmd)[1:])
+        sim["phase"] = "up"
+        return 0, "KB_STARTED"
+    if "KB_STOPPED" in cmd:
+        sim["phase"] = "stopped"
+        return on_instance(cmd.replace("sleep 2", "true").split("for f in")[0] + kb.story_clear_cmd() + "; echo KB_STOPPED")
+    return on_instance(cmd)
+
+
+def start_with(story_arg):
+    saved_ = (kb._remote, kb._download, kb._open_tunnel, kb.POLL)
+    kb._remote, kb.POLL = story_remote, 0
+    kb._download = lambda *a: None
+    kb._open_tunnel = lambda run, iid: None
+    kb.attach(dict(sm.__dict__, check_template=lambda iid: None))
+    log = io.StringIO()
+    try:
+        with kb._lock:
+            kb._st["run"] += 1
+            r_ = kb._st["run"]
+        with contextlib.redirect_stdout(log):
+            kb._start(r_, "7", dict(model), 8192, story_arg)
+        result = "ok"
+    except Exception as err:
+        result = "error: %s" % err
+    finally:
+        kb._remote, kb._download, kb._open_tunnel, kb.POLL = saved_
+        kb.attach(sm.__dict__)
+    return result, log.getvalue()
+
+
+story_t = kb.story_read(str(good_card))
+res1, log1 = start_with(story_t)
+check(res1 == "ok" and sim["seen_at_start"] == (True, "0o600", "0o700") and "--preloadstory" in sim["args"],
+      "with a story: the file is on the instance at the start, readable for its owner only, and KoboldCpp gets "
+      "--preloadstory: %s %r" % (res1, sim["seen_at_start"]))
+check(not story_file.exists() and not story_dir.exists()
+      and mark_file.read_text().strip() == hashlib.sha256(data).hexdigest(),
+      "once KoboldCpp answers, the story file is removed there; only a mark with its SHA256 stays")
+check(SECRET not in log1 and "Card one.json" in log1, "the log names the story file, never its text: %r" % log1)
+sim["cmds"].clear()
+res2, _ = start_with(story_t)
+check(res2 == "ok" and not any("KB_STARTED" in c or "KB_STOPPED" in c or "KB_STORY_OK" in c for c in sim["cmds"]),
+      "a KoboldCpp that runs with the same story is used again (nothing put there again, nothing restarted)")
+other_card = cards / "Card two.json"
+other_card.write_text(json.dumps({"memory": "another"}))
+sim["cmds"].clear()
+res3, _ = start_with(kb.story_read(str(other_card)))
+check(res3 == "ok" and any("KB_STOPPED" in c for c in sim["cmds"]) and any("KB_STORY_OK" in c for c in sim["cmds"])
+      and mark_file.read_text().strip() == hashlib.sha256(other_card.read_bytes()).hexdigest(),
+      "another story: the running KoboldCpp is stopped and started again with it")
+sim["cmds"].clear()
+res4, _ = start_with(None)
+check(res4 == "ok" and any("KB_STOPPED" in c for c in sim["cmds"]) and "--preloadstory" not in sim["args"]
+      and not mark_file.exists() and not story_dir.exists(),
+      "no story any more: KoboldCpp is started again without one, and no story or mark is left there")
+# a Stop removes a story and its mark
+story_dir.mkdir(parents=True)
+story_file.write_text("x")
+mark_file.write_text("0" * 64)
+on_instance(kb.story_clear_cmd())
+check(not story_dir.exists() and not mark_file.exists(), "Stop's clean-up removes the story folder and the mark")
+# a story that does not arrive: nothing is started, and the message names only the file
+def failing_remote(iid, cmd, timeout=60):
+    if "KB_STORY_OK" in cmd:
+        return 1, "base64: invalid input " + SECRET
+    return plain_remote(iid, cmd, timeout)
+
+
+sim.update(phase="stopped", args="")
+sim["cmds"].clear()
+plain_remote, story_remote = story_remote, failing_remote
+res5, log5 = start_with(story_t)
+story_remote = plain_remote
+check(res5.startswith("error:") and "Card one.json" in res5 and SECRET not in res5 + log5
+      and not any("--model" in c and "KB_STARTED" in c for c in sim["cmds"]),
+      "a story that could not be put there: KoboldCpp is not started, and the message names only the file: %r" % res5)
+# Start refuses a story file that went bad meanwhile, before anything happens on the instance
+bad_now = cards / "later.json"
+bad_now.write_text(json.dumps({"memory": "ok"}))
+with sm.changing_settings() as s_:
+    s_[kb.STORY_KEY] = str(bad_now)
+bad_now.write_text("no longer JSON " + SECRET)
+started = []
+real_worker = kb._worker
+kb._worker = lambda *a: started.append(a)
+try:
+    kb.ui_start({"id": "5", "model": kb.PRESETS[0]["key"], "ctx": 8192})
+    refused = "started"
+except sm.UiError as err:
+    refused = str(err)
+kb._worker = real_worker
+check(refused != "started" and SECRET not in refused and not started,
+      "Start refuses a story file that is no longer a JSON save, before anything happens: %r" % refused)
+with contextlib.redirect_stdout(io.StringIO()):
+    cleared = kb.ui_story({"path": ""})
+check(kb.STORY_KEY not in sm.load_settings() and kb.ui_state()["story_path"] == "" and "without" in cleared,
+      "Clear: no story file any more")
 finish()

@@ -13,10 +13,15 @@ Read in the source, not run (LostRuins/koboldcpp, koboldcpp.py, commit bc74893ef
   default -1 = autofit), --host (15997), --port (16002, default 5001 at line 190), --quiet (16077: hides generation
   inputs and outputs in the terminal), --remotetunnel (16080) and --savedatafile (16082) are never used,
   --skiplauncher (16101).
+- --preloadstory (16073): a "story json save file" that frontends such as KoboldAI Lite can fetch; read once at
+  start-up into memory (lines 14923-14949: open(..., 'rb').read()) and served from memory at /api/extra/preloadstory
+  (lines 8301-8305), so the file is not needed once KoboldCpp answers.
 - activity: GET /api/extra/perf (lines 7973-8017) answers "queue" (requests waiting), "idle" (0 while a generation
   runs: modelbusy locked or a batch running, line 8012) and "idletime" (seconds since last_req_time, line 7991;
   last_req_time is set when a generation request is accepted, line 9039, and at start-up, line 250).
 """
+import base64
+import hashlib
 import json
 import re
 import shlex
@@ -25,6 +30,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 KOBOLD_DIR = "/workspace/kobold"
 KOBOLD_BIN = KOBOLD_DIR + "/koboldcpp-linux-x64"
@@ -53,6 +59,17 @@ ACTIVE_WINDOW = 120                      # a generation request this recent coun
 CONTEXT_SIZES = (2048, 4096, 8192, 12288, 16384, 32768)
 DEFAULT_CONTEXT = 8192
 URL_MAX = 600
+
+# A story file (a KoboldAI Lite save, JSON) the user picks on this PC: only its path is kept in SMACLE's settings.
+# For a start it goes to the instance over the lasting SSH connection (never on a command line), readable for its
+# owner only; KoboldCpp gets --preloadstory and reads it once; once KoboldCpp answers the file is removed there.
+# What is left on the instance is a mark with its SHA256 (no text), so a later start knows whether the KoboldCpp that
+# runs there already has this story. Its text is never logged or shown: messages name the file and its size only.
+STORY_KEY = "kobold_story_path"
+STORY_MAX = 2 * 1024 * 1024
+STORY_DIR = KOBOLD_DIR + "/story"
+STORY_FILE = STORY_DIR + "/preload.json"
+STORY_MARK = KOBOLD_DIR + "/story.sha256"
 
 # File names and sizes checked on Hugging Face (the repositories' file lists), 14 December 2026.
 _HF = "https://huggingface.co/%s/resolve/main/%s"
@@ -198,6 +215,72 @@ def forget_link(url):
     return len(left) != len(kept)
 
 
+# ---- a story file on this PC ----
+def _story_clean_path(path):
+    path = str(path or "").strip()
+    if len(path) >= 2 and path[0] == path[-1] and path[0] in "\"'":     # Windows' "Copy as path" adds quotes
+        path = path[1:-1].strip()
+    return path
+
+
+def _kb(n):
+    return "%d KB" % max(1, round(n / 1024)) if n < 1024 * 1024 else "%.1f MB" % (n / 1048576)
+
+
+def story_read(path):
+    """The story file, checked on this PC: (bytes, file name, size). Every message names only the file and its size,
+    never anything from inside it."""
+    p = Path(_story_clean_path(path)).expanduser()
+    name = p.name or "the story file"
+    try:
+        if not p.is_file():
+            raise _S["UiError"]("The story file %s was not found on this PC. Check the path." % name)
+        size = p.stat().st_size
+        if size == 0:
+            raise _S["UiError"]("The story file %s is empty." % name)
+        if size > STORY_MAX:
+            raise _S["UiError"]("The story file %s is too large (%s; at most %s)." % (name, _kb(size), _kb(STORY_MAX)))
+        with open(p, "rb") as f:
+            data = f.read(STORY_MAX + 1)
+    except OSError:
+        raise _S["UiError"]("The story file %s could not be read on this PC." % name)
+    if len(data) > STORY_MAX:
+        raise _S["UiError"]("The story file %s is too large (at most %s)." % (name, _kb(STORY_MAX)))
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]                       # a byte-order mark some editors add; JSON itself has none
+    try:
+        obj = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        obj = None
+    if not isinstance(obj, dict):
+        raise _S["UiError"]("The story file %s (%s) is not a JSON save: it must be a JSON file with { ... } around it, "
+                            "as KoboldAI Lite saves one." % (name, _kb(len(data))))
+    return data, name, len(data)
+
+
+def story_path():
+    try:
+        return _story_clean_path(_S["load_settings"]().get(STORY_KEY)) or None
+    except Exception:
+        return None
+
+
+def ui_story(body):
+    """Use a story file (checked now, only its path is kept) or, with an empty path, use none."""
+    path = _story_clean_path(body.get("path"))
+    if not path:
+        with _S["changing_settings"]() as settings:
+            settings.pop(STORY_KEY, None)
+        _say("no story file for the next start.")
+        return "No story file: KoboldCpp starts without one."
+    _data, name, size = story_read(path)
+    with _S["changing_settings"]() as settings:
+        settings[STORY_KEY] = str(Path(path).expanduser())
+    _say("story file for the next start: %s (%s)." % (name, _kb(size)))
+    return ("%s (%s) will be loaded into KoboldAI Lite at the next start of KoboldCpp. A KoboldCpp that runs now is "
+            "started again for it." % (name, _kb(size)))
+
+
 # ---- commands for the instance ----
 def _q(text):
     return shlex.quote(text)
@@ -223,6 +306,7 @@ def status_cmd(fname=None):
         'P=$(cat %s 2>/dev/null); if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then echo KB_DL=1; else echo KB_DL=0; fi'
         % _q(DL_PID),
         'echo "KB_DLEXIT=$(cat %s 2>/dev/null)"' % _q(DL_EXIT),
+        'echo "KB_STORY=$(cat %s 2>/dev/null | head -c 64)"' % _q(STORY_MARK),
         'A=$(pgrep -af %s | head -n 1); if [ -n "$A" ]; then echo KB_RUN=1; echo "KB_ARGS=$A"; else echo KB_RUN=0; fi'
         % _S["_not_self"](RUN_MARK),
         'echo "KB_UP=$(curl -s -m 5 -o /dev/null -w "%%{http_code}" http://127.0.0.1:%d/api/extra/version 2>/dev/null)"'
@@ -253,6 +337,7 @@ def parse_status(out):
     return {"free": num("free"), "bin": num("bin"), "binpart": num("binpart"), "mod": num("mod"),
             "modpart": num("modpart"), "dl": st.get("dl") == "1", "dlexit": st.get("dlexit", ""),
             "run": st.get("run") == "1", "args": st.get("args", ""), "up": st.get("up") == "200",
+            "story": st.get("story", "") if re.fullmatch(r"[0-9a-f]{64}", st.get("story", "")) else None,
             "perf": perf if isinstance(perf, dict) else None, "seen": "free" in st}
 
 
@@ -294,24 +379,48 @@ def download_cmd(model):
             "echo KB_STARTED" % (_q(KOBOLD_DIR + "/models"), _q(DL_EXIT), _q(inner), _q(DL_PID)))
 
 
-def kobold_args(fname, ctx):
-    return [KOBOLD_BIN, "--model", KOBOLD_DIR + "/models/" + fname, "--usecuda", "--host", "127.0.0.1",
+def kobold_args(fname, ctx, story=False):
+    args = [KOBOLD_BIN, "--model", KOBOLD_DIR + "/models/" + fname, "--usecuda", "--host", "127.0.0.1",
             "--port", str(KOBOLD_PORT), "--contextsize", str(int(ctx)), "--quiet", "--skiplauncher"]
+    return args + ["--preloadstory", STORY_FILE] if story else args
 
 
-def start_cmd(fname, ctx):
-    # cd inside the started shell: the lasting SSH connection's own shell keeps its folder
-    inner = "cd %s && exec %s" % (_q(KOBOLD_DIR), " ".join(_q(a) for a in kobold_args(fname, ctx)))
-    return ("setsid nohup bash -c %s > %s 2>&1 < /dev/null & echo $! > %s; echo KB_STARTED"
-            % (_q(inner), _q(KOBOLD_LOG), _q(KOBOLD_PID)))
+def start_cmd(fname, ctx, story=False):
+    # cd inside the started shell: the lasting SSH connection's own shell keeps its folder. Without a story, a story
+    # file or mark from an earlier start is removed first.
+    inner = "cd %s && exec %s" % (_q(KOBOLD_DIR), " ".join(_q(a) for a in kobold_args(fname, ctx, story)))
+    clear = "" if story else "%s; " % story_clear_cmd()
+    return ("%ssetsid nohup bash -c %s > %s 2>&1 < /dev/null & echo $! > %s; echo KB_STARTED"
+            % (clear, _q(inner), _q(KOBOLD_LOG), _q(KOBOLD_PID)))
+
+
+def story_put_cmd(data):
+    """Writes the story file on the instance, for its owner only. The text travels base64-encoded inside the command,
+    which run_remote sends over the lasting SSH connection's input (printf is a shell builtin there and here, so it is
+    on no process's command line). Answers KB_STORY_OK <sha256 of what was written>."""
+    tmp = STORY_FILE + ".tmp"
+    return ("umask 077; mkdir -p %s && chmod 700 %s && printf %%s %s | base64 -d > %s && mv -f %s %s && "
+            "echo \"KB_STORY_OK $(sha256sum %s | cut -c1-64)\"; rm -f %s"
+            % (_q(STORY_DIR), _q(STORY_DIR), _q(base64.b64encode(data).decode("ascii")), _q(tmp), _q(tmp),
+               _q(STORY_FILE), _q(STORY_FILE), _q(tmp)))
+
+
+def story_gone_cmd():
+    """After KoboldCpp has read the story (it answers): the file goes, the mark with its SHA256 stays."""
+    return "rm -rf %s; echo KB_STORY_GONE" % _q(STORY_DIR)
+
+
+def story_clear_cmd():
+    return "rm -rf %s; rm -f %s" % (_q(STORY_DIR), _q(STORY_MARK))
 
 
 def stop_cmd():
-    """Stops KoboldCpp and its downloads (each started in a process group of its own); the files stay."""
+    """Stops KoboldCpp and its downloads (each started in a process group of its own); the program and the models
+    stay, a story file and its mark go."""
     return ('for f in %s %s; do P=$(cat "$f" 2>/dev/null); [ -n "$P" ] && kill -- -"$P" 2>/dev/null; done; '
-            'pkill -f %s 2>/dev/null; sleep 2; pkill -9 -f %s 2>/dev/null; rm -f %s %s; echo KB_STOPPED'
+            'pkill -f %s 2>/dev/null; sleep 2; pkill -9 -f %s 2>/dev/null; rm -f %s %s; %s; echo KB_STOPPED'
             % (_q(DL_PID), _q(KOBOLD_PID), _S["_not_self"](RUN_MARK), _S["_not_self"](RUN_MARK), _q(KOBOLD_PID),
-               _q(DL_PID)))
+               _q(DL_PID), story_clear_cmd()))
 
 
 def tail_cmd(path, lines=40):
@@ -343,9 +452,9 @@ def _gb(n):
     return "%.1f GB" % ((n or 0) / 1e9)
 
 
-def _worker(run, iid, model, ctx):
+def _worker(run, iid, model, ctx, story=None):
     try:
-        _start(run, iid, model, ctx)
+        _start(run, iid, model, ctx, story)
     except _Cancelled:
         return
     except (Exception, SystemExit) as err:          # never a silent end: the screen says what happened
@@ -356,16 +465,19 @@ def _worker(run, iid, model, ctx):
             pass
 
 
-def _start(run, iid, model, ctx):
+def _start(run, iid, model, ctx, story=None):
+    """story: None, or (bytes, file name, size) from story_read()."""
     _set(run, phase="checking", text="Looking at the instance over SSH…")
     try:
         _S["check_template"](iid)
     except SystemExit as err:
         raise RuntimeError(str(err.code))
     st = _look(run, iid, model["file"])
-    want = " ".join(kobold_args(model["file"], ctx)[1:])
-    # used again only when its program is the pinned, checked one
-    if st["run"] and want in st["args"] and st["up"] and st["bin"] is not None:
+    want = " ".join(kobold_args(model["file"], ctx, bool(story))[1:])
+    sha = hashlib.sha256(story[0]).hexdigest() if story else None
+    # used again only when its program is the pinned, checked one, and it has the same story (or none) as asked
+    same_story = (st["story"] == sha and "--preloadstory" in st["args"]) if story else "--preloadstory" not in st["args"]
+    if st["run"] and want in st["args"] and st["up"] and st["bin"] is not None and same_story:
         _say("already running on instance %s with this model; opening the tunnel." % iid)
     else:
         if st["run"] or st["dl"]:
@@ -374,9 +486,19 @@ def _start(run, iid, model, ctx):
             st = _look(run, iid, model["file"])
         if st["bin"] is None or st["mod"] is None:
             _download(run, iid, model, st)
+        if story:
+            _set(run, phase="loading", text="Putting your story file on the instance…", bin=None, mod=None)
+            code, out = _remote(iid, story_put_cmd(story[0]) + "; " + "printf %%s %s > %s"
+                                % (_q(sha), _q(STORY_MARK)))
+            if ("KB_STORY_OK " + sha) not in out:
+                _remote(iid, story_clear_cmd())
+                # the answer is not shown: it is about the story file, so only its name and size are named
+                raise RuntimeError("The story file %s (%s) could not be put on the instance (code %s), so KoboldCpp "
+                                   "was not started." % (story[1], _kb(story[2]), code))
+            _say("story file %s (%s) put on instance %s for the start." % (story[1], _kb(story[2]), iid))
         _set(run, phase="loading", text="Starting KoboldCpp and loading the model into the GPU…", bin=None, mod=None)
-        _say("starting on instance %s (context size %d)." % (iid, ctx))
-        code, out = _remote(iid, start_cmd(model["file"], ctx))
+        _say("starting on instance %s (context size %d%s)." % (iid, ctx, ", with the story file" if story else ""))
+        code, out = _remote(iid, start_cmd(model["file"], ctx, bool(story)))
         if "KB_STARTED" not in out:
             raise RuntimeError("The instance did not start KoboldCpp (%s)." % (out.strip()[-160:] or "code %s" % code))
         began, misses = time.time(), 0
@@ -392,6 +514,8 @@ def _start(run, iid, model, ctx):
                     raise
                 continue
             if st["up"]:
+                if story:                           # read into its memory at start-up: the file is not needed now
+                    _remote(iid, story_gone_cmd())
                 break
             if not st["run"]:
                 log = _tail(iid, KOBOLD_LOG)
@@ -563,6 +687,8 @@ def ui_start(body):
         ctx = 0
     if ctx not in CONTEXT_SIZES:
         raise _S["UiError"]("Choose one of the context sizes in the list.")
+    path = story_path()
+    story = story_read(path) if path else None        # checked on this PC before anything starts
     with _lock:
         if _st["phase"] in BUSY:
             raise _S["UiError"]("KoboldCpp is already starting. Wait, or press Stop KoboldCpp first.")
@@ -581,7 +707,7 @@ def ui_start(body):
             remember_link(model["url"], model["file"])
         except Exception as err:              # never blocks the start; the link itself is not printed
             _say("could not remember the link on this PC (%s)." % type(err).__name__)
-    threading.Thread(target=_worker, args=(run, iid, model, ctx), daemon=True).start()
+    threading.Thread(target=_worker, args=(run, iid, model, ctx, story), daemon=True).start()
     return "KoboldCpp is being started on instance %s. Follow the progress in the KoboldCpp section." % iid
 
 
@@ -620,7 +746,8 @@ def ui_state(_body=None):
         out = {k: v for k, v in _st.items() if k not in ("proc", "run")}
     out.update(url="http://127.0.0.1:%d" % KOBOLD_PORT, busy=out["phase"] in BUSY,
                presets=[{"key": p["key"], "label": p["label"], "size": _gb(p["size"])} for p in PRESETS],
-               contexts=list(CONTEXT_SIZES), default_ctx=DEFAULT_CONTEXT, saved=saved_links())
+               contexts=list(CONTEXT_SIZES), default_ctx=DEFAULT_CONTEXT, saved=saved_links(),
+               story_path=story_path() or "")
     return out
 
 
@@ -629,6 +756,7 @@ ACTIONS = {
     "kobold-stop": ui_stop,
     "kobold-state": ui_state,
     "kobold-forget": ui_forget,
+    "kobold-story": ui_story,
 }
 
 
@@ -648,6 +776,13 @@ PAGE_HTML = r"""
       spellcheck="false" maxlength="600">
     <div class="muted">A direct https link to one .gguf file, downloadable without signing in (no tokens are used).</div>
   </div>
+  <div class="row" style="margin-top:6px"><span style="min-width:110px">Story file</span>
+    <input type="text" id="kb-story" class="grow" placeholder="Optional: a KoboldAI Lite save (.json) on this PC"
+      autocomplete="off" spellcheck="false" maxlength="1000">
+    <button onclick="kbStory(true)">Use</button> <button onclick="kbStory(false)">Clear</button></div>
+  <div class="muted" style="margin-left:116px">Optional: the full path of a saved story or character (.json, at most
+    2 MB). KoboldAI Lite gets it when KoboldCpp starts. It goes to the instance only for that start and is removed
+    there once KoboldCpp has read it; SMACLE keeps only the path, on this PC.</div>
   <div class="row" style="margin-top:6px"><span style="min-width:110px">Context size</span><select id="kb-ctx"></select>
     <span class="muted">tokens KoboldCpp remembers; more needs more GPU memory</span></div>
   <div class="row" style="margin-top:10px">
@@ -698,7 +833,13 @@ function kbFill(s) {
   kbFilled = true;
   document.getElementById("kb-ctx").innerHTML = s.contexts.map(c => '<option value="' + esc(c) + '"' +
     (c === s.default_ctx ? " selected" : "") + ">" + esc(c) + "</option>").join("");
+  document.getElementById("kb-story").value = s.story_path || "";
   kbOwnRow();
+}
+async function kbStory(use) {
+  const box = document.getElementById("kb-story");
+  if (!use) box.value = "";
+  try { await act("kobold-story", { path: use ? box.value : "" }); } catch (e) { /* act() said why */ }
 }
 async function kbForget() {
   const v = document.getElementById("kb-model").value;
