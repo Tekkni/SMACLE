@@ -305,4 +305,43 @@ check("Kept on this PC: sampler, scheduler, steps, CFG, CLIP skip, width and hei
       and "click Apply" not in NOTE and "changes nothing by itself" not in NOTE,
       "the grey note under the buttons no longer repeats what the line above says (Apply changes nothing until clicked)")
 
+
+# 1.0.0 (the author, 13 December 2026: a Scale of x1.50 left from an earlier session went unnoticed, and the warning
+# about repeated things showed only above x1.5): the real size and a Scale that is not x1.00 are shown plainly (also
+# in the Model card, so a change of model shows it), the warning starts at x1.5, and nothing is reset
+if node and "function scaleText(" in G:
+    sc = js_function(G, "scaleText") + "\n" + (js_function(G, "scaleNote") if "function scaleNote(" in G else "")
+    harness6 = r"""
+const SRC = %s;
+function run(scale, w, h) {
+  const el = {scale: {value: scale}, width: {value: w}, height: {value: h}};
+  for (const k of ["scale-text", "scale-warn", "scale-note", "size-real"])
+    el[k] = {textContent: "", innerHTML: "", className: "", style: {display: "none"}};
+  const f = new Function("document", "hiresText", "compareFrames", "esc", SRC + "\nreturn {scaleText};");
+  f({getElementById: id => el[id]}, () => {}, () => {}, s => String(s)).scaleText();
+  return {text: el["scale-text"].textContent, warn: el["scale-warn"].style.display !== "none",
+          note: el["scale-note"].innerHTML, noteShown: el["scale-note"].style.display !== "none",
+          real: el["size-real"].innerHTML, realShown: el["size-real"].style.display !== "none", scale: el.scale.value};
+}
+console.log(JSON.stringify({one: run("1", "1024", "1024"), mid: run("1.45", "1024", "1024"),
+                            at: run("1.5", "1024", "1024"), two: run("2", "832", "1216")}));
+""" % json.dumps(sc)
+    f = tempfile.NamedTemporaryFile("w", suffix=".js", delete=False)
+    f.write(harness6)
+    f.close()
+    r = subprocess.run([node, f.name], capture_output=True, text=True, timeout=60)
+    res = json.loads(r.stdout) if r.returncode == 0 else {"error": r.stderr[-400:]}
+    one, mid, at = res.get("one") or {}, res.get("mid") or {}, res.get("at") or {}
+    check(at.get("warn") is True and mid.get("warn") is False and one.get("warn") is False,
+          "the warning about repeated things shows from x1.50 on (not only above it): %r" % res)
+    check("1536 \u00d7 1536" in at.get("note", "") and "\u00d71.50" in at.get("note", "") and at.get("noteShown")
+          and "1536 \u00d7 1536" in at.get("real", "") and at.get("realShown")
+          and mid.get("noteShown") and not one.get("noteShown") and not one.get("realShown"),
+          "a Scale that is not x1.00 is shown plainly with the real size, next to the size and in the Model card; at "
+          "x1.00 nothing extra: %r" % {k: res.get(k) for k in ("one", "mid", "at", "error")})
+    MI = js_function(G, "modelInfo")
+    check(all(x.get("scale") in ("1", "1.45", "1.5", "2") for x in res.values() if isinstance(x, dict))
+          and "scaleText()" in MI and 'getElementById("scale").value =' not in MI,
+          "a change of model resets nothing: it only brings the Scale note up to date")
+    check('id="scale-note"' in G and 'id="size-real"' in G, "the page has the place for both notes")
 finish()

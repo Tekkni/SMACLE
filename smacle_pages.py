@@ -963,6 +963,7 @@ GEN_PAGE = r"""<!doctype html>
         <div class="row"><label>CLIP skip</label><select id="clip_skip"><option value="1">1</option><option value="2">2</option></select>
           <span class="muted grow">Pony's model card asks for 2; check your model's page</span></div>
         <div id="model-info" class="muted" style="margin-top:2px"></div>
+        <div id="scale-note" class="warn" style="display:none; font-size:12px; margin-top:2px"></div>
         <div class="row" style="margin-top:6px"><label>Text encoder</label><select id="text_encoder" class="grow" onchange="teTypeRow()"></select></div>
         <div class="row" id="te-type-row"><label>Encoder type</label><select id="te_type" class="grow"></select></div>
         <div class="row"><label>VAE</label><select id="vae" class="grow"></select></div>
@@ -1017,6 +1018,7 @@ GEN_PAGE = r"""<!doctype html>
           <input id="scale" type="range" min="1" max="2" step="0.05" value="1" class="grow" oninput="scaleText()"
             title="Makes the image bigger in the same ratio, so there is more room for what you describe">
           <span id="scale-text" class="muted" style="white-space:nowrap"></span></div>
+        <div id="size-real" class="warn" style="display:none; font-size:13px; margin-top:4px"></div>
         <div id="scale-warn" class="muted" style="display:none; font-size:13px; margin-top:4px"></div>
         <div class="row" style="margin-top:6px"><label>Upscale with</label><select id="upscaler" class="grow"
           title="Enlarges the finished image with an upscale model on the instance (a 2x model doubles width and height). A few seconds more GPU time."></select></div>
@@ -1467,16 +1469,29 @@ function scaleText() {
   const s = +document.getElementById("scale").value || 1;
   const w = parseInt(document.getElementById("width").value, 10), h = parseInt(document.getElementById("height").value, 10);
   const out = document.getElementById("scale-text"), warn = document.getElementById("scale-warn");
-  if (!(w > 0 && h > 0)) { out.textContent = "\u00d7" + s.toFixed(2); warn.style.display = "none"; return; }
+  if (!(w > 0 && h > 0)) { out.textContent = "\u00d7" + s.toFixed(2); warn.style.display = "none"; scaleNote(1); return; }
   const side = n => s <= 1 ? n : Math.max(64, Math.round(n * s / 16) * 16);
   const bw = side(w), bh = side(h), mp = (bw * bh / 1e6).toFixed(1);
   out.textContent = "\u00d7" + s.toFixed(2) + ": " + bw + " \u00d7 " + bh + " (" + mp + " MP)";
   out.className = bw > 4096 || bh > 4096 ? "bad" : "muted";
-  warn.style.display = s > 1.5 || bw > 4096 || bh > 4096 ? "" : "none";
+  warn.style.display = s >= 1.5 - 1e-9 || bw > 4096 || bh > 4096 ? "" : "none";   // 1.0.0: from x1.50 on, not above it
+  scaleNote(s, w, h, bw, bh);
   warn.textContent = bw > 4096 || bh > 4096 ? "Too big: at most 4096 per side."
     : "Above about \u00d71.5 many models can start to repeat things (a second figure, an extra head). More room, but a try: an unwanted image is simply deleted.";
   hiresText();
   compareFrames();
+}
+// 1.0.0 (the author, 13 Dec 2026: a Scale left from an earlier session went unnoticed): a Scale that is not x1.00 is
+// said plainly, with the real size, under the size and in the Model card, so a change of model shows it too. Nothing
+// is reset: "we change nothing, we notify".
+function scaleNote(s, w, h, bw, bh) {
+  const real = document.getElementById("size-real"), note = document.getElementById("scale-note");
+  const on = s > 1 && bw > 0 && bh > 0, x = on ? "\u00d7" + s.toFixed(2) : "", size = on ? bw + " \u00d7 " + bh : "";
+  if (real) { real.style.display = on ? "" : "none";
+    real.innerHTML = on ? "Scale is " + x + ": the image is made at <b>" + size + "</b>, not " + w + " \u00d7 " + h + "." : ""; }
+  if (note) { note.style.display = on ? "" : "none";
+    note.innerHTML = on ? "Scale is " + x + " (under Size), so images are made at " + size + ". Nothing was changed; set " +
+      "Scale back to \u00d71.00 if you did not mean that." : ""; }
 }
 // 0.82.0: hires fix, one or two passes; each size rounded to a multiple of 16, a half upwards (hires_passes in
 // smacle.py does the same). Empty steps and CFG fields show and use the values above.
@@ -1796,6 +1811,7 @@ function modelInfo() {
     el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
     qpMaybe(null);
     cpRender();
+    scaleText();                              // 1.0.0: only brings the Scale note up to date; nothing is reset
     return;
   }
   const own = k.base && NEEDS_OWN_FLOW.some(x => k.base.startsWith(x));
@@ -1806,6 +1822,7 @@ function modelInfo() {
     (aio ? "<br>" + AIO_NOTE : own ? '<br><span class="warn">' + OWN_FLOW_NOTE + "</span>" : "");
   qpMaybe(k.base);
   cpRender();
+  scaleText();                                // 1.0.0: only brings the Scale note up to date; nothing is reset
 }
 // Custom checkpoint settings (the author, 13 Dec 2026): kept per model type and per model on a click on Save, filled in
 // again only on a click on Apply. A change of model only updates the card's line: "we change nothing, we notify".
