@@ -88,8 +88,8 @@ Version numbers: MAJOR.MINOR.PATCH
   path" are removed, nothing more was tried); whether a model that needs a Hugging Face token can be fetched (no: no token
   is sent). Known gap: if SMACLE is closed while a story-start is loading, the story file stays on the instance until the
   next Stop or Start.
-- Open for the author's decision: `PRESETS` offers four models, two with "Uncensored" in the name, in a public repository.
-  The coding assistant did not change it; it is a product choice.
+- `PRESETS` offers four models, one with "Uncensored" in its name (`gemma4-12b-q4`), in a public repository. Decided by the author on
+  18 December 2026: it stays (the user's own choice of model; what other users think of it is not the project's problem).
 
 ## 0.99.2 - 13 December 2026
 - Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the
