@@ -243,7 +243,7 @@ if node and "function cpTarget(" in G:
     code5 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names5)
     harness5 = r"""
 const SRC = %s, FIELDS = %s, FP = "fp:" + "ab".repeat(32);
-function env(models) {
+function env(models, types) {
   const ids = {model: "il.safetensors", sampler: "euler", scheduler: "normal", steps: "25", cfg: "5.5", clip_skip: "2",
                width: "1024", height: "1024", scale: "1", positive: "p", negative: "n"};
   const el = {}, calls = [];
@@ -251,7 +251,7 @@ function env(models) {
   for (const k of ["cp-line", "cp-apply", "cp-msg"]) el[k] = {innerHTML: ""};
   for (const k of ["cp-save-type", "cp_prompts", "cp_scale", "forget_prompt"]) el[k] = {disabled: false, checked: false, title: ""};
   const opts = {known: {"il.safetensors": {base: "Illustrious"}}, checkpoint_keys: {"il.safetensors": FP},
-                checkpoint_presets: {types: {}, models: models}, preset_keys: FIELDS};
+                checkpoint_presets: {types: types || {}, models: models}, preset_keys: FIELDS};
   const act = (name, body) => { calls.push([name, body]); return Promise.resolve({types: {}, models: {}}); };
   const settings = () => Object.fromEntries(Object.keys(ids).map(k => [k, el[k].value]));
   const document = {getElementById: id => el[id]};
@@ -275,6 +275,8 @@ const OLD = {values: {steps: "30"}, label: "il.safetensors"}, NEW = {values: {st
     await null; return e.calls.map(c => [c[0], c[1].key, c[1].also_forget || null]); });
   await run("save_plain", async () => { const e = env({}); e.api.cpRender(); e.api.cpSave("model");
     await null; return e.calls.map(c => [c[0], c[1].key, c[1].also_forget || null]); });
+  await run("labels", async () => { const e = env({[FP]: NEW}, {Illustrious: OLD}); e.api.cpRender();
+    return e.el["cp-apply"].innerHTML; });
   console.log(JSON.stringify(out));
 })();
 """ % (json.dumps(code5), json.dumps(list(sm.PRESET_KEYS)))
@@ -293,5 +295,14 @@ const OLD = {values: {steps: "30"}, label: "il.safetensors"}, NEW = {values: {st
           and res.get("save_plain") == [["preset-save", FP, None]],
           "saving under the fingerprint asks to replace the old name entry, and only when there is one: %r %r"
           % (res.get("save_replaces"), res.get("save_plain")))
+    # 1.0.0 (13 December 2026, the assistant's own test): two buttons that both said only "Forget"
+    lab = res.get("labels") or ""
+    check(">Forget (this model)</button>" in lab and ">Forget (Illustrious)</button>" in lab and ">Forget</button>" not in lab,
+          "each Forget button says what it forgets, like its Apply: %r" % lab)
+NOTE = G[G.index('id="cp-msg"'):]
+NOTE = " ".join(NOTE[:NOTE.index("</section>")].split())
+check("Kept on this PC: sampler, scheduler, steps, CFG, CLIP skip, width and height." in NOTE
+      and "click Apply" not in NOTE and "changes nothing by itself" not in NOTE,
+      "the grey note under the buttons no longer repeats what the line above says (Apply changes nothing until clicked)")
 
 finish()

@@ -993,7 +993,7 @@ GEN_PAGE = r"""<!doctype html>
           <span>Also save my prompts</span></label>
         <div id="cp-msg" class="muted" style="font-size:12px; margin-top:4px"></div>
         <div class="muted" style="font-size:12px; margin-top:4px">Kept on this PC: sampler, scheduler, steps, CFG, CLIP skip,
-          width and height. Choosing another model changes nothing by itself: click Apply to fill them in.</div>
+          width and height.</div>
       </section>
       <section class="card">
         <h2>Sampler</h2>
@@ -1840,8 +1840,8 @@ function cpRender() {
     (m || ty ? " Nothing is changed until you click Apply." : "") +
     (forget ? " <b>Your prompts are not saved while 'Forget my prompts' is ticked.</b>" : "");
   document.getElementById("cp-apply").innerHTML =
-    (m ? '<button onclick="cpApply(\'model\')">Apply (this model)</button> <button onclick="cpForget(\'model\')">Forget</button> ' : "") +
-    (ty ? '<button onclick="cpApply(\'type\')">Apply (' + esc(t.base) + ')</button> <button onclick="cpForget(\'type\')">Forget</button>' : "");
+    (m ? '<button onclick="cpApply(\'model\')">Apply (this model)</button> <button onclick="cpForget(\'model\')">Forget (this model)</button> ' : "") +
+    (ty ? '<button onclick="cpApply(\'type\')">Apply (' + esc(t.base) + ')</button> <button onclick="cpForget(\'type\')">Forget (' + esc(t.base) + ')</button>' : "");
 }
 function cpApply(scope) {
   const t = cpTarget(), p = (opts && opts.checkpoint_presets) || {};
