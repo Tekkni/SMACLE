@@ -432,7 +432,8 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare
   lists (and "Tips for:") could filter on the most used or the most recent; not needed with a normal number.
 - An advanced UI/UX configurator for the main screen (28 Nov), under the Advanced heading.
-- A walk-through for a first-time user.
+- Who SMACLE is for (18 Dec, the author; Stability Matrix's side and an outside reviewer agreed in the developers' room): the intermediate user, not the beginner; a little "knowing what's what" is required (renting a GPU, an API key, a separate text encoder and VAE, checkpoints). The screens are written for that user: no dumbing down, real visibility (disk checks, flags, hashes, logs) next to plain-English guardrails. Two things stay beginner-proof anyway, because they cost people money or trust rather than time: everything that spends money (an instance left running, the hourly cost, the automatic stop), and saying who it is for before anyone sets it up. Suggested, not decided: one line near the top of the README, for example "for people who already use ComfyUI or Stability Matrix locally". Nothing built.
+- A walk-through for a first-time user. Parked behind the point above: it is not the target user.
 - Bombadil (2 Dec): property-based testing of web screens; only ever against a SMACLE without keys and with made-up
   answers (details in the History).
 
