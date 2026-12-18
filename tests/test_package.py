@@ -155,6 +155,12 @@ sm.comfy_up_report = _real_up
 sys.stdout = real_stdout
 check(not worker.is_alive() and "ComfyUI keeps running on the instance" in console.getvalue(),
       "when the tunnel ends, package mode ends and says ComfyUI keeps running")
+# 1.0.0 (the author, 13 December 2026, on Windows: "Tunnel closed (ssh exit code 4294967295)"): a plain sentence on
+# the console; the exit code only in terminal.txt
+_closed = [l for l in console.getvalue().splitlines() if "Tunnel closed" in l]
+check(_closed == [sm.MARK_SMACLE + "Tunnel closed. ComfyUI keeps running on the instance."]
+      and "exit code" not in console.getvalue() and "(the tunnel's ssh ended with exit code " in log.getvalue(),
+      "the console says 'Tunnel closed.' without a number; the exit code is only in the log: %r" % _closed)
 
 # 5. No running instance: exit code 1 and a sentence
 sm.get_instances = lambda: []

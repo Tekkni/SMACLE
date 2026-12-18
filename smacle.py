@@ -7558,6 +7558,20 @@ def unused_launch_options(argv, used):
     return out
 
 
+def log_only(line):
+    """1.0.0: one line for terminal.txt only, not for the console: a technical detail behind a plain sentence (such
+    as ssh's exit code, which on Windows showed as 4294967295). Without a log file it goes nowhere."""
+    out, mark = sys.stdout, ""
+    if isinstance(out, _TickerConsole):
+        out, mark = out.inner, MARK_SMACLE
+    if isinstance(out, _Tee):
+        try:
+            out.log.write(_hide_prompts(_tilde(mark + line.rstrip("\n") + "\n")))
+            out.log.flush()
+        except Exception:
+            pass
+
+
 def run_package(argv):
     """Package mode (see the contract above). The console is marked from
     SMACLE's first line on (0.77.1; until then only once ComfyUI's log followed), and a failure's one sentence on
@@ -7629,8 +7643,8 @@ def _run_package(argv):
             if waited % 15 == 0:
                 print("Still waiting for ComfyUI on the instance (%d s) ..." % waited, flush=True)
         if proc.poll() is not None:
-            sys.exit("The tunnel stopped (ssh exit code %s). Is port %d already in use, for example by "
-                     "SMACLE's own tunnel?" % (proc.returncode, port))
+            log_only("(the tunnel's ssh ended with exit code %s)" % proc.returncode)
+            sys.exit("The tunnel stopped. Is port %d already in use, for example by SMACLE's own tunnel?" % port)
         if attempt == 2:
             break
         try:
@@ -7664,7 +7678,10 @@ def _run_package(argv):
         proc.wait()
     except KeyboardInterrupt:
         end_process(proc)                     # 0.81.1: waited for, so the exit code below is known
-    print("Tunnel closed (ssh exit code %s). ComfyUI keeps running on the instance." % proc.returncode, flush=True)
+    # 1.0.0: a plain sentence on the console (the author saw "ssh exit code 4294967295" there on Windows); the number
+    # stays in terminal.txt for troubleshooting
+    print("Tunnel closed. ComfyUI keeps running on the instance.", flush=True)
+    log_only("(the tunnel's ssh ended with exit code %s)" % proc.returncode)
     return proc.returncode
 
 
