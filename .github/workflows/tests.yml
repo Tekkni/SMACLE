@@ -58,5 +58,7 @@ jobs:
         run: python tests/test_preview.py
       - name: Custom checkpoint settings (per model type and per model, applied on a click)
         run: python tests/test_checkpoint_settings.py
+      - name: KoboldCpp next to ComfyUI (pinned program, command lines, links, disk space, stopping)
+        run: python tests/test_kobold.py
       - name: Mechanical checks on the documents
         run: python tests/test_docs.py

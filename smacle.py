@@ -1555,6 +1555,12 @@ def _pages_file_hash():
     return _file_hash(getattr(globals().get("_PAGES_MODULE"), "__file__", None) or "")
 
 
+def _kobold_file_hash():
+    """1.0.0: the same for smacle_kobold.py, the third of the files that belong together ("missing" without it)."""
+    mod = globals().get("_kobold")
+    return _file_hash(getattr(mod, "__file__", None) or "") if mod else "missing"
+
+
 OWN_FILE_HASH = _own_file_hash()          # once, when SMACLE starts
 
 
@@ -1575,11 +1581,11 @@ def comfy_up_report(instance_id):
     method = methods[-1] if methods else None     # 0.98.1: the last one counts, as for ComfyUI and VAST_PREVIEW_CHECK
     gpu = re.sub(r"^cuda:\d+\s*|\s*:\s*\w+$", "", str(info.get("gpu") or "")).strip()
     print("ComfyUI on instance %s is up: version %s, attention %s, live preview %s%s (from its start arguments); "
-          "SMACLE %s (file %s, pages %s)." % (
+          "SMACLE %s (file %s, pages %s, kobold %s)." % (
               instance_id, info.get("version") or "unknown",
               "%s (%s)" % (flags[attn[-1]], attn[-1]) if attn else "ComfyUI's default (no flag)",
               method or "ComfyUI's default", ", GPU " + gpu if gpu else "", VERSION, OWN_FILE_HASH,
-              PAGES_FILE_HASH))
+              PAGES_FILE_HASH, KOBOLD_FILE_HASH))
     return True
 
 
@@ -2270,6 +2276,8 @@ def _close_tunnels_of(instance_id):
     """The ComfyUI tunnel (and the lasting SSH connections) of an instance that is being stopped or deleted."""
     if _tunnel["instance"] == instance_id:
         ui_close_tunnel()
+    if _kobold:                               # 1.0.0: KoboldCpp's own tunnel (smacle_kobold.py)
+        _kobold.close_tunnel(instance_id)
     close_lasting(instance_id)
 
 
@@ -2390,6 +2398,8 @@ def auto_stop_loop():
                     iid = str(inst.get("id"))
                     seen.add(iid)
                     active, comfy = instance_activity(iid)
+                    if _kobold and active is False:   # 1.0.0: a KoboldCpp chat or download (smacle_kobold.py)
+                        active = _kobold.activity(iid)
                     if active is None:
                         continue                      # unknown: never stop on a guess
                     if active:
@@ -6722,6 +6732,8 @@ def ui_shutdown():
     """Asked to stop, by a newer SMACLE that wants to take over."""
     print("A newer SMACLE is taking over; this one stops.")
     ui_close_tunnel()
+    if _kobold:
+        _kobold.close_tunnel()
     close_lasting()
     if _server["obj"] is not None:
         threading.Thread(target=_server["obj"].shutdown, daemon=True).start()
@@ -6795,7 +6807,8 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._send(403, "{}")
         if self.path == "/":
             return self._send(200, UI_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
-                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML), "text/html")
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML)
+                              .replace("__KOBOLD__", _kobold.PAGE_HTML if _kobold else ""), "text/html")
         if self.path == "/api/state":
             return self._json(lambda: {
                 "setup": ui_setup_state(),
@@ -6833,7 +6846,8 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                               .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML), "text/html")
         if self.path == "/generate":
             return self._send(200, GEN_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
-                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML), "text/html")
+                              .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML)
+                              .replace("__KOBOLD_GEN__", _kobold.GEN_HTML if _kobold else ""), "text/html")   # 1.0.0: chat column (smacle_kobold.py)
         route, _, query = self.path.partition("?")
         if route == "/api/models":
             return self._json(ui_models_state)
@@ -6964,6 +6978,8 @@ def cmd_ui(extra_page=""):
         pass
     finally:
         ui_close_tunnel()
+        if _kobold:
+            _kobold.close_tunnel()
         close_lasting()
         server.server_close()
         if _read_lock().get("token") == UI_TOKEN:   # only remove our own lock
@@ -6980,6 +6996,7 @@ DISCLAIMER_HTML = """<b>Disclaimer.</b> SMACLE is provided "as is", without warr
     tool and is not affiliated with or endorsed by Vast.ai. SMACLE is not an official Stability Matrix product; it is its own program, to be used by itself as a simple text-to-image tool (SMACLE Generate), and built so that Stability Matrix's Inference can use it through a package of its own, which does not exist yet."""
 
 
+# SMACLE is three files that belong together and ship together: this one, smacle_pages.py and smacle_kobold.py.
 # The five pages (0.98.3: moved word for word to smacle_pages.py, next to this file; nothing in it is logic). Its folder
 # is put on the import path first: a launcher may start SMACLE from another folder or with `python -I`, and the tests
 # load this file by its path.
@@ -6989,6 +7006,20 @@ if _HERE not in sys.path:
 import smacle_pages as _PAGES_MODULE                                    # noqa: E402
 from smacle_pages import LOGS_PAGE, COMPARE_PAGE, TEKK_PAGE, GEN_PAGE, UI_PAGE   # noqa: E402,F401
 PAGES_FILE_HASH = _pages_file_hash()     # once, when SMACLE starts: which smacle_pages.py runs (the "is up:" line)
+
+# KoboldCpp next to ComfyUI (1.0.0; smacle_kobold.py, next to this file and shipped with it, like smacle_pages.py).
+# Its folder is already on the import path (see the pages above). Should the file be missing all the same, SMACLE
+# runs without the KoboldCpp section instead of stopping.
+try:
+    import smacle_kobold as _kobold                                     # noqa: E402
+except ModuleNotFoundError as _err:
+    if _err.name != "smacle_kobold":
+        raise
+    _kobold = None
+KOBOLD_FILE_HASH = _kobold_file_hash()   # once, when SMACLE starts (the "is up:" line)
+if _kobold:
+    _kobold.attach(globals())
+    UI_ACTIONS.update(_kobold.ACTIONS)
 
 
 LOG_FILE = Path(__file__).resolve().parent / "terminal.txt"

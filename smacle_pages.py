@@ -2500,6 +2500,7 @@ strip().then(stripCost);
 setInterval(strip, 15000);
 setInterval(stripCost, 60000);
 </script>
+__KOBOLD_GEN__
 </body>
 </html>
 """
@@ -3518,6 +3519,7 @@ refresh().then(costs);
 setInterval(refresh, 15000);
 setInterval(costs, 60000);
 </script>
+__KOBOLD__
 </body>
 </html>
 """

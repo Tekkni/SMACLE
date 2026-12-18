@@ -292,8 +292,12 @@ line = up_line(sm)
 check(("SMACLE %s (file %s" % (sm.VERSION, own)) in line,
       "the line once ComfyUI is up names SMACLE's version and its file's fingerprint %s: %r" % (own, line))
 # 0.98.3: the pages live in smacle_pages.py, so the line names that file's fingerprint too
-check(own_pages and ("SMACLE %s (file %s, pages %s)" % (sm.VERSION, own, own_pages)) in line,
+check(own_pages and ("SMACLE %s (file %s, pages %s, " % (sm.VERSION, own, own_pages)) in line,
       "the line also names the fingerprint of smacle_pages.py (%s): %r" % (own_pages, line))
+# 1.0.0: and of smacle_kobold.py, the third file that belongs with them
+own_kobold = hashlib.sha256(Path(ROOT_FILE).with_name("smacle_kobold.py").read_bytes()).hexdigest()[:8]
+check(("SMACLE %s (file %s, pages %s, kobold %s)." % (sm.VERSION, own, own_pages, own_kobold)) in line,
+      "the line also names the fingerprint of smacle_kobold.py (%s): %r" % (own_kobold, line))
 # a copy of smacle.py (and its pages) loaded as a module from another folder (as a launcher may run it): changed files
 # give other fingerprints
 side = Path(tempfile.mkdtemp(prefix="smacle-side-"))
@@ -318,7 +322,7 @@ other_pages = hashlib.sha256((side / "smacle_pages.py").read_bytes()).hexdigest(
 line2 = up_line(changed)
 check(other != own and ("(file %s" % other) in line2,
       "loaded from another folder, a changed smacle.py shows its own fingerprint %s: %r" % (other, line2))
-check(other_pages and other_pages != own_pages and ("(file %s, pages %s)" % (other, other_pages)) in line2,
+check(other_pages and other_pages != own_pages and ("(file %s, pages %s, " % (other, other_pages)) in line2,
       "loaded from another folder, the pages next to that copy are used and named (%s): %r" % (other_pages, line2))
 # no file to read: "file unknown", never an error
 changed.__dict__["__file__"] = str(side / "gone.py")

@@ -18,8 +18,9 @@ sm = load()
 DOCS = ["CLAUDE.md", "README.md", "GETTING_STARTED.md", "CHANGELOG.md", "CHANGELOG_SM.md", "DISCLAIMER.md",
         "docs/DEVELOPER_BRIEF.md", "docs/SOURCE_REFERENCES.md", "tests/README.md"]
 text = {d: (ROOT / d).read_text(encoding="utf-8") for d in DOCS if (ROOT / d).is_file()}
-# smacle.py and, since 0.98.3, the pages it uses (smacle_pages.py)
-code = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("smacle.py", "smacle_pages.py") if (ROOT / f).is_file()}
+# smacle.py and, since 0.98.3, the pages it uses (smacle_pages.py); since 1.0.0 smacle_kobold.py too
+code = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("smacle.py", "smacle_pages.py", "smacle_kobold.py")
+        if (ROOT / f).is_file()}
 
 
 def line_of(t, pos):
@@ -71,7 +72,8 @@ check(items == list(range(1, len(items) + 1)) and not beyond,
       % (len(items), "; " + ", ".join(beyond) if beyond else "" if items == list(range(1, len(items) + 1))
          else "; found %s" % items))
 
-# 4. No Windows path with a real user name, no long hex string other than a git commit (40 characters) --------------
+# 4. No Windows path with a real user name, no long hex string other than a git commit (40 characters) or a pinned
+# SHA256 constant in the code
 ALLOWED_USERS = {"First", "you", "<you>", "<user>", "%USERNAME%"}
 found = []
 for f, t in list(text.items()) + list(code.items()):
@@ -79,7 +81,9 @@ for f, t in list(text.items()) + list(code.items()):
         if m.group(1) not in ALLOWED_USERS:
             found.append("%s:%d %s" % (f, line_of(t, m.start()), m.group(0)))
     for m in re.finditer(r"\b[0-9a-fA-F]{32,}\b", t):
-        if len(m.group(0)) != 40:
+        # 1.0.0: a pinned download's SHA256 is allowed as the value of a code constant named ..._SHA256
+        pinned = f in code and len(m.group(0)) == 64 and re.search(r"_SHA256 = \"$", t[max(0, m.start() - 40):m.start()])
+        if len(m.group(0)) != 40 and not pinned:
             found.append("%s:%d a hex string of %d characters" % (f, line_of(t, m.start()), len(m.group(0))))
 check(not found, "no Windows path with a user name and no long hex string except git commits%s"
       % ("; " + ", ".join(found) if found else ""))

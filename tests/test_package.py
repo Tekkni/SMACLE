@@ -950,7 +950,7 @@ check(">> [SMACLE]   Starting" in kept.getvalue(), "terminal.txt (and the logs p
 # 34. 0.98.0 (the author, 12 December 2026): smacle.py in package mode is the only program; the temporary stand-in
 # (smacle_sm.py, smacle_sm_main.py) is no longer shipped, and nothing that is shipped refers to it
 _gone = [f for f in ("smacle_sm.py", "smacle_sm_main.py") if (ROOT / f).exists()]
-_naming = [f for f in ("smacle.py", "smacle_pages.py", "smacle.bat", "smacle.sh", ".github/workflows/tests.yml")
+_naming = [f for f in ("smacle.py", "smacle_pages.py", "smacle_kobold.py", "smacle.bat", "smacle.sh", ".github/workflows/tests.yml")
            if (ROOT / f).is_file() and any(w in (ROOT / f).read_text(encoding="utf-8") for w in ("smacle_sm", "stand-in"))]
 check(not _gone and not _naming, "only smacle.py ships: no stand-in files (%s) and nothing names them (%s)" % (_gone, _naming))
 # 35. 0.98.3 (the author, 13 December 2026): the five pages live in smacle_pages.py, next to smacle.py; that file holds

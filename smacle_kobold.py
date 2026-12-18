@@ -1,0 +1,839 @@
+"""KoboldCpp next to ComfyUI on a SMACLE instance (1.0.0; shipped next to smacle.py and smacle_pages.py).
+
+smacle.py calls attach(globals()) once, adds ACTIONS to its UI_ACTIONS, puts PAGE_HTML into the main screen and
+GEN_HTML into Generate, and calls close_tunnel() and activity() from its own tunnel and automatic-stop code.
+Everything else lives here.
+
+On the instance everything lives in /workspace/kobold and KoboldCpp listens on 127.0.0.1:5001 only; this PC reaches
+KoboldAI Lite through an SSH tunnel of its own (127.0.0.1:5001 on both sides), separate from the ComfyUI tunnel.
+
+Read in the source, not run (LostRuins/koboldcpp, koboldcpp.py, commit bc74893ef2ea394273bdc0a43bb4368a85d13151,
+6 December 2026):
+- flags: --usecuda (line 15988), --model (15992), --contextsize (15995, default 16384 at line 78), --gpulayers (15996,
+  default -1 = autofit), --host (15997), --port (16002, default 5001 at line 190), --quiet (16077: hides generation
+  inputs and outputs in the terminal), --remotetunnel (16080) and --savedatafile (16082) are never used,
+  --skiplauncher (16101).
+- activity: GET /api/extra/perf (lines 7973-8017) answers "queue" (requests waiting), "idle" (0 while a generation
+  runs: modelbusy locked or a batch running, line 8012) and "idletime" (seconds since last_req_time, line 7991;
+  last_req_time is set when a generation request is accepted, line 9039, and at start-up, line 250).
+"""
+import json
+import re
+import shlex
+import subprocess
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+KOBOLD_DIR = "/workspace/kobold"
+KOBOLD_BIN = KOBOLD_DIR + "/koboldcpp-linux-x64"
+# KoboldCpp is pinned to one release and checked by its SHA256 on the instance after the download; a file that does
+# not match is deleted and nothing is started. Release v1.126.2 (tag -> commit bc74893, the commit read above), asset
+# koboldcpp-linux-x64: size and SHA256 from GitHub's release data, and checked on 18 December 2026 by downloading the
+# asset and hashing it (not run). Moving to a newer release is a deliberate change: new URL, size and SHA256 together,
+# tried on a real instance first.
+KOBOLD_VERSION = "1.126.2"
+KOBOLD_BIN_URL = "https://github.com/LostRuins/koboldcpp/releases/download/v%s/koboldcpp-linux-x64" % KOBOLD_VERSION
+KOBOLD_BIN_SIZE = 668218528
+KOBOLD_BIN_SHA256 = "13c5fc9bb3b389a1b6faf390a08c8c6eb7447e161b02b00161919dbfebdd654d"
+KOBOLD_BIN_MARK = KOBOLD_BIN + ".sha256"  # holds the SHA256 once the program was checked; without it there is none
+KOBOLD_PORT = 5001                       # on the instance and on this PC
+KOBOLD_LOG = KOBOLD_DIR + "/kobold.log"
+KOBOLD_PID = KOBOLD_DIR + "/kobold.pid"
+DL_LOG = KOBOLD_DIR + "/dl.log"
+DL_EXIT = KOBOLD_DIR + "/dl.exit"
+DL_PID = KOBOLD_DIR + "/dl.pid"
+RUN_MARK = KOBOLD_BIN + " --model"       # how a running KoboldCpp looks in the process list
+SPACE_MARGIN = 2 * 10**9                 # never fill the disk to the last byte (ComfyUI writes there too)
+POLL = 4                                 # seconds between looks at the instance while starting
+LOAD_LIMIT = 1800                        # seconds for loading a model before SMACLE gives up
+TUNNEL_WAIT = 30
+ACTIVE_WINDOW = 120                      # a generation request this recent counts as a chat going on (auto-stop)
+CONTEXT_SIZES = (2048, 4096, 8192, 12288, 16384, 32768)
+DEFAULT_CONTEXT = 8192
+URL_MAX = 600
+
+# File names and sizes checked on Hugging Face (the repositories' file lists), 14 December 2026.
+_HF = "https://huggingface.co/%s/resolve/main/%s"
+PRESETS = [
+    {"key": "gemma4-12b-q4", "label": "Gemma 4 12B QAT Uncensored (HauhauCS, Balanced) - Q4_K_M",
+     "repo": "HauhauCS/Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced",
+     "file": "Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf", "size": 7381381760},
+    {"key": "artemis-31b-q4", "label": "TheDrummer Artemis 31B v1.2 (bartowski) - Q4_K_M",
+     "repo": "bartowski/TheDrummer_Artemis-31B-v1.2-GGUF",
+     "file": "TheDrummer_Artemis-31B-v1.2-Q4_K_M.gguf", "size": 19517721024},
+    {"key": "artemis-31b-q6", "label": "TheDrummer Artemis 31B v1.2 (bartowski) - Q6_K, for 48 GB cards",
+     "repo": "bartowski/TheDrummer_Artemis-31B-v1.2-GGUF",
+     "file": "TheDrummer_Artemis-31B-v1.2-Q6_K.gguf", "size": 26964040128},
+    {"key": "josie-3-9b-q5", "label": "JOSIE 3 9B OSS (prithivMLmods) - Q5_K_M",
+     "repo": "prithivMLmods/JOSIE-3-9B-OSS-GGUF",
+     "file": "JOSIE-3-9B-OSS.Q5_K_M.gguf", "size": 6669288672},
+]
+for _p in PRESETS:
+    _p["url"] = _HF % (_p["repo"], _p["file"])
+
+_S = None                                 # smacle.py's globals (a live view: what it changes, this file sees)
+_lock = threading.RLock()
+BUSY = ("checking", "downloading", "loading", "tunnel")
+_st = {"run": 0, "phase": "idle", "text": "", "instance": None, "label": None, "file": None, "ctx": DEFAULT_CONTEXT,
+       "bin": None, "mod": None, "log": "", "proc": None}
+
+
+def attach(smacle_globals):
+    global _S
+    _S = smacle_globals
+
+
+def _say(text):
+    print("[%s] KoboldCpp: %s" % (time.strftime("%H:%M:%S"), text), flush=True)
+
+
+def _set(run, **values):
+    """Change the state, but only for the start that is still current (a Stop or a new Start ends an older one)."""
+    with _lock:
+        if run is not None and run != _st["run"]:
+            raise _Cancelled()
+        _st.update(values)
+
+
+class _Cancelled(Exception):
+    pass
+
+
+# ---- choosing a model ----
+_URL_OK = re.compile(r"https://([A-Za-z0-9-]+\.)+[A-Za-z]{2,63}(:[0-9]{1,5})?/[A-Za-z0-9._~%/+-]*\.gguf")
+_NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,200}\.gguf")
+
+
+def own_model(url):
+    """A model from the user's own link: https, a host name, a path that ends in .gguf, nothing else (no query, no
+    user name, no IP address). Returns (url, file name)."""
+    url = (url or "").strip()
+    if not url:
+        raise _S["UiError"]("Paste a link to a .gguf file first.")
+    hf = urllib.parse.urlsplit(url)
+    if hf.scheme == "https" and hf.netloc == "huggingface.co":
+        segs = hf.path.split("/")             # ["", owner, repo, blob|resolve|tree|..., ref, file...]
+        if len(segs) > 3 and segs[3] == "blob":
+            segs[3] = "resolve"               # the web page of a file -> its download link
+            url = urllib.parse.urlunsplit(hf._replace(path="/".join(segs)))
+        elif len(segs) <= 3 or segs[3] != "resolve":
+            raise _S["UiError"]("That Hugging Face link is not the file's download link. Use the link with "
+                                "/resolve/ in it (the download button next to the file), ending in .gguf.")
+    if len(url) > URL_MAX or not _URL_OK.fullmatch(url):
+        raise _S["UiError"]("That link is not accepted. Use a direct https link that ends in .gguf (no ?... at the end, "
+                            "no IP address, no spaces). On Hugging Face: the file's download link with /resolve/main/.")
+    parts = urllib.parse.urlsplit(url)
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise _S["UiError"]("That link is not accepted: it must not contain a user name, password or ?... part.")
+    if re.search(r"%(2f|5c|00)", parts.path, re.I):
+        raise _S["UiError"]("That link is not accepted: it contains an encoded slash.")
+    path = urllib.parse.unquote(parts.path)
+    if "\\" in path or any(seg in ("..", ".") for seg in path.split("/")):
+        raise _S["UiError"]("That link is not accepted: it contains '..'.")
+    name = path.rsplit("/", 1)[-1]
+    if not _NAME_OK.fullmatch(name) or _S["_safe_filename"](name, fallback="") != name:
+        raise _S["UiError"]("The file name in that link is not accepted (letters, digits, . _ + - only, ending in .gguf).")
+    return url, name
+
+
+def _pick(body):
+    key = str(body.get("model") or "")
+    if key == "own":
+        url, name = own_model(body.get("url"))
+        return {"key": "own", "label": "a model from your own link", "url": url, "file": name, "size": 0}
+    preset = next((p for p in PRESETS if p["key"] == key), None)
+    if preset is None:
+        raise _S["UiError"]("Choose a model first.")
+    return dict(preset)
+
+
+# ---- remembered own links: only on this PC, in SMACLE's own settings.json ----
+# Stored under one key as [{"url": ..., "file": ...}, ...], newest first, at most SAVED_MAX, no duplicates. Only links
+# that passed own_model() (so https, no query, /blob/ already turned into /resolve/); every entry is checked again
+# with own_model() when read, and one that fails is left out. Never sent to the instance.
+SAVED_KEY = "kobold_saved_links"
+SAVED_MAX = 20
+
+
+def _clean_saved(raw):
+    out, seen = [], set()
+    for entry in raw if isinstance(raw, list) else []:
+        try:
+            url, name = own_model(entry.get("url") if isinstance(entry, dict) else None)
+        except Exception:
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        out.append({"url": url, "file": name})
+        if len(out) >= SAVED_MAX:
+            break
+    return out
+
+
+def saved_links():
+    """The remembered links; a missing or unreadable settings file means none."""
+    try:
+        return _clean_saved(_S["load_settings"]().get(SAVED_KEY))
+    except Exception:
+        return []
+
+
+def remember_link(url, name):
+    """Put an accepted own link at the top of the list (moved up when it was there already)."""
+    with _S["changing_settings"]() as settings:
+        kept = [e for e in _clean_saved(settings.get(SAVED_KEY)) if e["url"] != url]
+        settings[SAVED_KEY] = ([{"url": url, "file": name}] + kept)[:SAVED_MAX]
+
+
+def forget_link(url):
+    """Remove one remembered link; True when it was there."""
+    url = str(url or "").strip()
+    with _S["changing_settings"]() as settings:
+        kept = _clean_saved(settings.get(SAVED_KEY))
+        left = [e for e in kept if e["url"] != url]
+        settings[SAVED_KEY] = left
+    return len(left) != len(kept)
+
+
+# ---- commands for the instance ----
+def _q(text):
+    return shlex.quote(text)
+
+
+def status_cmd(fname=None):
+    """One look at the instance; answers KB_... lines (read line by line, as SMACLE does)."""
+    model = KOBOLD_DIR + "/models/" + fname if fname else None
+    lines = [
+        'sz() { if [ -f "$1" ]; then stat -c %s "$1"; else echo -; fi; }',
+        # a .gguf that does not start with GGUF (an HTML page saved under its name) counts as missing, so a new
+        # start downloads it again instead of loading it
+        'gz() { if [ -f "$1" ] && [ "$(head -c 4 "$1" 2>/dev/null)" = GGUF ]; then stat -c %s "$1"; else echo -; fi; }',
+        'echo "KB_FREE=$(df -PB1 /workspace 2>/dev/null | awk \'NR==2{print $4}\')"',
+        # the program counts only once it was checked against KOBOLD_BIN_SHA256 (an older, unpinned one does not)
+        'if [ "$(cat %s 2>/dev/null)" = %s ]; then echo "KB_BIN=$(sz %s)"; else echo KB_BIN=-; fi'
+        % (_q(KOBOLD_BIN_MARK), _q(KOBOLD_BIN_SHA256), _q(KOBOLD_BIN)),
+        'echo "KB_BINPART=$(sz %s)"' % _q(KOBOLD_BIN + ".part"),
+    ]
+    if model:
+        lines += ['echo "KB_MOD=$(%s %s)"' % ("gz" if model.endswith(".gguf") else "sz", _q(model)), 'echo "KB_MODPART=$(sz %s)"' % _q(model + ".part")]
+    lines += [
+        'P=$(cat %s 2>/dev/null); if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then echo KB_DL=1; else echo KB_DL=0; fi'
+        % _q(DL_PID),
+        'echo "KB_DLEXIT=$(cat %s 2>/dev/null)"' % _q(DL_EXIT),
+        'A=$(pgrep -af %s | head -n 1); if [ -n "$A" ]; then echo KB_RUN=1; echo "KB_ARGS=$A"; else echo KB_RUN=0; fi'
+        % _S["_not_self"](RUN_MARK),
+        'echo "KB_UP=$(curl -s -m 5 -o /dev/null -w "%%{http_code}" http://127.0.0.1:%d/api/extra/version 2>/dev/null)"'
+        % KOBOLD_PORT,
+        'printf "KB_PERF=%%s\\n" "$(curl -s -m 5 http://127.0.0.1:%d/api/extra/perf 2>/dev/null | head -c 4000 | tr -d \'\\r\\n\')"'
+        % KOBOLD_PORT,
+        "true",
+    ]
+    return "; ".join(lines)
+
+
+def parse_status(out):
+    st = {}
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith("KB_") and "=" in line:
+            key, _, value = line.partition("=")
+            st.setdefault(key[3:].lower(), value)
+    def num(key):
+        value = st.get(key, "")
+        return int(value) if value.isdigit() else None
+    perf = None
+    if st.get("perf", "").startswith("{"):
+        try:
+            perf = json.loads(st["perf"])
+        except ValueError:
+            perf = None
+    return {"free": num("free"), "bin": num("bin"), "binpart": num("binpart"), "mod": num("mod"),
+            "modpart": num("modpart"), "dl": st.get("dl") == "1", "dlexit": st.get("dlexit", ""),
+            "run": st.get("run") == "1", "args": st.get("args", ""), "up": st.get("up") == "200",
+            "perf": perf if isinstance(perf, dict) else None, "seen": "free" in st}
+
+
+def download_cmd(model):
+    """Starts the downloads detached (setsid/nohup, as SMACLE's own downloads), one after the other: the program,
+    then the model. Each goes to <file>.part (curl -C - picks it up where it stopped) and is renamed when complete;
+    a file that is already there under its own name is complete and is not downloaded again. The program is kept
+    only when its SHA256 is KOBOLD_BIN_SHA256; otherwise it is deleted and the model is not fetched."""
+    target = KOBOLD_DIR + "/models/" + model["file"]
+    # ok(): a .gguf counts as complete only if it starts with the bytes GGUF (an HTML page saved under that name
+    # does not); other files (the program) only need to be non-empty
+    get = ('ok() { [ -s "$1" ] || return 1; case "$1" in *.gguf) [ "$(head -c 4 "$1" 2>/dev/null)" = GGUF ];; esac; }; '
+           'get() { f="$2"; n="$3"; ok "$f" && return 0; rm -f "$f"; '
+           'if [ "$n" -gt 0 ] && [ "$(stat -c %s "$f.part" 2>/dev/null || echo 0)" = "$n" ]; then mv -f "$f.part" "$f"; '
+           'else curl -L --fail -sS --http1.1 --retry 8 --retry-all-errors --retry-delay 3 -C - -o "$f.part" "$1" '
+           '&& mv -f "$f.part" "$f" || return 1; fi; '
+           'ok "$f" && return 0; rm -f "$f"; '
+           'echo "ERROR: the link did not lead to a real .gguf file (the download does not start with GGUF); '
+           'it was deleted. Use the file\'s direct download link." >&2; return 1; }')
+    # getbin(): the program, kept only with the pinned SHA256; the check leaves a mark (KOBOLD_BIN_MARK) so a later
+    # start does not hash 0.7 GB again
+    getbin = ('getbin() { u="$1"; f="$2"; n="$3"; h="$4"; m="$f.sha256"; '
+              '[ -x "$f" ] && [ "$(cat "$m" 2>/dev/null)" = "$h" ] && return 0; rm -f "$f" "$m"; '
+              'p=$(stat -c %%s "$f.part" 2>/dev/null || echo 0); [ "$p" -gt "$n" ] && rm -f "$f.part"; '
+              'if [ "$p" != "$n" ]; then curl -L --fail -sS --http1.1 --retry 8 --retry-all-errors --retry-delay 3 '
+              '-C - -o "$f.part" "$u" || return 1; fi; '
+              'if echo "$h  $f.part" | sha256sum -c --status 2>/dev/null; then '
+              'mv -f "$f.part" "$f" && chmod +x "$f" && echo "$h" > "$m"; '
+              'else rm -f "$f.part"; echo "ERROR: the downloaded KoboldCpp program does not match its expected '
+              'fingerprint (SHA256 of version %s); it was deleted and nothing was started. Try again later; if it '
+              'keeps happening, the release on GitHub has changed and SMACLE needs an update." >&2; return 1; fi; }'
+              % KOBOLD_VERSION)
+    inner = ('%s; %s; { getbin %s %s %d %s && get %s %s %d; } > %s 2>&1; echo $? > %s; rm -f %s'
+             % (get, getbin, _q(KOBOLD_BIN_URL), _q(KOBOLD_BIN), KOBOLD_BIN_SIZE, _q(KOBOLD_BIN_SHA256),
+                _q(model["url"]), _q(target), int(model.get("size") or 0), _q(DL_LOG), _q(DL_EXIT), _q(DL_PID)))
+    # separate commands, not "a && b &": that would put the whole list in a subshell, and $! would not be the
+    # process group that Stop ends
+    return ("mkdir -p %s; rm -f %s; setsid nohup bash -c %s > /dev/null 2>&1 < /dev/null & echo $! > %s; "
+            "echo KB_STARTED" % (_q(KOBOLD_DIR + "/models"), _q(DL_EXIT), _q(inner), _q(DL_PID)))
+
+
+def kobold_args(fname, ctx):
+    return [KOBOLD_BIN, "--model", KOBOLD_DIR + "/models/" + fname, "--usecuda", "--host", "127.0.0.1",
+            "--port", str(KOBOLD_PORT), "--contextsize", str(int(ctx)), "--quiet", "--skiplauncher"]
+
+
+def start_cmd(fname, ctx):
+    # cd inside the started shell: the lasting SSH connection's own shell keeps its folder
+    inner = "cd %s && exec %s" % (_q(KOBOLD_DIR), " ".join(_q(a) for a in kobold_args(fname, ctx)))
+    return ("setsid nohup bash -c %s > %s 2>&1 < /dev/null & echo $! > %s; echo KB_STARTED"
+            % (_q(inner), _q(KOBOLD_LOG), _q(KOBOLD_PID)))
+
+
+def stop_cmd():
+    """Stops KoboldCpp and its downloads (each started in a process group of its own); the files stay."""
+    return ('for f in %s %s; do P=$(cat "$f" 2>/dev/null); [ -n "$P" ] && kill -- -"$P" 2>/dev/null; done; '
+            'pkill -f %s 2>/dev/null; sleep 2; pkill -9 -f %s 2>/dev/null; rm -f %s %s; echo KB_STOPPED'
+            % (_q(DL_PID), _q(KOBOLD_PID), _S["_not_self"](RUN_MARK), _S["_not_self"](RUN_MARK), _q(KOBOLD_PID),
+               _q(DL_PID)))
+
+
+def tail_cmd(path, lines=40):
+    return "tail -n %d %s 2>/dev/null || echo '(no log)'" % (lines, _q(path))
+
+
+def _remote(iid, command, timeout=60):
+    try:
+        return _S["run_remote"](iid, command, timeout=timeout)
+    except SystemExit as err:
+        return 255, str(err.code or "no answer")
+
+
+def _look(run, iid, fname):
+    code, out = _remote(iid, status_cmd(fname))
+    st = parse_status(out)
+    if not st["seen"]:
+        raise RuntimeError("The instance did not answer over SSH (%s)." % (out.strip()[-160:] or "code %s" % code))
+    return st
+
+
+def _tail(iid, path):
+    _code, out = _remote(iid, tail_cmd(path))
+    return _S["_log_for_screen"](out)
+
+
+# ---- the start, in the background ----
+def _gb(n):
+    return "%.1f GB" % ((n or 0) / 1e9)
+
+
+def _worker(run, iid, model, ctx):
+    try:
+        _start(run, iid, model, ctx)
+    except _Cancelled:
+        return
+    except (Exception, SystemExit) as err:          # never a silent end: the screen says what happened
+        try:
+            _set(run, phase="failed", text=str(err) or "Something went wrong.")
+            _say("could not start on instance %s: %s" % (iid, err))
+        except _Cancelled:
+            pass
+
+
+def _start(run, iid, model, ctx):
+    _set(run, phase="checking", text="Looking at the instance over SSH…")
+    try:
+        _S["check_template"](iid)
+    except SystemExit as err:
+        raise RuntimeError(str(err.code))
+    st = _look(run, iid, model["file"])
+    want = " ".join(kobold_args(model["file"], ctx)[1:])
+    # used again only when its program is the pinned, checked one
+    if st["run"] and want in st["args"] and st["up"] and st["bin"] is not None:
+        _say("already running on instance %s with this model; opening the tunnel." % iid)
+    else:
+        if st["run"] or st["dl"]:
+            _set(run, text="Stopping the KoboldCpp that runs there now…")
+            _remote(iid, stop_cmd())
+            st = _look(run, iid, model["file"])
+        if st["bin"] is None or st["mod"] is None:
+            _download(run, iid, model, st)
+        _set(run, phase="loading", text="Starting KoboldCpp and loading the model into the GPU…", bin=None, mod=None)
+        _say("starting on instance %s (context size %d)." % (iid, ctx))
+        code, out = _remote(iid, start_cmd(model["file"], ctx))
+        if "KB_STARTED" not in out:
+            raise RuntimeError("The instance did not start KoboldCpp (%s)." % (out.strip()[-160:] or "code %s" % code))
+        began, misses = time.time(), 0
+        while True:
+            time.sleep(POLL)
+            _set(run)                                   # stopped meanwhile?
+            try:
+                st = _look(run, iid, model["file"])
+                misses = 0
+            except RuntimeError:
+                misses += 1
+                if misses >= 5:
+                    raise
+                continue
+            if st["up"]:
+                break
+            if not st["run"]:
+                log = _tail(iid, KOBOLD_LOG)
+                _set(run, log=log)
+                raise RuntimeError("KoboldCpp stopped while loading the model. The last lines of its log are below.")
+            waited = int(time.time() - began)
+            _set(run, text="Loading the model into the GPU… (%d s; a large model can take a few minutes)" % waited)
+            if waited > LOAD_LIMIT:
+                log = _tail(iid, KOBOLD_LOG)
+                _remote(iid, stop_cmd())
+                _set(run, log=log)
+                raise RuntimeError("KoboldCpp did not finish loading within %d minutes, so it was stopped. "
+                                   "The last lines of its log are below." % (LOAD_LIMIT // 60))
+    _open_tunnel(run, iid)
+
+
+def _download(run, iid, model, st):
+    need_bin = 0
+    bin_total = 0
+    if st["bin"] is None:
+        bin_total = KOBOLD_BIN_SIZE
+        need_bin = max(0, bin_total - (st["binpart"] or 0))
+    mod_total = model.get("size") or 0
+    if st["mod"] is None and not mod_total:
+        try:
+            mod_total = _S["_head_size"](model["url"])[0]
+        except _S["UiError"] as err:
+            raise RuntimeError("The model link does not work: %s" % err)
+        model["size"] = mod_total
+    need_mod = max(0, mod_total - (st["modpart"] or 0)) if st["mod"] is None else 0
+    need = need_bin + need_mod
+    if st["free"] is None:
+        raise RuntimeError("Could not read the free disk space on the instance, so nothing was downloaded.")
+    if st["mod"] is None and not mod_total:
+        raise RuntimeError("The size of the model could not be asked, so SMACLE cannot check the free disk space. "
+                           "Nothing was downloaded.")
+    if need + SPACE_MARGIN > st["free"]:
+        raise RuntimeError("Not enough free disk space on the instance: about %s is needed (plus %s spare), %s is free. "
+                           "Choose a smaller model, or rent an instance with a larger disk."
+                           % (_gb(need), _gb(SPACE_MARGIN), _gb(st["free"])))
+    _set(run, phase="downloading", text="Downloading to the instance…", bin=[st["binpart"] or 0, bin_total],
+         mod=[st["modpart"] or 0, mod_total], log="")
+    _say("downloading to instance %s: %s for the program and the model." % (iid, _gb(need)))
+    code, out = _remote(iid, download_cmd(model))
+    if "KB_STARTED" not in out:
+        raise RuntimeError("The instance did not start the download (%s)." % (out.strip()[-160:] or "code %s" % code))
+    misses = 0
+    while True:
+        time.sleep(POLL)
+        _set(run)
+        try:
+            st = _look(run, iid, model["file"])
+            misses = 0
+        except RuntimeError:
+            misses += 1                       # SSH can be slow for a moment; the download goes on meanwhile
+            if misses >= 15:
+                raise
+            continue
+        b = [bin_total, bin_total] if st["bin"] is not None else [st["binpart"] or 0, bin_total]
+        m = [mod_total, mod_total] if st["mod"] is not None else [st["modpart"] or 0, mod_total]
+        _set(run, bin=b, mod=m, text="Downloading to the instance…")
+        if st["dl"]:
+            continue
+        if st["dlexit"] == "0" and st["bin"] is not None and st["mod"] is not None:
+            _say("download on instance %s complete." % iid)
+            return
+        log = _tail(iid, DL_LOG)
+        _set(run, log=log)
+        raise RuntimeError("The download stopped (exit code %s); the last lines of its log (dl.log) are below "
+                           "and say why." % (st["dlexit"] or "unknown"))
+
+
+def _answers_here():
+    try:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never via a proxy
+        with direct.open("http://127.0.0.1:%d/api/extra/version" % KOBOLD_PORT, timeout=3) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def _open_tunnel(run, iid):
+    _set(run, phase="tunnel", text="Opening the private tunnel to KoboldCpp…")
+    close_tunnel(cancel=False)
+    try:
+        options, target = _S["guarded"](_S["ssh_target"], iid)
+    except _S["UiError"] as err:
+        raise RuntimeError(str(err))
+    # 127.0.0.1 on both sides, as SMACLE's ComfyUI tunnel: never wider than this PC
+    cmd = ["ssh"] + options + ["-N", "-L", "127.0.0.1:%d:127.0.0.1:%d" % (KOBOLD_PORT, KOBOLD_PORT),
+                               "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes", "-o", "LogLevel=QUIET", target]
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+    with _lock:
+        if run != _st["run"]:
+            _S["end_process"](proc)
+            raise _Cancelled()
+        _st["proc"] = proc
+    time.sleep(1.5)
+    for _ in range(TUNNEL_WAIT):
+        if proc.poll() is not None:
+            with _lock:
+                _st["proc"] = None
+            raise RuntimeError("The tunnel to KoboldCpp could not open. Is port %d on this PC already in use (a "
+                               "KoboldCpp on this PC, for example)? Close that, then press Start KoboldCpp again; "
+                               "KoboldCpp keeps running on the instance meanwhile." % KOBOLD_PORT)
+        if _answers_here():
+            _set(run, phase="ready", text="KoboldCpp is ready.", log="")
+            _say("ready on instance %s; tunnel open on port %d." % (iid, KOBOLD_PORT))
+            return
+        time.sleep(1)
+        _set(run)
+    raise RuntimeError("The tunnel is open, but KoboldCpp did not answer through it within %d s." % TUNNEL_WAIT)
+
+
+# ---- hooks for smacle.py ----
+def close_tunnel(instance_id=None, cancel=True):
+    """Close the KoboldCpp tunnel: always (instance_id None: Stop, SMACLE closing), or only when it goes to this
+    instance (that instance is being stopped or deleted). cancel=True also ends a start that is still going on."""
+    with _lock:
+        if instance_id is not None and str(_st["instance"]) != str(instance_id):
+            return
+        proc = _st["proc"]
+        _st["proc"] = None
+        if cancel:
+            _st["run"] += 1
+            if _st["phase"] in BUSY + ("ready",):
+                _st.update(phase="idle", text="The tunnel to KoboldCpp is closed.", bin=None, mod=None)
+    if proc is not None and proc.poll() is None:
+        _S["end_process"](proc)
+        _say("tunnel closed.")
+
+
+def activity(instance_id):
+    """For SMACLE's automatic stop, asked only when ComfyUI is idle. True: a KoboldCpp download runs, or a
+    generation runs or waits, or a generation request came in during the last ACTIVE_WINDOW seconds. False:
+    no KoboldCpp there, or it has been idle longer than that (an idle KoboldCpp does not keep the instance alive).
+    None: KoboldCpp runs but its state cannot be read (still loading, or no answer): never stop on a guess."""
+    iid = str(instance_id)
+    with _lock:
+        if str(_st["instance"]) == iid and _st["phase"] in ("downloading", "loading"):
+            return True
+    code, out = _remote(iid, status_cmd(), timeout=60)
+    st = parse_status(out)
+    if code != 0 or not st["seen"]:
+        return None
+    if st["dl"]:
+        return True
+    if not st["run"]:
+        return False
+    perf = st["perf"]
+    if perf is None:
+        return None
+    if perf.get("idle") == 0 or (isinstance(perf.get("queue"), (int, float)) and perf["queue"] > 0):
+        return True
+    idle_for = perf.get("idletime")
+    if not isinstance(idle_for, (int, float)):
+        return None
+    return idle_for < ACTIVE_WINDOW
+
+
+def ui_start(body):
+    iid = str(body.get("id") or "").strip()
+    if not iid.isdigit():
+        raise _S["UiError"]("Choose a running instance first.")
+    model = _pick(body)
+    try:
+        ctx = int(body.get("ctx") or DEFAULT_CONTEXT)
+    except (TypeError, ValueError):
+        ctx = 0
+    if ctx not in CONTEXT_SIZES:
+        raise _S["UiError"]("Choose one of the context sizes in the list.")
+    with _lock:
+        if _st["phase"] in BUSY:
+            raise _S["UiError"]("KoboldCpp is already starting. Wait, or press Stop KoboldCpp first.")
+        old = _st["instance"]
+    if old is not None and str(old) != iid:
+        close_tunnel()                    # one KoboldCpp tunnel at a time (one port on this PC)
+    with _lock:
+        _st["run"] += 1
+        run = _st["run"]
+        _st.update(phase="checking", text="Starting…", instance=iid, label=model["label"], file=model["file"],
+                   ctx=ctx, bin=None, mod=None, log="")
+    # the link itself is not logged (it was typed by the user); presets are named
+    _say("start asked for instance %s with %s." % (iid, model["label"]))
+    if model["key"] == "own":                 # accepted (own_model passed): remember it on this PC
+        try:
+            remember_link(model["url"], model["file"])
+        except Exception as err:              # never blocks the start; the link itself is not printed
+            _say("could not remember the link on this PC (%s)." % type(err).__name__)
+    threading.Thread(target=_worker, args=(run, iid, model, ctx), daemon=True).start()
+    return "KoboldCpp is being started on instance %s. Follow the progress in the KoboldCpp section." % iid
+
+
+def ui_stop(body):
+    with _lock:
+        iid = str(body.get("id") or _st["instance"] or "").strip()
+    close_tunnel()
+    if not iid.isdigit():
+        raise _S["UiError"]("Choose the instance first.")
+    code, out = _remote(iid, stop_cmd())
+    with _lock:
+        _st.update(phase="idle", bin=None, mod=None, log="")
+        if "KB_STOPPED" in out:
+            _st["text"] = "KoboldCpp stopped on instance %s. Its files stay there for a next start." % iid
+        else:
+            _st["text"] = "The tunnel is closed, but the instance did not confirm that KoboldCpp stopped."
+    _say("stop on instance %s: %s" % (iid, "done" if "KB_STOPPED" in out else "no confirmation"))
+    if "KB_STOPPED" not in out:
+        raise _S["UiError"]("The tunnel is closed, but instance %s did not answer the stop (%s). Try again in a moment."
+                            % (iid, out.strip()[-120:] or "code %s" % code))
+    return "KoboldCpp stopped on instance %s." % iid
+
+
+def ui_forget(body):
+    if not forget_link(body.get("url")):
+        raise _S["UiError"]("That link was not in the list of saved links (any more).")
+    return "The link was forgotten on this PC."
+
+
+def ui_state(_body=None):
+    with _lock:
+        proc = _st["proc"]
+        if _st["phase"] == "ready" and (proc is None or proc.poll() is not None):
+            _st.update(phase="idle", proc=None, text="The tunnel to KoboldCpp closed. Press Start KoboldCpp to open "
+                       "it again; if KoboldCpp still runs there, it is not loaded again.")
+        out = {k: v for k, v in _st.items() if k not in ("proc", "run")}
+    out.update(url="http://127.0.0.1:%d" % KOBOLD_PORT, busy=out["phase"] in BUSY,
+               presets=[{"key": p["key"], "label": p["label"], "size": _gb(p["size"])} for p in PRESETS],
+               contexts=list(CONTEXT_SIZES), default_ctx=DEFAULT_CONTEXT, saved=saved_links())
+    return out
+
+
+ACTIONS = {
+    "kobold-start": ui_start,
+    "kobold-stop": ui_stop,
+    "kobold-state": ui_state,
+    "kobold-forget": ui_forget,
+}
+
+
+# ---- the main screen's section (moved under "Your instances" by its own script) ----
+PAGE_HTML = r"""
+<section class="card" id="kobold">
+  <h2>KoboldCpp: chat with a language model</h2>
+  <p class="muted" style="margin:0 0 10px">Runs KoboldCpp on a running instance, next to ComfyUI, and opens its chat page
+    (KoboldAI Lite) on this PC through a private tunnel. The first start downloads KoboldCpp and the model to the
+    instance; that can take a while. KoboldCpp and ComfyUI share the GPU's memory.</p>
+  <div class="row"><span style="min-width:110px">Instance</span><select id="kb-inst" class="grow"></select></div>
+  <div class="row" style="margin-top:6px"><span style="min-width:110px">Model</span>
+    <select id="kb-model" class="grow" onchange="kbOwnRow()"></select>
+    <button id="kb-forget" style="display:none" onclick="kbForget()" title="Remove this saved link from the list on this PC">Forget this link</button></div>
+  <div id="kb-own" style="display:none; margin-top:6px">
+    <input type="text" id="kb-url" placeholder="https://huggingface.co/.../resolve/main/model.gguf" autocomplete="off"
+      spellcheck="false" maxlength="600">
+    <div class="muted">A direct https link to one .gguf file, downloadable without signing in (no tokens are used).</div>
+  </div>
+  <div class="row" style="margin-top:6px"><span style="min-width:110px">Context size</span><select id="kb-ctx"></select>
+    <span class="muted">tokens KoboldCpp remembers; more needs more GPU memory</span></div>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="kb-start" onclick="kbStart()">Start KoboldCpp</button>
+    <button id="kb-stop" onclick="kbStop()">Stop KoboldCpp</button>
+    <span id="kb-open"></span>
+  </div>
+  <div id="kb-status" style="margin-top:8px"></div>
+  <div id="kb-bars"></div>
+  <pre id="kb-log" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
+</section>
+<script>
+(function () {
+  const sec = document.getElementById("kobold"), models = document.getElementById("models");
+  if (sec && models) models.parentNode.insertBefore(sec, models);
+})();
+let kbS = null, kbT = null, kbFilled = false, kbSavedSig = null;
+async function kbCall(name, body) {
+  const r = await fetch("/api/" + name, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.result;
+}
+function kbOwnRow() {
+  const v = document.getElementById("kb-model").value;
+  document.getElementById("kb-own").style.display = v === "own" ? "block" : "none";
+  document.getElementById("kb-forget").style.display = v.startsWith("saved:") ? "" : "none";
+}
+function kbModels(s) {
+  // saved links: value "saved:" + the link; labelled with the file name, the link as a tooltip
+  const saved = Array.isArray(s.saved) ? s.saved : [];
+  const sig = JSON.stringify(saved);
+  if (sig === kbSavedSig) return;
+  kbSavedSig = sig;
+  const sel = document.getElementById("kb-model"), keep = sel.value;
+  sel.innerHTML = s.presets.map(p => '<option value="' + esc(p.key) + '">' +
+    esc(p.label) + " (" + esc(p.size) + ")</option>").join("") +
+    (saved.length ? '<optgroup label="Your saved links">' + saved.map(e => '<option value="' + esc("saved:" + e.url) +
+      '" title="' + esc(e.url) + '">' + esc(e.file) + "</option>").join("") + "</optgroup>" : "") +
+    '<option value="own">Your own link to a .gguf file…</option>';
+  if (keep && Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
+  kbOwnRow();
+}
+function kbFill(s) {
+  kbModels(s);
+  if (kbFilled) return;
+  kbFilled = true;
+  document.getElementById("kb-ctx").innerHTML = s.contexts.map(c => '<option value="' + esc(c) + '"' +
+    (c === s.default_ctx ? " selected" : "") + ">" + esc(c) + "</option>").join("");
+  kbOwnRow();
+}
+async function kbForget() {
+  const v = document.getElementById("kb-model").value;
+  if (!v.startsWith("saved:")) return;
+  if (!confirm("Forget this saved link on this PC? Files already downloaded to an instance stay there.")) return;
+  try { await act("kobold-forget", { url: v.slice(6) }); } catch (e) { /* act() said why */ }
+  document.getElementById("kb-model").selectedIndex = 0;
+  kbSavedSig = null;
+  kbPoll();
+}
+function kbInstances(rows) {
+  const s = document.getElementById("kb-inst"); if (!s) return;
+  const keep = s.value;
+  const run = rows.filter(i => i.running && i.ssh);
+  s.innerHTML = run.length ? run.map(i => '<option value="' + esc(i.id) + '">' + esc(i.gpu) + " &middot; instance " +
+    esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + "</option>").join("")
+    : '<option value="">No running instance with SSH</option>';
+  if (keep && run.some(i => String(i.id) === keep)) s.value = keep;
+  else if (kbS && kbS.instance && run.some(i => String(i.id) === String(kbS.instance))) s.value = kbS.instance;
+}
+const _kbRenderInstances = renderInstances;
+renderInstances = function (rows, t) { _kbRenderInstances(rows, t); try { kbInstances(rows); } catch (e) {} };
+function kbGb(n) { return (n / 1e9).toFixed(n >= 1e10 ? 1 : 2) + " GB"; }
+function kbBar(what, p) {
+  if (!p) return "";
+  const done = p[0] || 0, total = p[1] || 0;
+  const pct = total ? Math.min(100, Math.floor(100 * done / total)) : null;
+  return '<div class="muted" style="margin-top:4px">' + esc(what) + ": " + esc(kbGb(done)) +
+    (total ? " of " + esc(kbGb(total)) + " (" + pct + "%)" : "") + "</div>" +
+    (total ? '<div style="height:8px; border:1px solid var(--line); border-radius:99px; overflow:hidden">' +
+      '<div style="height:100%; width:' + pct + '%; background:var(--accent)"></div></div>' : "");
+}
+function kbShow(s) {
+  kbS = s; kbFill(s);
+  const st = document.getElementById("kb-status");
+  const cls = s.phase === "failed" ? "bad" : s.phase === "ready" ? "ok" : "";
+  st.innerHTML = s.text ? '<span class="' + cls + '">' + esc(s.text) + "</span>" +
+    (s.instance && s.phase !== "idle" ? ' <span class="muted">(instance ' + esc(s.instance) +
+      (s.label ? ", " + esc(s.label) : "") + ")</span>" : "") : "";
+  document.getElementById("kb-bars").innerHTML = s.phase === "downloading"
+    ? kbBar("KoboldCpp itself", s.bin) + kbBar("The model", s.mod) : "";
+  const log = document.getElementById("kb-log");
+  log.style.display = s.log ? "block" : "none"; log.textContent = s.log || "";
+  document.getElementById("kb-start").disabled = !!s.busy;
+  document.getElementById("kb-open").innerHTML = s.phase === "ready"
+    ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener"><button class="primary">Open KoboldAI Lite</button></a> ' +
+      '<span class="muted">' + esc(s.url) + "</span>" : "";
+}
+async function kbPoll() {
+  clearTimeout(kbT);
+  try { kbShow(await kbCall("kobold-state")); } catch (e) { /* the next look tries again */ }
+  kbT = setTimeout(kbPoll, kbS && kbS.busy ? 2000 : 10000);
+}
+async function kbStart() {
+  const m = document.getElementById("kb-model").value, saved = m.startsWith("saved:");
+  // a saved link starts exactly as an own link (checked again on this PC by own_model)
+  const body = { id: document.getElementById("kb-inst").value, model: saved ? "own" : m,
+                 url: saved ? m.slice(6) : document.getElementById("kb-url").value, ctx: document.getElementById("kb-ctx").value };
+  try { await act("kobold-start", body); } catch (e) { return; }
+  kbPoll();
+}
+async function kbStop() {
+  const id = (kbS && kbS.instance) || document.getElementById("kb-inst").value;
+  if (!id) { say("Choose the instance first.", "bad"); return; }
+  if (!confirm("Stop KoboldCpp on instance " + id + "? An open chat in KoboldAI Lite loses its connection; " +
+               "the downloaded files stay on the instance.")) return;
+  try { await act("kobold-stop", { id }); } catch (e) { /* act() said why */ }
+  kbPoll();
+}
+kbPoll();
+</script>
+"""
+
+
+# ---- the Generate page's chat column: KoboldAI Lite as a third column on a wide window ----
+# smacle.py puts this where GEN_PAGE has __KOBOLD_GEN__. Shown only while the tunnel is up (ui_state's phase "ready");
+# the address comes from ui_state's url (KOBOLD_PORT), so the port is not written twice. Only override rules here,
+# so GEN_PAGE's own CSS stays as it is.
+GEN_HTML = r"""
+<style>
+  #kbg-col { display:none; min-width:0; min-height:0; }
+  #kbg-col iframe { display:block; width:100%; height:100%; border:1px solid var(--line); border-radius:10px;
+                    background:var(--card); }
+  @media (min-width: 1700px) {
+    body.kbg-on main { max-width:none; }
+    body.kbg-on .grid { grid-template-columns: minmax(320px, 420px) minmax(0, 1fr) minmax(420px, 34vw); }
+    body.kbg-on #kbg-col { display:block; height:100%; max-height:calc(100vh - 28px); position:sticky; top:14px; }
+  }
+</style>
+<script>
+(function () {
+  const hdr = document.querySelector("main > header"), grid = document.getElementById("app");
+  if (!hdr || !grid) return;
+  const bar = document.createElement("span");
+  bar.id = "kbg-bar"; bar.className = "row"; bar.style.gap = "6px";
+  const main = hdr.querySelector('a[href="/"]');
+  hdr.insertBefore(bar, main || null);
+  const col = document.createElement("div");
+  col.id = "kbg-col";
+  col.innerHTML = '<iframe id="kbg-frame" title="KoboldAI Lite chat" referrerpolicy="no-referrer"></iframe>';
+  grid.appendChild(col);
+  const frame = col.querySelector("iframe"), wide = window.matchMedia("(min-width: 1700px)");
+  let up = false, url = "", hidden = false;
+  try { hidden = sessionStorage.getItem("smacle-kobold-chat-hidden") === "1"; } catch (e) {}
+  function draw() {
+    const show = up && !hidden && wide.matches;
+    document.body.classList.toggle("kbg-on", show);
+    if (show && !frame.getAttribute("src")) frame.setAttribute("src", url + "/");
+    if (!up) bar.innerHTML = "";
+    else if (!wide.matches) bar.innerHTML = '<span class="muted">KoboldAI Lite: widen the window to show the chat here; ' +
+      'or open it from the main screen.</span>';
+    else bar.innerHTML = '<button id="kbg-toggle" title="Show or hide the KoboldAI Lite chat on the right">' +
+      (hidden ? "Show chat" : "Hide chat") + "</button>";
+    const b = document.getElementById("kbg-toggle");
+    if (b) b.onclick = function () {
+      hidden = !hidden;
+      try { sessionStorage.setItem("smacle-kobold-chat-hidden", hidden ? "1" : "0"); } catch (e) {}
+      draw();
+    };
+  }
+  async function look() {
+    try {
+      const r = await fetch("/api/kobold-state", { method: "POST",
+        headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: "{}" });
+      const j = await r.json();
+      const now = !!(j.ok && j.result && j.result.phase === "ready");
+      if (now && j.result.url) url = String(j.result.url).replace(/\/+$/, "");
+      if (!now && up) frame.removeAttribute("src");   // tunnel gone: drop the page, load it fresh when it is back
+      up = now;
+    } catch (e) { /* the next look tries again */ }
+    draw();
+    setTimeout(look, 5000);
+  }
+  if (wide.addEventListener) wide.addEventListener("change", draw); else if (wide.addListener) wide.addListener(draw);
+  look();
+})();
+</script>
+"""
