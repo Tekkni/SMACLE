@@ -26,8 +26,9 @@ the author can.
 
 - A key or token written to the log, a file other than the one meant for it, a command line, or a screen.
 - A token sent to a host it does not belong to (including after a redirect to a storage host).
-- Anything that makes ComfyUI on the instance, or SMACLE's own screen, reachable from outside: both are meant to
-  listen on 127.0.0.1 only, with all traffic through the SSH tunnel.
+- Anything that makes ComfyUI or KoboldCpp on the instance, or SMACLE's own screen, reachable from outside: all are meant
+  to listen on 127.0.0.1 only, with all traffic through an SSH tunnel (KoboldCpp is started with `--host 127.0.0.1`, never
+  with its own remote tunnel).
 - A way to run a command on the instance or on your PC that you did not ask for, for example through a file name,
   a link or an imported list.
 - A prompt that ends up in the log, the notes or an export.

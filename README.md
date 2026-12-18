@@ -1,7 +1,7 @@
 # SMACLE
 
-> SMACLE's own repository, in which Stability Matrix's developers take part. All 0.x versions are work in progress,
-> and development goes on. Feedback is what the author wants most: see "What helps" under "What SMACLE does" below.
+> SMACLE's own repository, in which Stability Matrix's developers take part. Version 1.0.0 (18 December 2026) is the
+> author's decision and does not mean everything is finished: development goes on. Feedback is what the author wants most: see "What helps" under "What SMACLE does" below.
 
 **SMACLE is its own program, by its own author.** It can be used by itself as a simple text-to-image tool (SMACLE
 Generate), and it is built to sit behind Stability Matrix's Inference as well (through a Stability Matrix package that
@@ -32,7 +32,7 @@ Vast.ai rents GPUs by the hour. SMACLE is the program on your own PC that makes 
 rent an instance by hand on the Vast.ai website, and SMACLE opens a private connection to the ComfyUI on it, starts and
 restarts ComfyUI, puts your models on it (from Civitai and Hugging Face links), shows what it costs and stops an idle
 instance, and lets you generate images from a screen of its own. Your images come to your PC and are not kept on
-the rented machine. It is a small Python program (two files side by side), it needs no terminal, and it keeps no account and no server of its
+the rented machine. It is a small Python program (three files side by side), it needs no terminal, and it keeps no account and no server of its
 own: your keys and settings stay on your PC.
 
 **Where SMACLE stands (December 2026).**
@@ -47,12 +47,21 @@ own: your keys and settings stay on your PC.
   that does so in Stability Matrix is for its developers to make and does not exist yet. The temporary stand-in that
   did this until SMACLE 0.97.0 is no longer shipped.
 - **Development goes on.** New versions come in small steps (every one is in `CHANGELOG.md`, with what was and was not
-  tested), and what is thought of but not decided is kept in the "Parked ideas" of `CLAUDE.md`. All 0.x versions are
-  work in progress; 1.0.0 comes later.
-- **A very early idea, nothing built (pre-pre-WIP).** Running KoboldCpp on the rented instance, next to ComfyUI and through
-  the same private tunnel, so you could use a language model with character cards to brainstorm and design prompts on the
-  instance's GPU. So far only KoboldCpp's public repository has been read (notes in `docs/SOURCE_REFERENCES.md`, rows 99
-  to 103). No promise and no date, and it may turn out not to fit. Thoughts are welcome as an Issue on this repository.
+  tested), and what is thought of but not decided is kept in the "Parked ideas" of `CLAUDE.md`. SMACLE is at 1.0.0 since
+  18 December 2026, the author's decision: from now on the launch contract for a Stability Matrix package does not change
+  within 1.x. It does not mean every open point is solved (Inference, the developers' items and a real launcher are still
+  open or not seen: see `CLAUDE.md`, "Open puzzles", and the brief).
+- **KoboldCpp on the rented instance (new in 1.0.0).** SMACLE can also start KoboldCpp, a program for talking to a
+  language model, on the instance next to ComfyUI, and open its chat page (KoboldAI Lite) on your PC through a private
+  tunnel of its own. You can use it with character cards, for example to brainstorm and design prompts on the instance's
+  GPU. Choose a model (four ready-made ones, or a direct link to one `.gguf` file that downloads without signing in), press
+  Start, and SMACLE downloads KoboldCpp (one fixed version, checked by its SHA256) and the model. An optional story file
+  (a KoboldAI Lite save, `.json`) is put on the instance only for the start and removed again. What you type in the chat
+  goes from your browser straight to KoboldCpp through the tunnel, SMACLE never writes it to its log, and KoboldCpp is
+  started in its quiet mode (in the author's own log of 18 December only time and token lines appeared, no text). It comes from the author's own side track and was tried by him on a real instance
+  before 1.0.0; the version in 1.0.0 (the fixed download with its check, the story file, the chat column in Generate) is
+  not yet seen on a real instance; see the table below. KoboldCpp and ComfyUI share the GPU's memory. KoboldCpp is a separate
+  program under the GNU AGPL v3 (`docs/SOURCE_REFERENCES.md`, row 99); SMACLE does not include it, it downloads it onto the instance.
 
 **What helps.** The author tests alone, on rented GPUs that cost money, so what you see is worth more than what he
 guesses. Tell him what works, what does not, and what is unclear, also if it is small:
@@ -129,6 +138,7 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `smacle.sh` | The same for Linux: double-click it (mark it as executable first); its first start also puts SMACLE in the applications menu. |
 | `smacle.py` | SMACLE itself, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
 | `smacle_pages.py` | The five pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page and the easter egg) as text, split off from `smacle.py` in 0.98.3. No logic. It must stay next to `smacle.py`. |
+| `smacle_kobold.py` | KoboldCpp next to ComfyUI (1.0.0): the main screen's KoboldCpp card, the start on the instance, the private tunnel and the optional story file. It must stay next to `smacle.py`; without it SMACLE runs without the KoboldCpp section. |
 | `GETTING_STARTED.md` | From nothing to a first image. |
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. `CHANGELOG_SM.md` is the closed changelog of the stand-in "SMACLE for Stability Matrix" (0.1.0 to 0.16.1), which was removed in SMACLE 0.98.0; its files are in the git history. |
@@ -175,6 +185,8 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Opt-in advised quality prompts per base model (fills in on ticking and at a change of base model), all-in-one files without suggested parts (0.99.0) | partly seen (13 December, screen recording by the author: the ticks and the line, the fill-in at a change of checkpoint for Illustrious, NoobAI, MOSS Image and Pony, no stacking when going back, the messages incl. why a box was left alone, the all-in-one note for a Z-Image file; the fill-in at the moment of ticking on was seen in a test with page-level clicks in the desktop app's browser pane; the fill-in at a change of checkpoint for Anima was seen later that day (a recording and a screenshot); not yet: Krea 2, real mouse input; tested with a simulated instance and in node; Illustrious, Anima, Pony and NoobAI get text from their cards, Krea 2 and MOSS Image none; what is from a card and what is not is said under the ticks and in `docs/SOURCE_REFERENCES.md`) |
 | A late live preview no longer replaces the finished image on Generate's stage (0.99.1) | yes, seen (13 December, by the author's word: enlarging works again after the fix; no recording; tested in node with the order of events set by hand; the cause is a reading of the code and an earlier recording, not proven in a browser) |
 | A model that advises nothing takes SMACLE's own advised block of the previous model out of the prompt boxes, with the tick on (0.99.2) | not yet seen on the screen (tested in node with the order of events set by hand; own text always stays, an edited block counts as own text) |
+| KoboldCpp next to ComfyUI: the card, a model by preset or own link, the optional story file, the private tunnel, KoboldAI Lite (1.0.0) | partly seen: the author's side track (a copy of 0.99.2 plus this code, before 1.0.0's pin, hash check and story file) ran KoboldCpp with a Gemma-4 E4B Q8 model on an RTX 3090 next to ComfyUI, per his status note of 18 December (the assistant did not see it run); not yet seen in 1.0.0's build: the pinned download with its SHA256 check, the story file and whether Lite takes its sampler settings, the card and the chat column in a real browser, the automatic stop with KoboldCpp (tested with a simulated instance: 40 checks) |
+| 1.0.0's small changes: the quality-prompt status line, "Forget (this model)", the Scale note and warning from x1.5, the package-mode sentence without an exit code, versioned Custom checkpoint settings | not yet seen on the screen (tested in node with a made-up page, and package mode with a local stand-in) |
 | ComfyUI-GGUF (opt-in, one fixed version, a newer one only on purpose), .gguf text encoders in Generate (0.85.0, 0.86.0) | yes, seen (0.85.0, 3 December: installed, and an image with a .gguf text encoder). "Look for a newer" (0.86.0): not yet tried against GitHub itself |
 | Stability Matrix Inference (package mode; seen through the stand-in that was removed in 0.98.0, a real package: not yet) | yes, verified through the stand-in (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December). 13 December: package mode started by hand on a real instance, not by a launcher (start, marked lines, tunnel on the given port, the ready line, the cost line, "Tunnel closed" after Ctrl+C; not seen: Inference connecting, a real launcher) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
@@ -280,10 +292,10 @@ please open an *Issue*: that is exactly the feedback this project asks for.
 
 ## Layout and conventions
 
-- A fixed file name (`smacle.py`, with `smacle_pages.py` next to it); the version is the `VERSION` constant in it, and each
+- A fixed file name (`smacle.py`, with `smacle_pages.py` and `smacle_kobold.py` next to it); the version is the `VERSION` constant in it, and each
   SMACLE release is a git tag `<version>`, without a v (since 0.48.0; before that the version was in the file name and
   `smacle.bat` removed older copies). `smacle.bat` only starts `smacle.py`, for people who start it by double-click.
 - `tests/` runs on GitHub on every push; see `tests/README.md`.
-- Two Python files, `smacle.py` and `smacle_pages.py` (the screen's pages, split off in 0.98.3), standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client. Keep the two together: a git clone or the release's zip has both; `smacle.py` alone stops at start with an import error.
+- Three Python files, `smacle.py`, `smacle_pages.py` (the screen's pages, split off in 0.98.3) and `smacle_kobold.py` (KoboldCpp, 1.0.0), standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client. Keep the three together: a git clone or the release's zip has both; `smacle.py` alone stops at start with an import error.
 - Code and documents are in British English.
 - Licence: GNU Affero General Public License v3.0 (AGPL-3.0), the same licence as Stability Matrix; see `LICENSE`. The text was taken unchanged from Stability Matrix's repository.

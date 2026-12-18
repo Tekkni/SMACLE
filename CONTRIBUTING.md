@@ -28,8 +28,8 @@ For anything bigger than a small fix, open an Issue first, so nobody works on so
    what you change. The rules that do not bend (keys never read, printed or logged; tokens only to their own host;
    SMACLE never rents an instance; ComfyUI only on 127.0.0.1 through the SSH tunnel; a prompt never written to the log
    or changed in transit) are checked by tests.
-2. **Standard library only.** SMACLE is `smacle.py` plus `smacle_pages.py` (the pages as text), with nothing to install
-   besides Python and Windows' OpenSSH client. The two files stay together. Shell commands sent to the instance quote
+2. **Standard library only.** SMACLE is `smacle.py` plus `smacle_pages.py` (the pages as text) and `smacle_kobold.py` (KoboldCpp), with nothing to install
+   besides Python and Windows' OpenSSH client. The three files stay together. Shell commands sent to the instance quote
    every name with `shlex.quote`, and every command has a time limit.
 3. **Reproduce a bug with a check before you fix it,** and run the check again after. The tests are in `tests/` (list and
    how to run them: `tests/README.md`; they need Python 3 and bash and simulate the instance). Run all of them before
@@ -38,7 +38,7 @@ For anything bigger than a small fix, open an Issue first, so nobody works on so
    instance*, *tested with a simulated instance*, *read in the source and not run*. Say plainly what you did not check.
 5. **Claims about other people's code** (Stability Matrix, ComfyUI, Vast.ai, Civitai) name the file, line and commit, and
    go in `docs/SOURCE_REFERENCES.md`; they are checked in the source, not recalled.
-6. **A change to `smacle.py` or `smacle_pages.py`** gets a new version in the `VERSION` constant (SemVer) and an entry in
+6. **A change to `smacle.py`, `smacle_pages.py` or `smacle_kobold.py`** gets a new version in the `VERSION` constant (SemVer) and an entry in
    `CHANGELOG.md` saying what was and was not tested. The git tag `<version>` (no "v") is made by the author on GitHub.
    A change to the documents or the tests only gets no new version.
 7. **British English** in code and documents; texts in the screen are written for people who are not programmers.

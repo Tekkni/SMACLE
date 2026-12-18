@@ -108,9 +108,28 @@ instance the list shows only the models that are not on it yet.
 Press **Stop** next to the instance, or **Delete instance** if you do not need it any more. A stopped instance
 still costs storage; a deleted one costs nothing and is gone, with everything on it.
 
+## Optional: chat with a language model (KoboldCpp)
+
+SMACLE can start KoboldCpp on the same running instance, so you can talk to a language model on its GPU, for example to
+brainstorm prompts with a character card. KoboldCpp and ComfyUI share the GPU's memory, so a small or medium model is
+the safer start. Not yet seen on a real instance in this version (see the table in `README.md`).
+
+1. On SMACLE's main screen, find the card **KoboldCpp: chat with a language model**.
+2. Choose the instance and a model: one of the four ready-made ones, or "a model from your own link" with a direct
+   `https` link to one `.gguf` file that downloads without signing in. SMACLE remembers your own links on this PC.
+3. Optional: a **Story file**, the full path of a KoboldAI Lite save (`.json`, at most 2 MB), then **Use**. It goes to the
+   instance only for the start and is removed again when KoboldCpp has read it.
+4. Press **Start KoboldCpp**. The first start downloads KoboldCpp (one fixed version, checked by its fingerprint) and
+   the model; a large model takes a while. When the card says it is ready, press **Open KoboldAI Lite**. In a wide window
+   (at least 1700 pixels) SMACLE Generate shows the chat in a column on the right.
+5. When you are done, press **Stop KoboldCpp**. The files stay on the instance for a next start; a deleted instance takes
+   everything with it. Remember that an instance you leave running keeps costing money.
+
+What you type in the chat is not written to SMACLE's log.
+
 ## Optional: Stability Matrix's Inference on the instance
 
-SMACLE can run in package mode (`python smacle.py --port <port>`, with `smacle_pages.py` in the same folder; the launch contract is in
+SMACLE can run in package mode (`python smacle.py --port <port>`, with `smacle_pages.py` and `smacle_kobold.py` in the same folder; the launch contract is in
 `docs/DEVELOPER_BRIEF.md`, "Package mode"): it finds the running instance, opens the tunnel, waits for ComfyUI and
 prints ComfyUI's ready line, which is what a launcher waits for; Inference then connects to the port like to any
 running ComfyUI. A Stability Matrix package that starts it is for Stability Matrix's developers to make; it has not
@@ -138,8 +157,8 @@ image-to-image in Inference.
 
 - The black window and `terminal.txt` (next to the program) say what SMACLE did. Prompts are never written there.
 - Once ComfyUI answers after a start or a restart, the log has one line that begins "ComfyUI on instance ... is up:".
-  It ends with the SMACLE version and two short codes, for example `(file d6b3500b, pages bde192c5)`. The codes are
-  a fingerprint of the two program files (`smacle.py` and `smacle_pages.py`) that are really running, so a report
+  It ends with the SMACLE version and three short codes, for example `(file d6b3500b, pages bde192c5, kobold 1a2b3c4d)`. The codes are
+  a fingerprint of the three program files (`smacle.py`, `smacle_pages.py` and `smacle_kobold.py`) that are really running, so a report
   shows which copy was used, also when an old file was left in place by mistake. Nothing is sent anywhere. When you
   report a problem, paste that line.
 - Want to see more? At the bottom of the main screen, under **Advanced**, **Open the logs** shows every log on one

@@ -23,6 +23,8 @@ python tests/test_speed.py
 python tests/test_attention_start.py
 python tests/test_bases.py
 python tests/test_preview.py
+python tests/test_checkpoint_settings.py
+python tests/test_kobold.py
 python tests/test_docs.py
 ```
 
@@ -41,6 +43,11 @@ GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
 only to their own host (also after a redirect, tried against small local web servers), file names that stay in
 their folder, https-only links, the local screen (host check, button token, no frames), escape sequences kept out
 of the console, which files are brought home, and the SSH address.
+
+`test_kobold.py` (1.0.0) plays the KoboldCpp part against a simulated instance (a local bash with a fake `curl`): the command lines
+(`--host 127.0.0.1`, `--quiet`, never `--remotetunnel` or `--savedatafile`), the pinned download and its SHA256 check, own links, the
+story file (permissions, removal, nothing of its text in any log), Stop and the automatic stop's answers. The real KoboldCpp program
+is never run by the tests.
 
 `test_docs.py` checks the documents mechanically: versions against the changelogs and CLAUDE.md, SOURCE_REFERENCES
 row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's

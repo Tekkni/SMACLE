@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 13 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 18 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -14,9 +14,10 @@ SSH server is gone since 0.65.0 and is never used again (the author, 21 Nov 2026
 and Stability Matrix on the user's own PC, which is to recognise SMACLE as `IsInferenceCompatible`, make it
 unnecessary). Do not build anything for it or assume it.
 
-- `smacle.py`: everything except the screen's pages (about 7.6k lines), Python standard library only. Serves its screen on 127.0.0.1:8190.
+- `smacle.py`: everything except the screen's pages and the KoboldCpp part (about 7.7k lines), Python standard library only. Serves its screen on 127.0.0.1:8190.
   `smacle_pages.py` (0.98.3, about 3.3k lines): the five HTML pages as text constants, no logic; `smacle.py` imports them.
-  The two files stay together (a copy of `smacle.py` alone stops with an import error).
+  `smacle_kobold.py` (1.0.0, about 1k lines): KoboldCpp next to ComfyUI (see State); without it SMACLE runs without that section.
+  The three files stay together (a copy of `smacle.py` alone stops with an import error).
   Ports: 8189 = tunnel to ComfyUI. On the instance: ComfyUI on 18188, `/workspace/ComfyUI`, log
   `/var/log/portal/comfyui.log` (constants `COMFY_*`, `MODELS_ROOT`, `OUTPUT_DIRS`, `FETCH_DIRS` in `smacle.py`).
 - Package mode (0.54.0): `python smacle.py --port <port>` is how a launcher starts SMACLE (contract in
@@ -44,6 +45,9 @@ unnecessary). Do not build anything for it or assume it.
    - Images stay on the user's PC, as few copies as possible, and nothing is left on the rented machine. That is an aim,
      not a guarantee (the author, 13 December 2026): a mistake in the code, something missed or a leftover temporary
      file can break it.
+   - What this is about is what the user makes: prompts, images, iterations (the author, 18 December 2026). A file that
+     belongs to the method, such as a story or character card the user picked for KoboldCpp, may be on the instance for the
+     job; SMACLE removes it when it can (the story file goes as soon as KoboldCpp has read it).
    - So no document, screen text or reply states it as a fact: write "aims to", and name the known gaps (brief B13).
 8. No personal names, addresses, instance numbers or account details in code or documents. The one exception: the
    author's own handle, TheTekknician (TheTekk on Stability Matrix's Discord), as author and in the copyright lines.
@@ -135,9 +139,9 @@ unnecessary). Do not build anything for it or assume it.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 13 December 2026
+## State on 18 December 2026
 
-SMACLE 0.99.2 (the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 1.0.0 (the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -195,11 +199,31 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   ticked checkpoints (else those on the instance), by default the screen's model, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
   the chosen model's prefix or left off (`COMPARE_TEST_PREFIX`, `COMPARE_TIPS`), and Generate's starting settings
   have entries for the same six; each says what is from the model's card and what is the community's. Seen in part on 13 Dec (see below).
+- **Custom checkpoint settings** (in Generate; built 13 Dec, versioned in 1.0.0). A click on Save keeps sampler, scheduler,
+  steps, CFG, CLIP skip, width and height per model type and per model on this PC; a click on Apply fills them in; a change
+  of model only updates the card's line ("we change nothing, we notify"). The buttons say what they forget ("Forget (this
+  model)"). A Scale that is not x1.00 is said plainly under the size and in the Model card, with the real size; the warning
+  about repeated figures starts at x1.5; nothing is reset when the model changes (1.0.0). Seen only in the assistant's own
+  browser-pane test on 13 Dec; the 1.0.0 wordings not yet on the screen.
+- **KoboldCpp** (1.0.0, `smacle_kobold.py`; from the author's side track of 14 to 18 Dec, tried by him in a separate copy).
+  A card in the main screen ("KoboldCpp: chat with a language model"): an instance, a model (four in `PRESETS` or a direct
+  https link to one .gguf, remembered on this PC), a context size, an optional story file, Start and Stop. On the instance
+  everything is in `/workspace/kobold`; KoboldCpp listens on 127.0.0.1:5001 with `--host 127.0.0.1 --quiet --skiplauncher`
+  (never `--remotetunnel`, never `--savedatafile`); the PC reaches KoboldAI Lite through a tunnel of its own (127.0.0.1:5001
+  on both sides). The program is pinned to release 1.126.2 with its size and SHA256 (`KOBOLD_VERSION`, `KOBOLD_BIN_SIZE`,
+  `KOBOLD_BIN_SHA256`) and checked on the instance after the download, else deleted and nothing started (SOURCE_REFERENCES
+  104); moving it is a deliberate change, tried on a real instance first. The story file (`--preloadstory`, SOURCE_REFERENCES
+  105): a Lite save, 2 MB at most, checked on this PC, put on the instance over the lasting SSH connection (never on a command
+  line), owner only, removed as soon as KoboldCpp answers; only its path is kept here, and what is left on the instance is a
+  mark with its SHA256, no text. The automatic stop also asks KoboldCpp (SOURCE_REFERENCES 106). The prompt and the card
+  are the user's: only names and sizes in messages and logs, rule 5. Tokens are not used for its downloads. In Generate, on a
+  window at least 1700 px wide, KoboldAI Lite shows in a column on the right. Not seen in 1.0.0's build, see below.
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
   console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
   with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
-  digits of the SHA256 of its file and (since 0.98.3) of `smacle_pages.py`: "(file XXXXXXXX, pages YYYYYYYY)" (0.96.3, `comfy_up_report`,
-  `OWN_FILE_HASH`, `PAGES_FILE_HASH`); only logged.
+  digits of the SHA256 of its file, of `smacle_pages.py` (0.98.3) and of `smacle_kobold.py` (1.0.0, "kobold missing" without it):
+  "(file XXXXXXXX, pages YYYYYYYY, kobold ZZZZZZZZ)" (0.96.3, `comfy_up_report`, `OWN_FILE_HASH`, `PAGES_FILE_HASH`,
+  `KOBOLD_FILE_HASH`); only logged.
 - **No stand-in** (0.98.0): `smacle_sm` (last version 0.16.1) is removed; what it did is described in the brief
   ("SMACLE for Stability Matrix", now history). `run_package`'s `before_ready` hook, only used by it, was removed in 0.98.5 (the author, 13 Dec). An old `--smacle-no-mirror` left in Stability Matrix's Extra Launch
   Arguments is only listed in the console as an unused launch option (read in `unused_launch_options`, not run).
@@ -233,6 +257,7 @@ running (the assistant read the video and `terminal.txt`): 0.99.0's two ticks, t
 a change of checkpoint for Illustrious, NoobAI, MOSS Image and Pony (no stacking when going back; the messages, also why a box with the
 user's own text was left alone; the calm note for a Z-Image all-in-one file); not the fill-in at the moment of ticking on, Anima, Krea 2. 13 Dec, later, by the assistant in the desktop app's browser pane on the real screen (the author allowed it; page-level clicks from a script, not real mouse input; jobs ran on the instance): the fill-in at the moment of ticking on, no stacking on off and on, the sub-tick-off messages, and after a finished job the image from `/api/gen/image` with magnifier cursor and tooltip, still so four seconds later, a click opening the full-size view (four jobs). 13 Dec, the author's word after testing 0.99.1: "enlarging works now"
 (0.99.1's late-preview fix; no recording, the race itself not shown to be gone, only that it did not come back). 13 Dec, later still, by the author (a screen recording and a screenshot, SMACLE 0.99.2 running; the assistant read the frames and `terminal.txt`): 0.99.0's fill-in at a change of checkpoint for Anima (from the Illustrious Realism file to Diving-Anima; Animalka_v51 in the screenshot), the block ahead of his own text; not Krea 2. 13 Dec, later still, by the author: package mode started by hand on a real instance (a small `.bat` on his PC that runs `python smacle.py --port 8200`, not a launcher; the assistant read his `terminal.txt` and a screenshot): the start line, every SMACLE line marked, the tunnel on the given port, the ready line after the "is up:" line, the cost line, and after Ctrl+C "Tunnel closed ... ComfyUI keeps running on the instance" with the port refusing connections afterwards (not seen: a real launcher, Inference connecting, SMACLE's own exit code, that ComfyUI really kept running).
+18 Dec, the author's side track (his status note of 18 Dec, which the assistant read; the assistant did not see it run, and it was the side track's copy of the code, not 1.0.0's build): KoboldCpp with Gemma-4 E4B Q8 (about 9 GB) on an RTX 3090 next to ComfyUI (VRAM about 11.4 of 24 GB in use), a character card and the Lite settings he likes (chat mode, context 8192); his start line in the log showed quiet, host 127.0.0.1, no remote tunnel, no save file, and the log held only time and token lines, no prompt or card text. Strong: small ideas turned into a prompt; weak: scenes with several figures each in their own pose, and "make it more detailed" gives nearly the same prompt back.
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
 Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
 log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
@@ -241,7 +266,7 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 1.0.0's KoboldCpp build (the pinned download and its SHA256 check, the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); the 1.0.0 wordings of the status line, the Forget buttons and the Scale note on the screen; 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -276,7 +301,7 @@ image route removed, one lasting SSH connection, two security read-throughs with
   (Illustrious, Anima, Pony, NoobAI, Krea 2, MOSS Image), seen in part on a real instance (13 Dec); SDXL 1.0, SD 1.5, Z-Image,
   Flux and Qwen show a neutral block (`tests/test_bases.py` lists them). The rest is for the community to report.
 - Dropped as a condition (the author, 13 December 2026): the whole of GETTING_STARTED once on a clean Windows PC. The repository is public, and feedback from first users weighs more. It is still a known gap: GETTING_STARTED was never followed end to end on a clean Windows PC, so say so when asked. Seen on 13 December 2026, by the author in Windows Sandbox (a clean Windows; screenshots, the assistant did not run it): steps 1 and 2 up to the screen opening (Python from python.org's classic installer with the PATH tick, the 0.99.2 source zip, `smacle.bat`, the disclaimer window); OpenSSH Client needed no action there. Not seen: steps 3 to 5 (renting, tunnel, a first image), and which Windows version the sandbox ran.
-- The repository goes public with a 0.98.x version (the author, 12 Dec 2026); 1.0.0 comes later and is his decision.
+- The repository went public with 0.98.x (the author, 12 Dec 2026); 1.0.0 followed on 18 Dec 2026, his decision, with KoboldCpp and everything that waited. It does not close the open puzzles above.
 
 ## Standing notes
 
@@ -287,7 +312,7 @@ image route removed, one lasting SSH connection, two security read-throughs with
 - Some techniques have to happen on the rented machine itself (an image must be there to work on); for those, "as few
   copies as possible, nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with
   Stability Matrix too).
-- Known gaps: `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
+- Known gaps: if SMACLE is closed while a start with a story file is loading, the story file stays on the instance until the next Stop or Start; `PRESETS` has two models with "Uncensored" in their names in a public repository (the author decides); KoboldCpp's downloads send no token, so a model that needs signing in cannot be fetched; `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
   arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
 
@@ -374,18 +399,10 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - Parked deep: several instances at once (17 Nov: not expected soon, if ever).
 
 **Other backends**
-- KoboldCpp on the instance, as a street of its own next to ComfyUI (13 Dec, the author; pre-pre-WIP, nothing built). Idea:
-  SMACLE fetches a start script from GitHub, starts KoboldCpp on the instance and opens a second private tunnel, so a language
-  model on the instance's GPU can talk through character cards and help design prompts, more interactively than ComfyUI's
-  language-model nodes (the author's view, not checked). Read on 13 Dec in its public repository (SOURCE_REFERENCES 99 to 103,
-  bc74893, version 1.126.2, not run): AGPL v3, a single Linux executable, its own and an OpenAI-compatible API, and a web UI
-  (Lite) that imports Tavern character cards, so SMACLE might need no screen of its own for it. Catches from that read: it
-  listens on all interfaces unless started with `--host 127.0.0.1` (rule 4); `--quiet` keeps generation inputs and outputs out of
-  its terminal (rule 5); `--remotetunnel` (Cloudflare) must never be used; `--savedatafile` stays off, so saves are not kept on the
-  instance by it (an aim, rule 7; where Lite keeps them by default was not checked); the model file could come through SMACLE's
-  own download engine. Open: VRAM next to ComfyUI, whether its CUDA build runs on the template, which model, and whether SMACLE
-  ever sends a prompt through its API (only the user's own choice, rule 5). Today there is one kind of instance (Vast.ai's
-  ComfyUI template).
+- KoboldCpp is in since 1.0.0 (see State). Still open from the idea (13 Dec): whether SMACLE should ever send a prompt through
+  KoboldCpp's API itself (only ever the user's own choice, rule 5; today the user types in KoboldAI Lite), whether its CUDA
+  build runs on other GPUs than the author's, and a model choice beyond `PRESETS` and own links. Today there is one kind of
+  instance (Vast.ai's ComfyUI template).
 
 **Stability Matrix**
 - Models from Stability Matrix's own model browser landing on the instance when SMACLE is the backend (22 Nov; B10).
@@ -470,7 +487,7 @@ included; none needs picking up at once.
   is too quiet for this (the author: it should be clearer and more striking, and guide more). Better: when the base model
   is one that carries its own text encoder, say so next to the fields and offer a one-click "use the checkpoint's own";
   perhaps a warning when the chosen encoder does not fit the base model. Only on the user's click, nothing changed silently.
-- A Scale left over from an earlier session goes unnoticed (13 Dec, the author, seen with Illustrious XL 1.0: Scale x1.50 on
+- Done in 1.0.0 (not yet seen on the screen): a Scale left over from an earlier session goes unnoticed (13 Dec, the author, seen with Illustrious XL 1.0: Scale x1.50 on
   1024 x 1024, so one pass at 1536 x 1536, and a picture of evenly scattered, repeated blobs instead of the prompt; the
   author called the remembered Scale "a bug"). Read in the code, not changed: Scale is remembered like every other field
   (the default is x1.00, `gen-remember`), the size shown above it is the typed 1024 x 1024 and the real size is only in the
@@ -511,21 +528,21 @@ included; none needs picking up at once.
   recommendation (the tick is his opt-in, only SMACLE's own recognised block goes, never his text) and done in 0.99.2 (`qpFill`'s
   `known`); tested in node only, not yet seen on the screen. Known side effect, from the code, not tried: text typed letter for
   letter like a shipped block, followed by an empty line, is also taken for SMACLE's block.
-- The status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
+- Done in 1.0.0 (not yet seen on the screen): the status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
   his screen, MOSS Image after NoobAI, both boxes then empty): "Advised quality prompts for MOSS Image: nothing to fill in. Took the
   advised block of NoobAI out of the prompt (your own text stays). Took ...". The first sentence is `qpApply`'s fallback when `done`
   is empty; with `took` filled it should be left out (an "advised ... for <model>:" lead-in only where something was filled in or
   there is nothing to do at all). "(your own text stays)" also reads oddly when the box ended up empty. A small wording fix for
   the next version, not made yet.
-- Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
+- Done in 1.0.0 (not yet seen on the screen), and versioned: Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
   documented as a version): when a model has a saved entry and its type has one too, the card shows "Apply (this model)  Forget
   Apply (Anima)  Forget", two buttons that both say only "Forget". Better: "Forget (this model)" and "Forget (Anima)", like Apply.
   The same for the long grey note under the buttons, which repeats what the line above says.
-- The line after Ctrl+C in package mode says "Tunnel closed (ssh exit code 4294967295)" (13 Dec, the author, seen on a real instance on Windows, `smacle.py` line 7636 prints `proc.returncode`). Suspicion, not checked: it is -1 shown as a 32-bit number. For people who are not programmers a plain sentence without the number would do (the number could stay in the log).
+- Done in 1.0.0 (not yet seen on a real screen): the line after Ctrl+C in package mode says "Tunnel closed (ssh exit code 4294967295)" (13 Dec, the author, seen on a real instance on Windows, `smacle.py` line 7636 prints `proc.returncode`). Suspicion, not checked: it is -1 shown as a 32-bit number. For people who are not programmers a plain sentence without the number would do (the number could stay in the log).
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all

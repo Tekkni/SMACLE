@@ -3,8 +3,93 @@
 Version numbers: MAJOR.MINOR.PATCH
 - PATCH: a fix or small change
 - MINOR: a new capability (PATCH starts again at 0)
-- MAJOR: 0.x versions are work in progress; the repository goes public with a 0.98.x version (the author, 12 December
-  2026); 1.0.0 is for later and the author's decision
+- MAJOR: 0.x versions were work in progress; the repository went public with a 0.98.x version (the author, 12 December
+  2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
+  the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
+
+## 1.0.0 - 18 December 2026
+- The author's decision (18 December 2026): the version that brings KoboldCpp in, together with everything that was
+  waiting, is 1.0.0. That does not say every open point is solved: Stability Matrix's Inference, the developers' items
+  (B7, B12, B13), the Anima workflow choice and package mode started by a real launcher are still open or not seen
+  (CLAUDE.md, "Open puzzles", and the brief). What 1.0.0 fixes is the launch contract: it does not change within 1.x.
+- Added: KoboldCpp next to ComfyUI, in a third file that belongs with `smacle.py` and `smacle_pages.py`
+  (`smacle_kobold.py`; without it SMACLE runs as before, without the KoboldCpp section). It comes from the author's own
+  side track of 14 to 18 December, built in a separate copy of 0.99.2 and tried by him on a real instance. The main
+  screen has a card "KoboldCpp: chat with a language model": choose a running instance, a model (four ready-made
+  choices in `PRESETS`, or a direct https link to one .gguf file), a context size (8192 by default) and press Start.
+  SMACLE looks at the instance over SSH, checks the free disk space, downloads KoboldCpp and the model there when they
+  are not, starts KoboldCpp with `--host 127.0.0.1 --quiet --skiplauncher` (never `--remotetunnel`, never
+  `--savedatafile`) on port 5001, and opens a private tunnel of its own, 127.0.0.1 on both sides, to KoboldAI Lite,
+  KoboldCpp's chat page. In a window at least 1700 pixels wide Generate shows that page in a column on the right (a
+  button hides it). No token is used for these downloads, so only models that can be fetched without signing in. Own
+  links are checked (https, a host name, .gguf at the end, no query, no encoded slash), a Hugging Face `/blob/` link is
+  turned into its `/resolve/` link, and at most 20 are remembered on this PC, each checked again when read; a link the
+  user typed is never written to the log. A download is started detached and followed by polling; a file that does not
+  start with the bytes GGUF (an HTML page saved under that name) is deleted, not loaded.
+- Added, KoboldCpp is pinned (a program that is downloaded and run is not "the latest"): release v1.126.2, its
+  URL, size and SHA256 are constants (`KOBOLD_VERSION`, `KOBOLD_BIN_SIZE`, `KOBOLD_BIN_SHA256`). After the download
+  the instance runs `sha256sum -c`; a file that does not match is deleted, nothing is started, and the download log
+  says why. A mark file with the SHA256 is left after a good check; a program without it counts as absent, and a
+  KoboldCpp that runs without the mark is stopped and replaced. Moving to a newer release is a deliberate change (URL,
+  size and SHA256 together, tried on a real instance first). Source: SOURCE_REFERENCES 104.
+- Added, an optional story file (`--preloadstory`, option 3 of the author's choice): a "Story file" row in the card,
+  the full path of a KoboldAI Lite save (.json, at most 2 MB, UTF-8, an object) on this PC. Only the path is kept in
+  SMACLE's settings; the file is checked on this PC when it is chosen and again at Start (every message names only
+  the file and its size, never anything from inside it), goes to the instance over the lasting SSH connection (the
+  text travels base64-encoded through the shell's input, on no command line; owner-only permissions), and KoboldCpp
+  starts with `--preloadstory`. KoboldCpp reads it once at start-up, so the file is removed as soon as KoboldCpp
+  answers; what stays is a mark with its SHA256 and no text, so a next start with the same story can use the KoboldCpp
+  that runs. A start without a story, and Stop, remove the folder and the mark. The author's decision on 18 December:
+  such a file is the method, not content of the user's; what should not stay behind is what the user makes (Rule 7 in
+  CLAUDE.md now says so). Source: SOURCE_REFERENCES 105.
+- Changed, automatic stop: when ComfyUI is idle, SMACLE now also asks whether KoboldCpp is busy (a download or loading
+  of its own, a generation running or waiting, or a request in the last 120 seconds), so a chat keeps the instance
+  alive; when that cannot be read it does not stop on a guess. That is one more look over SSH per round.
+  Source: SOURCE_REFERENCES 106.
+- Changed, the "is up:" line: "(file XXXXXXXX, pages YYYYYYYY, kobold ZZZZZZZZ)", the third the first 8 hex digits of
+  the SHA256 of `smacle_kobold.py` ("kobold missing" without it).
+- Changed, four small points that waited in CLAUDE.md since 13 December: (1) the quality-prompt status line no longer
+  says "nothing to fill in" next to "Took the advised block ... out", and "(your own text stays)" is left off when the
+  box ended up empty; (2) the Custom checkpoint settings' two buttons say "Forget (this model)" and "Forget (<type>)",
+  and the grey note under them is shorter; (3) package mode says "Tunnel closed. ComfyUI keeps running on the instance."
+  without ssh's exit code (which showed as 4294967295 on Windows); the number goes only to `terminal.txt`, through a
+  new `log_only()`; (4) a Scale that is not x1.00 is said plainly under the size ("the image is made at 1536 x 1536,
+  not 1024 x 1024") and in the Model card, and the warning about repeated figures starts at x1.5 (it was above 1.5).
+  Nothing is reset when the model changes: "we change nothing, we notify" (the author, 13 December).
+- Changed, versioned now: the Custom checkpoint settings that were built on 13 December without a version (`096fca9`,
+  `045b138`, `b228841`, `tests/test_checkpoint_settings.py`): a click on Save keeps sampler, scheduler, steps, CFG, CLIP
+  skip, width and height per model type and per model on this PC; a click on Apply fills them in; a change of model
+  only updates the card's line.
+- Tested: the whole suite, 720 checks, all pass (the assistant that wrote this entry ran it itself, each file; before the
+  documents said 1.0.0 `test_docs` had one failing check, the version line, as expected). New: `tests/test_kobold.py`,
+  40 checks (stdlib, a temporary HOME, a simulated instance in a local bash with a fake `curl`): the command lines
+  (host, port, `--quiet`, `--skiplauncher`, never `--remotetunnel` or `--savedatafile`), `pgrep` that does not find its
+  own shell (run for real), the pin and the hash check (wrong, right, an old program without the mark, an HTML page
+  instead of a .gguf), own links (3 good, 15 bad) and the two patterns, remembered links, the disk-space check, Stop and
+  cancelling, the automatic stop's answers, no own link in the log, the story file (refusals, permissions 600 and 700
+  checked in the simulation, removal after "up", reuse, change, none, a failed transfer starts nothing and says nothing
+  of the text, a secret test string never in log, message or settings) and a start without `smacle_kobold.py`. Red
+  first: for the pin, the hash check, the mark and "already running" 4 checks failed before the code (6 failed in all;
+  two were errors in the test itself); for the story file the test stopped on the missing `STORY_MAX`; for the four small
+  points a check failed first each time (2 for the Forget buttons, 1 for the tunnel sentence, 4 for the Scale; the number
+  for the status line was not reported); `test_bases` is now 39, `test_checkpoint_settings` 32, `test_package` 151. `node --check` on the scripts of the pages is fine. The assistant that wrote this entry read the code diff.
+- Seen on a real instance, before 1.0.0's changes: the author's side track ran KoboldCpp with a Gemma-4 E4B Q8 model
+  (about 9 GB) on an RTX 3090 next to ComfyUI, VRAM about 11.4 of 24 GB while in use, with a character card and the Lite
+  settings he likes; his start line in the log showed `quiet=True`, `host=127.0.0.1`, `remotetunnel=False`,
+  `savedatafile=''`, and the log held time and token lines only, no prompt or card text (his status note of 18
+  December, which the assistant read; the assistant did not see it run). That was the side-track copy of the code, not
+  1.0.0's build.
+- Not seen, not checked: the pinned download and its SHA256 check on a real instance (the program was downloaded and
+  hashed once by the coding assistant on 18 December, from the release page: size and SHA256 matched; it was not run);
+  the story file on a real instance, and whether KoboldAI Lite takes the sampler settings out of such a file or accepts
+  a loose Tavern card as a story (only a Lite save can be assumed; to be tried live); the KoboldCpp card and the chat
+  column in a real browser (checked with `node --check` and as text only); the automatic stop with KoboldCpp; the 668 MB
+  program on a GPU other than the author's; Windows paths for the story file with a space (the quotes of Windows' "Copy as
+  path" are removed, nothing more was tried); whether a model that needs a Hugging Face token can be fetched (no: no token
+  is sent). Known gap: if SMACLE is closed while a story-start is loading, the story file stays on the instance until the
+  next Stop or Start.
+- Open for the author's decision: `PRESETS` offers four models, two with "Uncensored" in the name, in a public repository.
+  The coding assistant did not change it; it is a product choice.
 
 ## 0.99.2 - 13 December 2026
 - Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the
