@@ -432,7 +432,7 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare
   lists (and "Tips for:") could filter on the most used or the most recent; not needed with a normal number.
 - An advanced UI/UX configurator for the main screen (28 Nov), under the Advanced heading.
-- Who SMACLE is for (18 Dec, the author; Stability Matrix's side and an outside reviewer agreed in the developers' room): the intermediate user, not the beginner; a little "knowing what's what" is required (renting a GPU, an API key, a separate text encoder and VAE, checkpoints). The screens are written for that user: no dumbing down, real visibility (disk checks, flags, hashes, logs) next to plain-English guardrails. Two things stay beginner-proof anyway, because they cost people money or trust rather than time: everything that spends money (an instance left running, the hourly cost, the automatic stop), and saying who it is for before anyone sets it up. Suggested, not decided: one line near the top of the README, for example "for people who already use ComfyUI or Stability Matrix locally". Nothing built.
+- Who SMACLE is for (18 Dec, the author; Stability Matrix's side and an outside reviewer agreed in the developers' room): the intermediate user, not the beginner; a little "knowing what's what" is required (renting a GPU, an API key, a separate text encoder and VAE, checkpoints). The screens are written for that user: no dumbing down, real visibility (disk checks, flags, hashes, logs) next to plain-English guardrails. Two things stay beginner-proof anyway, because they cost people money or trust rather than time: everything that spends money (an instance left running, the hourly cost, the automatic stop, the stop question), and saying who it is for before anyone sets it up. Suggested, not decided: one line near the top of the README, for example "for people who already use ComfyUI or Stability Matrix locally". Not done yet. Phones are not an audience (the author, 18 Dec): SMACLE runs on 127.0.0.1 next to a desktop launcher. Nothing built.
 - A walk-through for a first-time user. Parked behind the point above: it is not the target user.
 - Bombadil (2 Dec): property-based testing of web screens; only ever against a SMACLE without keys and with made-up
   answers (details in the History).
@@ -444,6 +444,15 @@ included; none needs picking up at once.
 - Widescreen and ultrawide layouts (6 Dec): an opt-in near the top of the screen, easy to find, to use the width that
   is there; on an ultrawide perhaps no separate tabs at all (Generate, the comparison and the main screen side by
   side), and the live preview in a fixed place of its own instead of one that keeps adjusting.
+- Widescreen and ultrawide, refined (18 Dec, with Stability Matrix's and the review assistant's input in the room; read
+  in the code, not tried in a browser): go by the window's width, not the screen's resolution or aspect ratio, so a
+  snapped window, a 4:3 monitor, a laptop at 1366 x 768 and an ultrawide are all handled by width breakpoints (as
+  Kobold's column at 1700 px). Today's caps are `main { max-width }` in `smacle_pages.py`: main screen 860 px (`:2541`),
+  Models 1200 px (`:30`), Generate 1400 px (`:843`), Compare 1800 px (`:176`); lifting them at wider breakpoints (for
+  example a 2-column main screen from about 1400 px, wider Generate and Compare from about 1800 px, more from about
+  2400 px) would do most of it. Open: whether a "Wide / Centered" switch earns its place (Stability Matrix doubts a
+  "go ultrawide" button is needed in a window that is not wide), and where the breakpoints sit. Phones are not an
+  audience (the author, 18 Dec): SMACLE runs on 127.0.0.1 next to a desktop launcher.
 - The comparison's contact sheet has no gap between the blocks of a crossed comparison, as the screen has (0.90.0).
 - In a crossed comparison the first column of a block is a little narrower than the others (the author, 6 Dec, seen
   on a real instance). Suspicion from SMACLE's own code, not checked: the gap before a block is padding inside that
