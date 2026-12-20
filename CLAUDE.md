@@ -51,8 +51,11 @@ The author, 20 December 2026: the rules were formed along the way; if one become
      belongs to the method, such as a story or character card the user picked for KoboldCpp, may be on the instance for the
      job; SMACLE removes it when it can (the story file goes as soon as KoboldCpp has read it).
    - So no document, screen text or reply states it as a fact: write "aims to", and name the known gaps (brief B13).
-8. No personal names, addresses, instance numbers or account details in code or documents. The one exception: the
-   author's own handle, TheTekknician (TheTekk on Stability Matrix's Discord), as author and in the copyright lines.
+8. No personal names, addresses, instance numbers or account details in code or documents. The exceptions: the
+   author's own handle, TheTekknician (TheTekk on Stability Matrix's Discord), as author and in the copyright lines; and,
+   since 20 December 2026 (the author, for this one rule and this one thing), his Vast.ai referral link
+   (`https://cloud.vast.ai/?ref_id=668527`), shown only as a link the user may click, with the 3% explained (Vast.ai pays the
+   author 3% of what the referred user spends, as credit; no bonus for the user). Never opened or applied automatically.
 9. The disclaimer is accepted once per installation and stays at the bottom of every page.
 10. Mind people who are sensitive to flashing images: the live preview is calm by default (at most one picture a
    second, soft fade), can be switched off, and is off when the system asks for reduced motion.

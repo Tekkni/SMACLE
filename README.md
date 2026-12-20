@@ -17,6 +17,8 @@ how far to trust it" at the end of this file.
 **Support:** SMACLE is free. If it is useful to you, a coffee on [Ko-fi](https://ko-fi.com/thetekknician) helps pay
 for the rented GPUs it is tested on. Entirely optional; SMACLE works the same either way.
 
+New to Vast.ai? [Signing up through this link](https://cloud.vast.ai/?ref_id=668527) gives the author 3% of what you spend there, as Vast.ai credit, for as long as your account lasts. Vast.ai's page names no bonus for you; it is just as optional.
+
 SMACLE stands for "Surely Making Artificially Created Legends Exciting". This repository holds the program and its
 documents only: no settings, no keys, no personal data, no working notes. The current version is `VERSION` in
 `smacle.py`; `CHANGELOG.md` has every version.

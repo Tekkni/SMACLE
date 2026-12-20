@@ -13,7 +13,7 @@ From nothing to a first image. Windows 11 (Windows 10 was not tried; Linux: see 
   tick **Add python.exe to PATH** (at the bottom) before you press Install.
 - **OpenSSH Client**. Normally already part of Windows. If it is missing, SMACLE's screen says so in red and
   tells you where to add it (Settings > System > Optional features > "OpenSSH Client").
-- A **Vast.ai account** with some credit.
+- A **Vast.ai account** with some credit. If you make one, [this link](https://cloud.vast.ai/?ref_id=668527) gives the author 3% of what you spend there as Vast.ai credit (no bonus for you; entirely optional).
 
 ## 2. Start SMACLE
 
