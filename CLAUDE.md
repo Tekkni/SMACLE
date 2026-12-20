@@ -146,7 +146,7 @@ The author, 20 December 2026: the rules were formed along the way; if one become
 
 ## State on 18 December 2026
 
-SMACLE 1.0.1 (1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 1.0.2 (1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -435,7 +435,7 @@ Nothing here is decided unless it says so; the author picks what comes next.
   everyday scene, never minors. 13 Dec: the author met the drift himself with Illustrious XL 1.0, from an everyday prompt
   with one word that has a second, slang meaning ("so you see again"); a model takes text literally (rule 7). One case, no
   conclusion about the checkpoint; the prompt is not written down here (rule 5).
-- Invisible text-direction characters in names from outside (20 Dec, raised by the author, worked out in the developers' room;
+- Invisible text-direction characters in names from outside (20 Dec). **Done in 1.0.2 for `_safe_filename`** (saved names; every `Cf` and C1 character dropped, one log line per run, tested with 4 checks, not seen on a screen; the author let it go in without his live test). **Still open:** names that are only shown (Civitai display names `m.name`, `k.name`, search results; the file lists ComfyUI returns for Generate's choices and Compare's tick lists and result pages) pass `esc()` only (read by the coding assistant: smacle_pages.py 3412-3414, 1821, 2409, 1563/1604/1682-1684, 2150-2155, 330-460; not run, not seen). Choice still to make: remove or show visibly, and say so once. The text below is the original account of 20 Dec, before 1.0.2 (raised by the author, worked out in the developers' room;
   checked here: `_safe_filename` run with U+202E and U+200B in a name returned both unchanged; not run on a screen). Direction
   marks and overrides (U+200E/F, U+202A to U+202E, U+2066 to U+2069) and zero-width characters (U+200B, U+2060 to U+2064,
   U+FEFF) change how a name is shown, not what is stored; U+202E is the classic case of a file shown as one extension that is
@@ -450,7 +450,7 @@ Nothing here is decided unless it says so; the author picks what comes next.
   `unicodedata`): instead of a list of code points, drop every character of category `Cf` and the C1 controls (`Cc`, U+0080 to
   U+009F) in `_safe_filename`; it matters most there, since those names are saved as files on the user's PC. Caveat: `Cf` also
   holds U+200C and U+200D (zero-width non-joiner and joiner, needed in some languages and in emoji sequences) and U+00AD (soft
-  hyphen), so removing them changes such a name, which is why the user is told once. Nothing built.
+  hyphen), so removing them changes such a name, which is why the user is told once. (Built in 1.0.2, see above.)
 - Everything that comes in from outside, listed (20 Dec, said by Stability Matrix's side, a read-only job, not started): every
   place where outside data enters (model names and files from Civitai and Hugging Face, Vast.ai's replies, what ComfyUI and
   KoboldCpp send back through the tunnel, story files, pasted links), each with its size limit and its time limit. Already

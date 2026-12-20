@@ -7,6 +7,26 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.0.2 - 20 December 2026
+- Changed: `_safe_filename` (every file name from a website, a link or an imported list, and the model's place on the
+  instance) now also drops every character of Unicode category `Cf` and the C1 controls U+0080 to U+009F. That takes
+  away direction marks and overrides (U+202E, the classic way to make a file look like another type), zero-width
+  characters and U+FEFF, so a saved name shows as what it is. Known side effect: `Cf` also holds U+200C, U+200D (needed
+  in some languages and in emoji sequences) and the soft hyphen U+00AD, so a name with those changes too. Therefore, when
+  a name really changed, one line in the log, once per run, without the name: "Note: invisible direction or zero-width
+  characters were removed from a file name that came from outside ...". A name made only of such characters falls back
+  as before. The author asked for this as prevention (20 December 2026: it may go in without his live test).
+- Not changed: names that are only shown, never saved. The display names from Civitai and the file names that ComfyUI
+  lists (Generate's model choice, the Compare lists and result pages) go through `esc()` only, so they can still show
+  these characters; read in the code by the coding assistant, not seen on a screen (`CLAUDE.md`, the parked entry on
+  invisible characters).
+- Tested: 4 new checks in `tests/test_security.py` (47 in all): names with U+202E, U+200B, U+FEFF, a C1 control in the
+  middle, direction isolates around a folder separator, U+200D and U+00AD come out clean; a name of only such characters
+  falls back; exactly one log line, without the name; `_remote_path` is clean too; plain names (accents, Japanese) stay
+  the same and log nothing. Red without the code (44 passed, 3 failed), green with it (47/0). The whole suite: 726
+  checks once this entry and `CLAUDE.md` carry 1.0.2 (`test_docs` was the one red before). Not tested: on a real screen or
+  a real instance.
+
 ## 1.0.1 - 20 December 2026
 - Added: the author's Vast.ai referral link, next to the Ko-fi link, with the 3% said plainly (the author, 20 December
   2026, who allowed rule 8 one exception for this one link). Under the Ko-fi line at the bottom of the main screen and of
