@@ -84,7 +84,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.0.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.0.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -1622,8 +1622,14 @@ def _settle_attention_for_tunnel(instance_id):
 # installation shows the disclaimer again even when the user's .smacle folder stayed.
 DISCLAIMER_FILE = Path(__file__).resolve().parent / "disclaimer_accepted.txt"
 KOFI_URL = "https://ko-fi.com/thetekknician"   # the author's own page (rule 8: his handle may be named)
+# 1.0.1: the author's Vast.ai referral link (rule 8's one exception for it, the author, 20 Dec 2026). Vast.ai gives the
+# referrer 3% of what a new account spends, as credit; only a link the user may click, nothing opened or sent by SMACLE
+VAST_REF_URL = "https://cloud.vast.ai/?ref_id=668527"
 KOFI_HTML = ('<div style="margin-top:6px">Like SMACLE? <a href="%s" target="_blank" rel="noopener">Support its author '
-             'on Ko-fi &#8599;</a> (entirely voluntary; SMACLE does everything without it).</div>' % KOFI_URL)
+             'on Ko-fi &#8599;</a> (entirely voluntary; SMACLE does everything without it).</div>'
+             '<div style="margin-top:2px">New to Vast.ai? <a href="%s" target="_blank" rel="noopener">Sign up through this '
+             'link &#8599;</a>: Vast.ai then gives the author 3%% of what you spend there as credit (optional; no bonus for '
+             'you).</div>' % (KOFI_URL, VAST_REF_URL))
 
 
 def ui_accept_disclaimer():

@@ -545,6 +545,19 @@ check(sm._settings_lines(sm._html_text("<p>Sampler: er_sde</p><p>Nice art</p>"))
 # 26. 0.60.0: a small Ko-fi link (A8) at the bottom of both pages and in the first-start window
 check(sm.UI_PAGE.count("__KOFI__") == 1 and sm.GEN_PAGE.count("__KOFI__") == 1 and "ko-fi.com/thetekknician" in sm.KOFI_HTML
       and "ko-fi.com/thetekknician" in sm.UI_PAGE, "both pages and the first-start window have the Ko-fi link")
+# 1.0.1 (the author, 20 December 2026; rule 8's one exception for this link): next to Ko-fi the author's Vast.ai
+# referral link, with the 3% said plainly; only a link the user may click, no claim that it costs the user nothing
+_REF = "https://cloud.vast.ai/?ref_id=668527"
+_first = sm.UI_PAGE[sm.UI_PAGE.index("You see this window once"):]
+_first = _first[:_first.index("</p>")]
+check(getattr(sm, "VAST_REF_URL", None) == _REF and sm.KOFI_HTML.count('href="%s" target="_blank" rel="noopener"' % _REF) == 1
+      and "3%" in sm.KOFI_HTML and "ko-fi.com/thetekknician" in sm.KOFI_HTML
+      and _first.count('href="%s" target="_blank" rel="noopener"' % _REF) == 1 and "3%" in _first
+      and not any(w in (sm.KOFI_HTML + _first).lower() for w in ("free for you", "costs you nothing", "no extra cost")),
+      "the bottom of both pages and the first-start window also have the Vast.ai referral link, with the 3% explained")
+_src = open(sm.__file__, encoding="utf-8").read() + open(os.path.join(os.path.dirname(sm.__file__), "smacle_pages.py"), encoding="utf-8").read()
+check(_src.count("ref_id=668527") == 2 and "window.open(" not in _src.split("ref_id")[0][-400:],
+      "the referral link is written in two places only (the constant and the first-start window), as a plain link")
 
 # 27. 0.61.0: ComfyUI's progress bars are rewritten in place in the launcher's console
 raw = io.StringIO()

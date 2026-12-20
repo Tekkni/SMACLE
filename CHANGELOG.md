@@ -7,6 +7,23 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.0.1 - 20 December 2026
+- Added: the author's Vast.ai referral link, next to the Ko-fi link, with the 3% said plainly (the author, 20 December
+  2026, who allowed rule 8 one exception for this one link). Under the Ko-fi line at the bottom of the main screen and of
+  SMACLE Generate (`KOFI_HTML`, the link in the constant `VAST_REF_URL`): "New to Vast.ai? Sign up through this link:
+  Vast.ai then gives the author 3% of what you spend there as credit (optional; no bonus for you)." Also one sentence in
+  the first-start window. The documents say the same (README, GETTING_STARTED step 1, the GitHub sponsor button in
+  `.github/FUNDING.yml`). Vast.ai's referral page (read on 20 December 2026) says the referrer earns 3% of what the
+  referred account spends, as referral credits, and names no bonus for the new user; it does not say what the link costs
+  the user, so no text here claims that it costs nothing.
+- It is a plain link the user may click. SMACLE opens nothing, applies nothing and sends nothing by itself (the rule
+  that SMACLE does nothing automatic for the user without the user choosing it).
+- Tested: 2 new checks in `tests/test_package.py` (the link and the 3% at the bottom of both pages and in the
+  first-start window; the link written in two places only; no "costs you nothing" wording): red without the code
+  (151 passed, 2 failed), green with it (153/0); the whole suite 722 checks once this entry and `CLAUDE.md` carry 1.0.1
+  (`test_docs` was the one red before); one run of `test_compare.py` showed 1 failed check that did not come back in eight reruns (78/0 each), cause not found. Not tested: how the lines look in a real browser, and whether the link opens
+  (page strings only).
+
 ## 1.0.0 - 18 December 2026
 - The author's decision (18 December 2026): the version that brings KoboldCpp in, together with everything that was
   waiting, is 1.0.0. That does not say every open point is solved: Stability Matrix's Inference, the developers' items

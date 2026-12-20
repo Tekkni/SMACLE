@@ -3196,7 +3196,9 @@ function showDisclaimer() {
     'under <b>Where your images go</b>.</p>' +
     '<input id="first-folder" spellcheck="false" style="width:100%" title="A full folder path on this PC">' +
     '<p class="muted">You see this window once per installation. SMACLE is free; if you like it, you can support ' +
-    'its author on <a href="https://ko-fi.com/thetekknician" target="_blank" rel="noopener">Ko-fi &#8599;</a>.</p>' +
+    'its author on <a href="https://ko-fi.com/thetekknician" target="_blank" rel="noopener">Ko-fi &#8599;</a>. ' +
+    'New to Vast.ai? If you sign up through <a href="https://cloud.vast.ai/?ref_id=668527" target="_blank" rel="noopener">this ' +
+    'link &#8599;</a>, Vast.ai gives the author 3% of what you spend there as credit (optional).</p>' +
     '<div style="text-align:right"><button class="primary" id="disclaimer-ok">I understand and accept</button></div></div>';
   document.body.appendChild(d);
   const folder = document.getElementById("first-folder");
