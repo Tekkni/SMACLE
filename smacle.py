@@ -80,11 +80,12 @@ import webbrowser
 import sys
 import tarfile
 import urllib.error
+import unicodedata
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.0.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.0.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -5077,10 +5078,28 @@ def _is_site(host, sites):
     return any(host == site or host.endswith("." + site) for site in sites)
 
 
+_SAFE_NAME_TOLD = False      # 1.0.2: the log line about removed invisible characters, once per run
+
+
+def _invisible(ch):
+    """1.0.2: a character that changes how a name is shown, not what it says: Unicode category Cf (direction marks and
+    overrides such as U+202E, zero-width characters, U+FEFF; also U+200C, U+200D and the soft hyphen U+00AD) and the C1
+    controls U+0080 to U+009F."""
+    return unicodedata.category(ch) == "Cf" or "\x80" <= ch <= "\x9f"
+
+
 def _safe_filename(name, fallback="model.safetensors"):
     """A file name (sub-folders allowed) that stays inside its models folder: no "..", no absolute path,
-    no control characters. Names come from websites, links and imported lists, so they are not trusted."""
-    name = "".join(ch for ch in str(name or "") if ch >= " " and ch != "\x7f").replace("\\", "/")
+    no control characters, and (1.0.2) no invisible direction or zero-width characters, so a name shows as what it is.
+    Names come from websites, links and imported lists, so they are not trusted."""
+    global _SAFE_NAME_TOLD
+    raw = str(name or "")
+    kept = "".join(ch for ch in raw if not _invisible(ch))
+    if kept != raw and not _SAFE_NAME_TOLD:
+        _SAFE_NAME_TOLD = True          # the name itself is not logged
+        print("Note: invisible direction or zero-width characters were removed from a file name that came from outside "
+              "(a website, link or list), so it shows as what it is. Shown once per run.", flush=True)
+    name = "".join(ch for ch in kept if ch >= " " and ch != "\x7f").replace("\\", "/")
     parts = [part.strip() for part in name.split("/")]
     parts = [part for part in parts if part and part not in (".", "..")]
     if parts and parts[-1].startswith("-"):

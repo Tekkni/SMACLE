@@ -35,6 +35,34 @@ names = {"../../etc/passwd": "etc/passwd", "/root/.ssh/authorized_keys": "root/.
          "x\nrm.safetensors": "xrm.safetensors", "": "model.safetensors"}
 got = {k: sm._safe_filename(k) for k in names}
 check(got == names, "file names lose '..', leading '/', control characters and a leading '-': %r" % got)
+# 1.0.2 (the author, 20 December 2026, prevention): invisible direction marks, zero-width characters (Unicode category
+# Cf) and C1 controls (U+0080 to U+009F) are dropped too, so a name shows as what it is (U+202E can make "x\u202egpj.exe"
+# look like "xexe.jpg"); the log says once that it happened, without the name
+import contextlib as _cl, io as _io, unicodedata as _ud
+sneaky = {"an\u202eima\u200b.safe\ufefftensors": "anima.safetensors", "lo\u0085ra.safetensors": "lora.safetensors",
+          "sub\u2066/\u2069x\u200d.ckpt": "sub/x.ckpt", "\u202e\u200b": "model.safetensors",
+          "\u00adname.gguf": "name.gguf", "-\u200brf": "_rf"}
+plain = {"Café_crème v2.safetensors": "Café_crème v2.safetensors", "日本語モデル.safetensors": "日本語モデル.safetensors",
+         "ordinary-name_1.0.safetensors": "ordinary-name_1.0.safetensors"}
+_said = _io.StringIO()
+sm._SAFE_NAME_TOLD = False if hasattr(sm, "_SAFE_NAME_TOLD") else None
+with _cl.redirect_stdout(_said):
+    got_plain = {k: sm._safe_filename(k) for k in plain}
+    quiet = _said.getvalue()
+    got_sneaky = {k: sm._safe_filename(k) for k in sneaky}
+    got_empty = sm._safe_filename("\u202e", "")
+check(got_plain == plain and not quiet, "plain names and names with accents or other scripts stay as they are, and nothing is "
+      "logged for them: %r %r" % (got_plain, quiet))
+check(got_sneaky == sneaky and got_empty == ""
+      and not any(_ud.category(c) == "Cf" or 0x80 <= ord(c) <= 0x9f for v in got_sneaky.values() for c in v),
+      "direction marks, zero-width characters and C1 controls are dropped from names from outside; a name of only those "
+      "falls back as before: %r" % got_sneaky)
+_lines = [l for l in _said.getvalue().splitlines() if l.strip()]
+check(len(_lines) == 1 and "invisible" in _lines[0] and not any(w in _lines[0] for w in ("anima", "lora", "sub/x", "_rf", ".gguf", ".ckpt", ".safetensors")),
+      "the log says once per run that invisible characters were removed from a name, without the name: %r" % _lines)
+# the same everywhere the function is used: a model's place on the instance and a file name from a link
+_t = sm._remote_path({"category": "Lora", "filename": "x\u202egpj.safetensors"})
+check(_t.endswith("/xgpj.safetensors") and "\u202e" not in _t, "a model's place on the instance has them removed too: %r" % _t)
 target = sm._remote_path({"category": "Lora", "filename": "../../../../root/.bashrc"})
 check(target.startswith(sm.MODELS_ROOT + "/") and ".." not in target,
       "a model's place on the instance stays inside the models folder: %s" % target)
