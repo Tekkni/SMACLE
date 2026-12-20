@@ -446,7 +446,21 @@ Nothing here is decided unless it says so; the author picks what comes next.
   seen). Suggestion, not decided: when SMACLE shows or saves such a name, remove these characters or show them visibly, and say
   so once, because the name the user sees changes; nothing renamed without telling the user. First step: find every place an
   outside name is shown, then choose remove or show. A check is simple: a name with U+202E must come out the same everywhere.
-  Nothing built.
+  A suggestion from the room (the review of 20 Dec, section 10, said by Stability Matrix's side; the categories checked here with
+  `unicodedata`): instead of a list of code points, drop every character of category `Cf` and the C1 controls (`Cc`, U+0080 to
+  U+009F) in `_safe_filename`; it matters most there, since those names are saved as files on the user's PC. Caveat: `Cf` also
+  holds U+200C and U+200D (zero-width non-joiner and joiner, needed in some languages and in emoji sequences) and U+00AD (soft
+  hyphen), so removing them changes such a name, which is why the user is told once. Nothing built.
+- Everything that comes in from outside, listed (20 Dec, said by Stability Matrix's side, a read-only job, not started): every
+  place where outside data enters (model names and files from Civitai and Hugging Face, Vast.ai's replies, what ComfyUI and
+  KoboldCpp send back through the tunnel, story files, pasted links), each with its size limit and its time limit. Already
+  guarded and not to be redone: the story size limit, the download stop on a whole-file reply, the pinned SHA256 for KoboldCpp.
+  Three questions for any new input: what comes in, what could it do if hostile (huge, slow, looking like something else, taken
+  for instructions), and where does it land. Prefer guards that act the same whoever asks (a size cap, a pinned hash,
+  `shlex.quote`, a permission rule) over judgement.
+- A line in the README or GETTING_STARTED (20 Dec, suggested in the room, not written): do not paste commands from a model into a
+  terminal unless you can read every character. The KoboldCpp chat runs in KoboldAI Lite's own page; SMACLE neither runs nor saves
+  what the model writes (read, not run). Rule 6 already says end users never need a terminal.
 
 **Code**
 - Splitting the rest of `smacle.py` (about 7.6k lines) into a few standard-library modules once it becomes a package in a
