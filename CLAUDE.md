@@ -149,7 +149,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
 - **Instance and connection.** One kind of instance (Vast.ai's ComfyUI template). One lasting SSH connection per
   instance for all commands (0.68.0); tunnels, bringing images home and the token hand-over stay short connections of
   their own. Every tunnel on 127.0.0.1 only, the known-hosts path in quotes; on Linux and macOS `~/.smacle` and its
-  secret files for their owner only. Automatic stop after idle minutes (only while SMACLE runs). RES4LYF and
+  secret files for their owner only. Automatic stop after idle minutes (only while SMACLE's own screen is running: `auto_stop_loop` starts in the screen server, not in package mode; read in the code on 20 Dec, not run). RES4LYF and
   ComfyUI-GGUF are opt-ins, each pinned to one commit, with a "Look for a newer" button; moving a pin is a deliberate
   change, tried on a real instance first. A choice of attention, applied when SMACLE starts ComfyUI; on a new
   instance, whose service reads its `.env` before SMACLE's line is there, ComfyUI is restarted once when it first
@@ -312,7 +312,7 @@ image route removed, one lasting SSH connection, two security read-throughs with
 - Some techniques have to happen on the rented machine itself (an image must be there to work on); for those, "as few
   copies as possible, nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with
   Stability Matrix too).
-- Known gaps: if SMACLE is closed while a start with a story file is loading, the story file stays on the instance until the next Stop or Start; `PRESETS` has one model with "Uncensored" in its name (`gemma4-12b-q4`) in a public repository (the author, 18 Dec: it stays, the user's own choice of model); from an outside review of `smacle_kobold.py` on 18 Dec (read in the code, not run, parked for a 1.0.1 because KoboldCpp updates are backburner): the story file also stays on the instance when a start fails (the start command does not run, five failed looks, KoboldCpp dies while loading), since `story_gone_cmd()` only runs once KoboldCpp is up; the tunnel's ssh process is not closed when KoboldCpp does not answer through it within `TUNNEL_WAIT`, so port 5001 stays held until the next Start or Stop; a Hugging Face link with `?download=true` is refused by `own_model()`; a story file near 2 MB was never tried on a real instance; KoboldCpp's downloads send no token, so a model that needs signing in cannot be fetched; `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
+- Known gaps: **the automatic stop does not run in package mode** (20 Dec, read in `smacle.py`, not run: `auto_stop_loop` is started only at the screen server's start, line 6957; package mode starts `follow_log`, `package_clean`, `cost_ticker` and `auto_identify`, lines 7673 to 7676; the cost line says "works while SMACLE's own window is open", line 7274), so someone who generates only from Inference gets no automatic stop; it costs money, so it is the first thing to settle before a launcher uses package mode for real, and if it moves into package mode that sentence of the cost line must change with it (the author decides; nothing built); if SMACLE is closed while a start with a story file is loading, the story file stays on the instance until the next Stop or Start; `PRESETS` has one model with "Uncensored" in its name (`gemma4-12b-q4`) in a public repository (the author, 18 Dec: it stays, the user's own choice of model); from an outside review of `smacle_kobold.py` on 18 Dec (read in the code, not run, parked for a 1.0.1 because KoboldCpp updates are backburner): the story file also stays on the instance when a start fails (the start command does not run, five failed looks, KoboldCpp dies while loading), since `story_gone_cmd()` only runs once KoboldCpp is up; the tunnel's ssh process is not closed when KoboldCpp does not answer through it within `TUNNEL_WAIT`, so port 5001 stays held until the next Start or Stop; a Hugging Face link with `?download=true` is refused by `own_model()`; a story file near 2 MB was never tried on a real instance; KoboldCpp's downloads send no token, so a model that needs signing in cannot be fetched; `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
   arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
 
@@ -408,6 +408,17 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - Models from Stability Matrix's own model browser landing on the instance when SMACLE is the backend (22 Nov; B10).
 - The disclaimer and first-start notice visible in the Stability Matrix route; an opt-in flag for filling
   Inference's fields from the maker's notes (developers to decide).
+
+- Working well with Inference once Stability Matrix has a package for SMACLE (20 Dec, from the developers' room; each point
+  read in `smacle.py`, not run). The cost and time left that SMACLE Generate shows have no place in Inference: it sees no package
+  console and has no way yet for a package to show a status (said by Stability Matrix's side, not checked here). In order:
+  (1) the automatic stop in package mode (see Known gaps); (2) a small status endpoint (`/api/costs`, `ui_costs()`, exists only
+  in the screen server); additive, so the launch contract stays the same within 1.x, but it touches the local-only rules
+  (127.0.0.1, host check, button token): the launcher could hand over a token at launch; needs a security read-through first;
+  (3) keep the ready line and the cost line as they are, their wording is part of the launch contract; (4) B13: package mode's
+  clean-up could also take `input/Inference/` if JT and Ionite agree; (5) Stability Matrix's wish, no promise, for a small
+  always-visible status in Inference for a backend that costs money while it runs, fed by (2). 2.17.1 brings no SMACLE package;
+  that needs B7's second half first. Nothing decided, nothing built.
 
 **Safety and privacy**
 - A heads-up before generating (6 Dec; the author in favour, but only after hearing users): some checkpoints drift
