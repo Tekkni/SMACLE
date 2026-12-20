@@ -435,6 +435,18 @@ Nothing here is decided unless it says so; the author picks what comes next.
   everyday scene, never minors. 13 Dec: the author met the drift himself with Illustrious XL 1.0, from an everyday prompt
   with one word that has a second, slang meaning ("so you see again"); a model takes text literally (rule 7). One case, no
   conclusion about the checkpoint; the prompt is not written down here (rule 5).
+- Invisible text-direction characters in names from outside (20 Dec, raised by the author, worked out in the developers' room;
+  checked here: `_safe_filename` run with U+202E and U+200B in a name returned both unchanged; not run on a screen). Direction
+  marks and overrides (U+200E/F, U+202A to U+202E, U+2066 to U+2069) and zero-width characters (U+200B, U+2060 to U+2064,
+  U+FEFF) change how a name is shown, not what is stored; U+202E is the classic case of a file shown as one extension that is
+  another. `_safe_filename` only drops characters below a space and DEL, and `esc()` in the pages only escapes HTML, so they pass
+  (a C1 control in the middle of a name passes too; at the end `strip()` takes it away). The shell stays safe by design
+  (`shlex.quote`), not re-tested for these characters; the open risk is how a model or file name from Civitai, Hugging Face,
+  an imported list or a pasted link looks in the model list, the Generate model choice and the Compare labels (suspicion, not
+  seen). Suggestion, not decided: when SMACLE shows or saves such a name, remove these characters or show them visibly, and say
+  so once, because the name the user sees changes; nothing renamed without telling the user. First step: find every place an
+  outside name is shown, then choose remove or show. A check is simple: a name with U+202E must come out the same everywhere.
+  Nothing built.
 
 **Code**
 - Splitting the rest of `smacle.py` (about 7.6k lines) into a few standard-library modules once it becomes a package in a
