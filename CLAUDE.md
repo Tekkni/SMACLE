@@ -368,6 +368,14 @@ Nothing here is decided unless it says so; the author picks what comes next.
   seed and one prompt, so a hint, not a conclusion. Also read (public v2.17.0, d497418, not run; SOURCE_REFERENCES
   82): Stability Matrix's own Anima profile recommends `er_sde` with `simple`, 30 steps, CFG 4.
 
+- Model-type rotation in Compare / XYZ (20 Dec, ideas from Stability Matrix's side and the review assistant in the room; review section 11;
+  **parked at the author's word: build nothing and run no tests on it until he says so, because testing costs GPU rent**). Said, not read
+  in the code, not tried: two labelled modes ("each at its best" with each type's own card settings, "same settings"), printed on the sheet;
+  one shared natural-language prompt with a type's quality block only if the user ticked it, and what was sent shown under each column
+  (rule 5); native pixel count per type at the same aspect ratio; two to four seeds per cell picked blind; running grouped by type and
+  laying the sheet out afterwards; a check of what each type still needs on the instance; "N/A" for a cell that does not apply; and the
+  risk that it becomes a benchmark people over-trust. A mode or a prefix is always the user's choice, never on by default.
+
 **Generate**
 - Upscaling an image afterwards (hires fix is in since 0.82.0; "tiled VAE is clearly not needed", the author, 2 Dec).
 
@@ -451,6 +459,15 @@ Nothing here is decided unless it says so; the author picks what comes next.
   U+009F) in `_safe_filename`; it matters most there, since those names are saved as files on the user's PC. Caveat: `Cf` also
   holds U+200C and U+200D (zero-width non-joiner and joiner, needed in some languages and in emoji sequences) and U+00AD (soft
   hyphen), so removing them changes such a name, which is why the user is told once. (Built in 1.0.2, see above.)
+  Later the same day (review sections 10 points 7 to 9, said in the room, not run here): Stability Matrix's side corrected its own rule to a
+  tighter one: drop the direction controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F), the `Cc` range and the Unicode tag range
+  (U+E0000 to U+E007F, invisible characters that can hide text a language model still reads), but keep U+200C and U+200D (Persian words,
+  emoji sequences). 1.0.2 was built from the first version of the idea (drop all `Cf`), so it also drops the joiners and U+00AD, and it
+  already covers the tag range (category `Cf`); the tighter rule would keep a name with a joiner as it was, and would leave U+200B and
+  other zero-width characters in (a look-alike problem, not a reordering one). The author said untested protection is better than none
+  and that he sees this as an unlikely entry point; whether 1.0.2 stays as it is or becomes the tighter rule is still his to say. Also
+  parked, from the same review (point 8): a count of invisible characters in a KoboldCpp story file or an imported prompt, shown to the
+  user and never changing anything silently. Nothing built.
 - Everything that comes in from outside, listed (20 Dec, said by Stability Matrix's side, a read-only job, not started): every
   place where outside data enters (model names and files from Civitai and Hugging Face, Vast.ai's replies, what ComfyUI and
   KoboldCpp send back through the tunnel, story files, pasted links), each with its size limit and its time limit. Already
