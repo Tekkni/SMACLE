@@ -126,6 +126,16 @@ The author, 20 December 2026: the rules were formed along the way; if one become
   useless to anyone but him). A `Co-Authored-By` line is fine.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
+- **Pinky and Brain** (the author, 20 December 2026): for every feature, ask how two users see it. Pinky follows how it works
+  and is scared by what goes wrong; Brain wants the advanced option or the missing information. Answer both: calm, plain and
+  said where the user already looks for Pinky; the setting, the reason and the status inspectable for Brain, out of Pinky's
+  way. Not enough that it works technically: a surprise (a Windows toast out of nowhere) scares Pinky and leaves Brain asking
+  why. Reasoning in the room (`REVIEW_2026-12-18.md`, 13d to 14, not in the repository), not tried with a user.
+- **What is opt-in** (the author's words, 20 December 2026, in the room): what needs attendance, meaning the user being there, is
+  opt-in; automated tidiness is guidance. The room's proposed reading (review 14, point 2): protection and clean-up on by
+  default and explained; extras, third-party lookups and anything that acts while the user is away off until switched on.
+  Not yet a rule: the exact text is his to set. Known today not to follow it: `auto_identify` on by default, Civitai lookups on
+  opening the Models screen, the automatic ComfyUI restart.
 - **The way of working since 10 December 2026** (the author's revised approach, for developers and assistants alike):
   open points are done one at a time and tested live on a real instance, without extra layers of process or large
   plan documents; what stays guarded is that the author and the assistant have *seen* it together (the three kinds of
