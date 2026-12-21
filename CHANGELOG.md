@@ -7,6 +7,29 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.0.3 - 21 December 2026
+- Fixed: the token files could stay on the rented instance (A1 of the read-through of 20 December, rule 1). Before a
+  download that needs a Civitai or Hugging Face token, SMACLE puts `civitai.hdr` and `hf.hdr` on the instance and takes
+  them off again when the last download is done. But every Download click first took its instance out of the set
+  (`_hdr["on"]`) that the clean-up works through, so a second click with only downloads that need no token, while the
+  first was still running, left the clean-up with nothing to do and the files on the instance. Now `_hdr["placed"]`
+  remembers every instance that got token files, or may have got them (it is filled before the upload, so an upload
+  that fails half way counts too); only the clean-up empties it, and it takes both sets. The click still takes its
+  instance out of `"on"`, so the next download that needs a token puts the current tokens up. Nothing else changed: the
+  tokens still travel only over SSH's input, never on a command line, and the `rm` command is the same.
+- Still open, found by the coding assistant when it read the code and not fixed here (nothing run; I confirmed that
+  `_remove_token_headers` has a single call site, the end of the download worker): the clean-up's own `rm` can fail (no
+  answer over SSH, the instance just stopped) and has no second try, and a stopped instance keeps its disk and so the
+  files; closing SMACLE in the middle of a download leaves the files until another download ends; Stop and Delete of an
+  instance do not remove them. Listed in `CLAUDE.md`, Known gaps.
+- Tested: 2 new checks in `tests/test_core.py` (27 in all). Red without the fix (25 passed, 2 failed), green with it
+  (27/0): a second click with only a tokenless download while the first, with a token, is still running now ends with
+  exactly one `rm` of the token files (before: none); after a token upload that fails half way the clean-up still takes the
+  instance in. The whole suite: 728 checks once this entry and `CLAUDE.md` carry 1.0.3 (`test_docs` was the one red
+  before). Simulated: the download queue ran for real, with a stand-in for `_download_one` that, like the real one, only
+  puts tokens up for Civitai and Hugging Face, and stand-ins for `remote_cmd` and `run_remote`. Not tested: a real
+  instance, so that the files really are gone there is for the author to look at.
+
 ## 1.0.2 - 20 December 2026
 - Changed: `_safe_filename` (every file name from a website, a link or an imported list, and the model's place on the
   instance) now also drops every character of Unicode category `Cf` and the C1 controls U+0080 to U+009F. That takes
