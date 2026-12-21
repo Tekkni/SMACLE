@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.0.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.0.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -5846,7 +5846,10 @@ def ui_models_state():
                 "poll": DL_POLL_SECONDS}
 
 
-_hdr = {"lock": threading.Lock(), "on": set()}   # instances that have token header files right now
+# "on": instances whose token files are current (a Download click takes its instance out, so the next download that needs
+# them puts the current tokens up). "placed": 1.0.3, instances where token files may be, whatever the clicks did since;
+# only the clean-up empties it, so it never skips an instance that got them (A1 of the read-through of 20 Dec)
+_hdr = {"lock": threading.Lock(), "on": set(), "placed": set()}
 
 
 def _upload_token_headers(iid):
@@ -5861,6 +5864,7 @@ def _upload_token_headers(iid):
             payload += ("Authorization: Bearer " + tok + "\n").encode()
         else:
             script += "rm -f " + target + "; "
+    _hdr["placed"].add(iid)                  # before the upload: one that fails half way may still have left a file
     try:
         done = subprocess.run(remote_cmd(iid, script), input=payload, capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
@@ -5879,8 +5883,9 @@ def _remove_token_headers():
         with _dl_lock:
             if _dl["queue"] or _dl["thread"] is not None:
                 return                        # new downloads came in meanwhile; they need the tokens
-            instances = list(_hdr["on"])
+            instances = sorted(_hdr["on"] | _hdr["placed"])
             _hdr["on"].clear()
+            _hdr["placed"].clear()
         for iid in instances:
             try:
                 run_remote(iid, "rm -f /root/.smacle/civitai.hdr /root/.smacle/hf.hdr", timeout=60)

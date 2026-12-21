@@ -216,6 +216,47 @@ while sm._dl["thread"] is not None:
 time.sleep(0.2)
 rms = [c for _i, c in remote_log if "civitai.hdr" in c and c.startswith("rm")]
 check(len(rms) == 1 and sm._hdr["on"] == set(), "token files removed once, after the last download (%d)" % len(rms))
+# 1.0.3 (A1 of the read-through of 20 Dec): a second click with only downloads that need no token, while the first
+# (with a token) still runs, took the instance out of the set; the clean-up then skipped it and the token files stayed
+remote_log.clear()
+
+
+def one_by_source(job, m):
+    # as the real one: only a Civitai or Hugging Face download needs (and puts up) the token files
+    if m["source"] in ("civitai", "hf"):
+        with sm._hdr["lock"]:
+            if job["instance"] not in sm._hdr["on"]:
+                sm._upload_token_headers(job["instance"])
+    time.sleep(0.3)
+    job["status"] = "done"
+
+
+sm._download_one = one_by_source
+sm.set_settings(models=[{"id": "a", "source": "civitai", "url": "u1", "filename": "a", "category": "Lora", "size": 1},
+                        {"id": "c", "source": "url", "url": "https://example.org/c.safetensors", "filename": "c",
+                         "category": "Lora", "size": 1}])
+sm._dl["jobs"].clear()
+sm.ui_models_download({"ids": ["a"]})
+time.sleep(0.1)
+sm.ui_models_download({"ids": ["c"]})       # a tokenless download, while 'a' (which placed the tokens) is busy
+while sm._dl["thread"] is not None:
+    time.sleep(0.05)
+time.sleep(0.2)
+rms2 = [(i, c) for i, c in remote_log if "civitai.hdr" in c and c.startswith("rm")]
+check(rms2 == [("1", "rm -f /root/.smacle/civitai.hdr /root/.smacle/hf.hdr")],
+      "after a second click with only tokenless downloads, the token files are still removed at the end: %r" % rms2)
+# a token upload that fails half way may have left a file: the clean-up still takes the instance in
+remote_log.clear()
+real_rc = sm.remote_cmd
+sm.remote_cmd = lambda iid, script: ["bash", "-c", "cat > /dev/null; echo broken >&2; exit 3"]
+try:
+    sm._upload_token_headers("1")
+except (sm.UiError, sm.NoAnswer):
+    pass
+sm.remote_cmd = real_rc
+sm._remove_token_headers()
+rms3 = [i for i, c in remote_log if "civitai.hdr" in c and c.startswith("rm")]
+check(rms3 == ["1"] and not sm._hdr["on"], "after a token upload that failed, the clean-up still removes the files: %r" % rms3)
 
 # --- terminal.txt: the home folder is shown as ~ ---
 buf, scr = io.StringIO(), io.StringIO()
