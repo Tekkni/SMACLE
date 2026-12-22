@@ -174,7 +174,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | One lasting SSH connection per instance (0.68.0) | yes, seen (no SSH time-out in the author's log from 22 November to 6 December 2026; the cause of the earlier ones was never proven) |
 | SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November; an Illustrious checkpoint, 0.96.1, 9 December; Illustrious XL 1.0 with the checkpoint's own text encoder and VAE, 13 December; a Z-Image Turbo all-in-one file, 13 December, read in the log) |
 | Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
-| Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder) |
+| Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder). The token files are gone from the instance after the downloads, also after a second Download click while one ran (1.0.3, 22 December) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
 | Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | the check: yes, seen (0.83.0, 3 December; again on 13 December: seven Civitai downloads matched their fingerprint). The note for a download that pauses: not yet (tests only) |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |

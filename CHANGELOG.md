@@ -29,6 +29,12 @@ Version numbers: MAJOR.MINOR.PATCH
   before). Simulated: the download queue ran for real, with a stand-in for `_download_one` that, like the real one, only
   puts tokens up for Civitai and Hugging Face, and stand-ins for `remote_cmd` and `run_remote`. Not tested: a real
   instance, so that the files really are gone there is for the author to look at.
+- Seen on a real instance (22 December, the author, 1.0.3 running; his screenshots of a terminal on the instance, and
+  `terminal.txt`, which the assistant read): while downloads ran, `civitai.hdr` and `hf.hdr` were in `/root/.smacle/`,
+  readable by root only. Then the case of the fix: one Civitai download running with nothing queued behind it, and
+  "Download selected to instance" pressed a second time while the percentage counted up (the log does not record that
+  click; it is the author's word). After the download the folder was empty. Not seen: the same with 1.0.2 on the
+  instance (the failure was shown in the tests only).
 
 ## 1.0.2 - 20 December 2026
 - Changed: `_safe_filename` (every file name from a website, a link or an imported list, and the model's place on the
