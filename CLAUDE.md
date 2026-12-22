@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 18 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 22 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -89,6 +89,13 @@ The author, 20 December 2026: the rules were formed along the way; if one become
   folder) itself right away, without being asked and without minding the cost in tokens (the author, 13 December 2026);
   it says in the report which lines it read.
 - Reproduce a bug with a test before fixing it, and run the test again after.
+- **Before asking the author for a test** (22 December 2026): check first, in the code and in `terminal.txt`, that the
+  test can prove what it is meant to prove (what is still queued, the order, which version is running can all hide the
+  result), then give all the steps at once. On 22 December he was given several rounds of steps that could not prove the
+  1.0.3 fix; rented GPU time and his patience are the cost.
+- **Before moving to a new chat or session**, get what is finished pushed (8 December 2026: six unpushed commits were
+  lost when the cloud workspace was replaced) and leave a handover file in the author's folder on his PC
+  (`OVERDRACHT.md`, not in the repository).
 - A test that needs a temporary setting (a launch argument such as `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
   it (the author, 29 November 2026: a `--preview-method none` from an earlier test stayed on and hid the live preview).
@@ -154,7 +161,7 @@ The author, 20 December 2026: the rules were formed along the way; if one become
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 18 December 2026
+## State on 22 December 2026
 
 SMACLE 1.0.3 (1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
@@ -330,6 +337,9 @@ image route removed, one lasting SSH connection, two security read-throughs with
 - Some techniques have to happen on the rented machine itself (an image must be there to work on); for those, "as few
   copies as possible, nothing left behind" means: put it there for the job, remove it after (the author, 19 Nov: with
   Stability Matrix too).
+- Idea, not decided (22 December, talk about the token files): SMACLE could also remove leftover token files when it
+  connects to an instance, which would cover a clean-up that failed or a SMACLE closed in the middle of a download. It is
+  tidiness on files SMACLE put there itself; whether it goes in is the author's call.
 - Known gaps: **the automatic stop does not run in package mode** (20 Dec, read in `smacle.py`, not run: `auto_stop_loop` is started only at the screen server's start, line 6987; package mode starts `follow_log`, `package_clean`, `cost_ticker` and `auto_identify`, lines 7703 to 7706; the cost line says "works while SMACLE's own window is open", line 7304), so someone who generates only from Inference gets no automatic stop; it costs money, so it is the first thing to settle before a launcher uses package mode for real, and if it moves into package mode that sentence of the cost line must change with it (the author decided on 20 Dec, said in the room, review section 13: **opt-in**, off unless the user switched it on, and he chose a launch option (`--auto-stop MINUTES`, name not final; limits as on the screen, 5 to 720, checked in `smacle.py` line 2444), one console line at every start saying on or off, and a warning some minutes before the stop that is not only in the log; he also wishes to set it from inside Inference without launch options, which is Stability Matrix work and not answered. Stability Matrix's side read in its code (said, not run here) that a package cannot show a message today and that launch options are typed per-package settings; the code-review assistant's idea is a best-effort desktop notification from SMACLE itself, text fixed, no outside data, never blocking the stop. Proposed, not decided: a fixed marker line `[SMACLE] auto-stop in N min` as part of the stable contract, a way to postpone within the warning time, and fix A2 first. Nothing built; how it would fit, worked out in the developers' room on 20 Dec and checked here in the code, read not run: the stop stays the user's own opt-in, `auto_stop_enabled` is off unless the user switched it on, behind the "CAREFUL" box and the "ARE YOU SURE?" question, with no new default; the screen's loop stops every running instance (`auto_stop_loop`), package mode would only watch the one instance it took itself, `iid = str(running[0]["id"])` in `_run_package`, line 7634; SMACLE never rents, so that is always an instance the user rented); token files on the instance, still open after 1.0.3 (read by the coding assistant, not run; I confirmed that `_remove_token_headers` has one call site, the end of the download worker, line 6505): the clean-up itself can fail (no answer over SSH, the instance just stopped) and its two sets are already emptied, so there is no second try, and a stopped instance keeps its disk with the files; SMACLE closed in the middle of a download leaves the files until another download ends; Stop and Delete of an instance do not remove them; if SMACLE is closed while a start with a story file is loading, the story file stays on the instance until the next Stop or Start; `PRESETS` has one model with "Uncensored" in its name (`gemma4-12b-q4`) in a public repository (the author, 18 Dec: it stays, the user's own choice of model); from an outside review of `smacle_kobold.py` on 18 Dec (read in the code, not run, parked for a 1.0.1 because KoboldCpp updates are backburner): the story file also stays on the instance when a start fails (the start command does not run, five failed looks, KoboldCpp dies while loading), since `story_gone_cmd()` only runs once KoboldCpp is up; the tunnel's ssh process is not closed when KoboldCpp does not answer through it within `TUNNEL_WAIT`, so port 5001 stays held until the next Start or Stop; a Hugging Face link with `?download=true` is refused by `own_model()`; a story file near 2 MB was never tried on a real instance; KoboldCpp's downloads send no token, so a model that needs signing in cannot be fetched; `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
   arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
@@ -390,6 +400,13 @@ Nothing here is decided unless it says so; the author picks what comes next.
   risk that it becomes a benchmark people over-trust. A mode or a prefix is always the user's choice, never on by default.
 
 **Generate**
+- Image to video in SMACLE Generate (22 December, the author: "a very basic" one, Wan 2.2; the assistant reads that as
+  Wan 2.2 only for now, not confirmed). SMACLE has to stand on its own: that Inference can do image to video is no reason
+  to leave it out. Nothing built. Read in the code, not run: Generate makes still images only and has no way to send a
+  start image to the instance; `.mp4` and `.webm` are already among the kinds brought home; ComfyUI's `input/` folder is
+  not cleaned, so a start image would need its own clean-up (rule 7). Proposed first step, not yet answered: find the
+  simplest common Wan 2.2 image-to-video workflow and what the chosen model's page asks for (as in "Text to video in
+  Generate" below), then a proposal, then code. How deep (quick try, tested, complete) is his to choose.
 - Upscaling an image afterwards (hires fix is in since 0.82.0; "tiled VAE is clearly not needed", the author, 2 Dec).
 
 **Models and Civitai**
