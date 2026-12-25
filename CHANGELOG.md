@@ -110,7 +110,9 @@ Version numbers: MAJOR.MINOR.PATCH
   entry with "Once this file is completely on an instance, SMACLE deletes the old file ..." and "Keep the old file";
   after the download the log had the fingerprint match, "is on instance" and "deleted the old file ... (you ticked that
   at Replace)". Not seen: "Keep the old file" used, a refusal, an Early Access version, how long the look through
-  `models/` takes (the log lines carry no time).
+  `models/` takes (the log lines carry no time). Also "Show again": the author clicked it on his skipped versions
+  (his word; SMACLE does not log it); in the list afterwards, as the assistant read it on the screen, no "Skipped:"
+  line was left and the notices were offered again.
 
 ## 1.0.3 - 21 December 2026
 - Fixed: the token files could stay on the rented instance (A1 of the read-through of 20 December, rule 1). Before a

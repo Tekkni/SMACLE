@@ -298,7 +298,8 @@ showed the V-Pred versions one by one, with the "Skipped:" line. Then "Skip all"
 screenshots show the shortened "Skipped: ... and 3 more" line on a Wan 2.2 LoRA entry).
 25 Dec, by the author with 1.1.2 on an RTX 5080 (his screenshots; the assistant read `terminal.txt`): Replace with the
 delete tick on a small LoRA (the dialog with its "another base model" warning and set names, the new entry, the download,
-and the log line that the old file was deleted).
+and the log line that the old file was deleted). Also "Show again" on his skipped versions (his word; the assistant
+saw the list afterwards without "Skipped:" lines).
 25 Dec, 1.1.1 on an RTX PRO 4000 (the assistant read `terminal.txt`): the "is up:" line with the released file
 (3b13b509), KoboldCpp ready, seven Generate jobs with images straight to this PC. Not in that log: an image from
 ComfyUI's own screen coming home. The refusal of a network path was not tried on Windows.
@@ -314,7 +315,7 @@ Read by the assistant in `terminal.txt` on 25 Dec (the lines carry no date): wit
 download finishing and KoboldCpp ready (which in the code means the SHA256 check passed), Start and Stop; with 1.0.3,
 "ComfyUI restarted" followed by a new "is up:" line; and speed lines that name the number of LoRAs (0.96.3).
 
-**Not yet seen on a real instance:** 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the number on "Skip all" and the hover list; Show again used; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+**Not yet seen on a real instance:** 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the number on "Skip all" and the hover list; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; what the Type filter shows when used; "Visit this link"); 1.0.0's KoboldCpp build (the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
