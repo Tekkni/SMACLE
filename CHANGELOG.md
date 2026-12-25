@@ -7,6 +7,23 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.1.2 - 25 December 2026
+- Changed, the automatic stop: an instance on which ComfyUI has not answered yet now gets at least **30 minutes**. Before,
+  an instance that was still starting counted as idle and was stopped after your own number of minutes. It is still
+  stopped in the end, because a broken instance costs money too. Once ComfyUI has answered, your own minutes apply as
+  before, and they count from that first answer. A setting of 30 minutes or more works as it did.
+  - Start, Stop and Delete in SMACLE, an automatic stop, and an instance seen as not running forget that ComfyUI had
+    answered, so it gets the patience again.
+- Changed: the automatic stop's log line has a time, and says when ComfyUI never answered (the instance may be very slow
+  or broken). The Automatic stop card, the line per instance and the strip in Generate show the limit that applies.
+- Known limits: a stop and start on Vast.ai's website that falls between two checks (about a minute) is not noticed, and
+  your own minutes then apply. After SMACLE is restarted, or the automatic stop is switched off and on, an instance whose
+  ComfyUI had already crashed gets up to 30 minutes once. An instance that needs more than 30 minutes to start, with no
+  download running, is still stopped. "Restart ComfyUI" gets no extra patience. Package mode has no automatic stop.
+- Tested: 23 new checks in `tests/test_core.py` (on the old code 34 passed, 16 failed; now 50 passed), 877 checks in the
+  whole suite. Simulated: the real loop with a made-up clock, Vast.ai and SSH answers. **Not tried on a real instance or
+  in a browser**, and how long a slow instance really takes to come up was not measured.
+
 ## 1.1.1 - 25 December 2026
 - Fixed (security): the request that shows a result image (`/api/gen/image`) joined the asked path to the outputs folder
   and looked it up before checking it. On Windows a network path such as `//server/share/a.png` takes the folder's place,
@@ -722,6 +739,8 @@ Version numbers: MAJOR.MINOR.PATCH
   speed line read "35 steps at 4.75 it/s", sampler res_multistep with beta57, attention pytorch (the first start on
   a new instance, see 0.96.2). Not seen with this checkpoint: hires fix, "Upscale with", the maker's notes block for
   Illustrious.
+- Seen later (the author, told on 25 December 2026 as "some time ago"; date and version not recorded): hires fix,
+  "Upscale with" and the maker's notes block with an Illustrious checkpoint. The assistant did not see it.
 
 ## 0.96.0 - 6 December 2026
 - New, in the Compare card of SMACLE Generate (the author: "sometimes composition has a big effect"; seen on a real

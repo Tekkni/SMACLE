@@ -1,13 +1,16 @@
 """Settings, model list, Civitai look-ups, remote commands, downloads, logging and tunnels.
 The instance is simulated: its "remote" commands run in a local bash, in a temporary folder."""
+import contextlib
 import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 from _helpers import check, finish, fresh_home, load
 
@@ -169,6 +172,147 @@ check(act == (False, False), "idle after the download stopped: %r" % (act,))
 sm._dl["jobs"]["q"] = {"id": "q", "instance": "1", "status": "queued", "done": 0}
 check(sm.instance_activity("1") == (True, False), "a queued download in SMACLE counts as activity")
 sm._dl["jobs"].clear()
+
+# --- 1.1.2: the automatic stop is patient with an instance on which ComfyUI has never answered ---
+# The real loop and the real instance_activity run; the clock, Vast.ai and the instance's answers are simulated.
+IDLE, BUSY, NOTHING, NO_SSH = ('{"queue_running": [], "queue_pending": []}', '{"queue_running": [1], "queue_pending": []}',
+                               "NOCOMFY", None)
+
+
+class FakeTime:
+    """`time` for smacle.py: sleep() moves the clock on and ends the loop after `minutes` rounds."""
+    def __init__(self, minutes, on_minute):
+        self.start = self.now = 1000000.0
+        self.left, self.on_minute = minutes, on_minute
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.left -= 1
+        if self.left <= 0:
+            raise StopIteration
+        self.on_minute(self.minute())
+
+    def minute(self):
+        return round((self.now - self.start) / 60)
+
+
+def auto_stop_run(setting, answer, length=100, events=None, down=()):
+    """Play the loop for `length` minutes. answer(minute) = what ComfyUI says; events = {minute: function};
+    down = minutes in which Vast.ai says the instance is not running. Returns (minutes of a stop, log, states)."""
+    sm._idle.clear()
+    getattr(sm, "_comfy_answered", set()).clear()
+    sm.set_settings(auto_stop_enabled=True, auto_stop_minutes=setting)
+    stops, states = [], {}
+
+    def on_minute(m):
+        states[m] = sm.ui_auto_stop_state()["instances"].get("7")
+        (events or {}).get(m, lambda: None)()
+
+    def remote(iid, cmd, *a, **k):
+        said = answer(clock.minute())
+        return (255, "") if said is NO_SSH else (0, said + "\n")
+
+    clock = FakeTime(length, on_minute)
+    fakes = {"time": clock, "run_remote": remote, "_kobold": None,
+             "get_instances": lambda: [{"id": 7, "actual_status": "exited" if clock.minute() in down else "running",
+                                        "ssh_host": "ssh.example.com", "ssh_port": 1}],
+             "set_state": lambda iid, state: stops.append(clock.minute()) if state == "stopped" else None,
+             "_close_tunnels_of": lambda iid: None, "call": lambda *a, **k: {"success": True}}
+    kept = {name: getattr(sm, name) for name in fakes}
+    log = io.StringIO()
+    try:
+        for name, fake in fakes.items():
+            setattr(sm, name, fake)
+        with contextlib.redirect_stdout(log):
+            try:
+                sm.auto_stop_loop()
+            except StopIteration:
+                pass
+    finally:
+        for name, real in kept.items():
+            setattr(sm, name, real)
+    return stops, log.getvalue(), states
+
+
+stops, log, states = auto_stop_run(15, lambda m: NOTHING if m < 20 else IDLE, 60)
+check(stops[:1] == [35], "15 min set, ComfyUI answers after 20: the idle time starts afresh, stop at 35 (%r)" % stops)
+check(re.search(r"^\[\d\d:\d\d:\d\d\] Auto-stop: instance 7 stopped after 15 minutes without activity\.$", log, re.M),
+      "the ordinary stop's log line, with the time: %r" % log[:200])
+check((states[18] or {}).get("limit") == 30 and (states[18] or {}).get("answered") is False
+      and (states[25] or {}).get("limit") == 15 and (states[25] or {}).get("answered") is True,
+      "the screen gets the limit that really applies: %r, later %r" % (states[18], states[25]))
+
+stops, log, states = auto_stop_run(15, lambda m: NOTHING, 40)
+check(stops == [30], "15 min set, ComfyUI never answers: still stopped, at 30 (%r)" % stops)
+check(re.search(r"^\[\d\d:\d\d:\d\d\] Auto-stop: instance 7 stopped after 30 minutes.*ComfyUI never answered"
+                r".*very slow or broken", log, re.M), "its log line says that ComfyUI never answered: %r" % log[:200])
+
+stops, log, states = auto_stop_run(45, lambda m: NOTHING, 60)
+check(stops == [45], "45 min set, ComfyUI never answers: the user's own 45 (%r)" % stops)
+stops, log, states = auto_stop_run(45, lambda m: IDLE, 60)
+check(stops == [45], "45 min set, ComfyUI idle from the start: 45 (%r)" % stops)
+stops, log, states = auto_stop_run(15, lambda m: IDLE if m < 5 else NOTHING, 28)
+check(stops == [15] and "never answered" not in log,
+      "ComfyUI answered once and then went silent: the user's 15 min, as before (%r)" % stops)
+stops, log, states = auto_stop_run(5, lambda m: BUSY, 60)
+check(stops == [], "a generation running all the time: never stopped (%r)" % stops)
+stops, log, states = auto_stop_run(5, lambda m: NO_SSH, 60)
+check(stops == [], "nothing could be checked over SSH: never stopped (%r)" % stops)
+
+# a restart gets the patience again, however it was restarted
+ONCE = lambda m: IDLE if m < 3 else NOTHING    # noqa: E731  answered before the restart, never after it
+stops, log, states = auto_stop_run(15, ONCE, 50, down=(5, 6))
+check(stops == [37], "seen as not running in between (minutes 5 and 6), up at 7: stop at 37 (%r)" % stops)
+stops, log, states = auto_stop_run(15, ONCE, 50, {4: lambda: (sm.ui_set_state("7", "stopped"), sm.ui_set_state("7", "running"))})
+check(stops == [4, 34], "Stop and Start in SMACLE within one minute, never seen as down: 30 min again (%r)" % stops)
+# after Stop the instance is still on its way down and ComfyUI may answer once more: Start must forget that too
+stops, log, states = auto_stop_run(15, lambda m: IDLE if m < 5 else NOTHING, 50,
+                                   {3: lambda: sm.ui_set_state("7", "stopped"), 5: lambda: sm.ui_set_state("7", "running")})
+check(stops == [3, 35], "an answer while stopping does not count for the next start (%r)" % stops)
+stops, log, states = auto_stop_run(15, lambda m: IDLE if m <= 15 else NOTHING, 60)
+check(stops[:2] == [15, 46], "after an automatic stop: the patience again (%r)" % stops)
+stops, log, states = auto_stop_run(15, ONCE, 60, {4: lambda: sm.ui_destroy("7", "7")})
+check(stops == [34], "Delete forgets the instance too (%r)" % stops)
+
+# saving the setting
+said = []
+stops, log, states = auto_stop_run(45, ONCE, 40, {10: lambda: said.append(sm.ui_save_auto_stop({"enabled": True, "minutes": 15}))})
+check(stops[:1] == [25], "saving other minutes keeps 'has answered': 15 min from the save (%r)" % stops)
+check("at least 30 minutes" in said[0] and "after 15 minutes" in said[0], "the message after Save says it: %r" % said)
+check("at least" not in sm.ui_save_auto_stop({"enabled": True, "minutes": 60}), "not at 60 minutes, where it changes nothing")
+stops, log, states = auto_stop_run(15, ONCE, 60, {
+    5: lambda: sm.ui_save_auto_stop({"enabled": False, "minutes": 15}),
+    8: lambda: sm.ui_save_auto_stop({"enabled": True, "minutes": 15})})
+check(stops == [38], "switched off and on again: nothing old is remembered (%r)" % stops)
+stops, log, states = auto_stop_run(15, ONCE, 60, {5: lambda: [sm.ui_save_auto_stop({"enabled": on, "minutes": 15})
+                                                                for on in (False, True)]})
+check(stops == [35], "off and on again within one minute, between two checks: the same (%r)" % stops)
+sm.set_settings(auto_stop_enabled=False)
+sm._idle.clear()
+
+page = (Path(sm.__file__).parent / "smacle_pages.py").read_text(encoding="utf-8")
+check("has not answered yet gets at least 30 minutes" in " ".join(page.split()), "the screen says it at the setting")
+check('e.idle_min + " of " + e.limit' in page, "the strip in Generate counts towards the limit that applies")
+if shutil.which("node"):
+    js = page[page.index("function idleText("):page.index("function waitText(")]
+    js += """
+const inst = {a: {idle_min: 20, comfy: false, answered: false, limit: 30}, b: {idle_min: 4, comfy: false, answered: true, limit: 15},
+              c: {idle_min: 4, comfy: true, answered: true, limit: 15}};
+var state = {auto_stop: {minutes: 15, instances: inst}};
+console.log(JSON.stringify(["a", "b", "c"].map(idleText)));"""
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    check(r.returncode == 0 and json.loads(r.stdout) == [
+        "Auto-stop: idle for 20 min (ComfyUI has not answered yet), stops at 30 min.",
+        "Auto-stop: idle for 4 min (ComfyUI not running), stops at 15 min.",
+        "Auto-stop: idle for 4 min, stops at 15 min."], "the line per instance (run in node): %s" % (r.stdout or r.stderr)[-300:])
+else:
+    print("     (skipped: node is not installed here, so the line per instance was not run)")
 
 # --- Stop all downloads, against the simulated instance ---
 sm._model_target = lambda: "1"

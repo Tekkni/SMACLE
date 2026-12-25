@@ -2506,7 +2506,7 @@ function drawStrip() {
   if (!a.enabled) parts.push("<span>Auto-stop: <b>off</b></span>");
   else {
     const e = inst && a.instances[inst.id];
-    parts.push("<span>Auto-stop: <b>" + (e ? "idle " + e.idle_min + " of " + a.minutes + " min" : "on, " + a.minutes + " min") + "</b></span>");
+    parts.push("<span>Auto-stop: <b>" + (e ? "idle " + e.idle_min + " of " + e.limit + " min" : "on, " + a.minutes + " min") + "</b></span>");
   }
   if (st.fetch && st.fetch.last) parts.push("<span>Images: " + esc(st.fetch.last) + "</span>");
   document.getElementById("strip").innerHTML = parts.join("");
@@ -2615,6 +2615,7 @@ UI_PAGE = r"""<!doctype html>
     <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue, or a model
       download. Checked every minute, only while this SMACLE window is open. Stopping ends GPU costs; storage keeps
       costing until the instance is deleted. Anything else you do on the instance counts as idle.
+      An instance where ComfyUI has not answered yet gets at least 30 minutes, because starting can be slow.
       <b>Note:</b> while an instance is stopped, someone else may rent its GPU. Starting it again
       then has to wait until that GPU is free (Vast.ai queues the start).</p>
     <div id="as-warn" class="bad" style="display:none; margin-top:10px; padding:10px 12px;
@@ -2975,8 +2976,8 @@ async function stopInstance(id) {
 function idleText(id) {
   const a = state.auto_stop, e = a.instances[id];
   if (!e) return "Auto-stop: active (or not checked yet).";
-  return "Auto-stop: idle for " + e.idle_min + " min" + (e.comfy ? "" : " (ComfyUI not running)") +
-         ", stops at " + a.minutes + " min.";
+  return "Auto-stop: idle for " + e.idle_min + " min" + (e.comfy ? "" : e.answered ? " (ComfyUI not running)" : " (ComfyUI has not answered yet)") +
+         ", stops at " + e.limit + " min.";
 }
 function waitText(t, id) {
   const c = t.comfy;

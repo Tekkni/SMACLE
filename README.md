@@ -85,7 +85,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
 - **Your instances**: start, stop and delete them, open and close the tunnel, restart ComfyUI and read its log. SMACLE
   puts its own SSH key on your Vast.ai account once; for an instance made before that, one button attaches it.
 - **Costs**: what was spent since SMACLE started, the price per hour, your balance and about how long it lasts. **Automatic stop**
-  stops an idle instance after a time you choose (only while SMACLE runs; a generation or a download counts as work).
+  stops an idle instance after a time you choose (only while SMACLE runs; a generation or a download counts as work;
+  an instance where ComfyUI has not answered yet gets at least 30 minutes).
 - **Models**: paste a Civitai or Hugging Face link and the model joins your list; tick models and download them into
   ComfyUI's own folders, with progress and speed. The list shows what is on the instance and what is not
   (**Show**, **From**, **Sort**, and a search box), where each model comes from, and how much room is left. A model
@@ -175,7 +176,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | --- | --- |
 | Tunnel, start / restart ComfyUI, ComfyUI log | yes, verified (ComfyUI is a service there, port 18188) |
 | One lasting SSH connection per instance (0.68.0) | yes, seen (no SSH time-out in the author's log from 22 November to 6 December 2026; the cause of the earlier ones was never proven) |
-| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November; an Illustrious checkpoint, 0.96.1, 9 December; Illustrious XL 1.0 with the checkpoint's own text encoder and VAE, 13 December; a Z-Image Turbo all-in-one file, 13 December, read in the log) |
+| SMACLE Generate | yes, verified (Anima with a separate text encoder; calm live preview; Upscale with, 19 November; an Illustrious checkpoint, 0.96.1, 9 December, later also with hires fix, Upscale with and maker's notes (the author); Illustrious XL 1.0 with the checkpoint's own text encoder and VAE, 13 December; a Z-Image Turbo all-in-one file, 13 December, read in the log) |
 | Generate removes its own jobs from ComfyUI's job history | yes, verified (28 November: ComfyUI's history empty afterwards) |
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder). The token files are gone from the instance after the downloads, also after a second Download click while one ran (1.0.3, 22 December) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |

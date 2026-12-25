@@ -31,7 +31,7 @@ Files on the user's PC: `%USERPROFILE%\.smacle\` holds the Vast.ai API key, SMAC
 ## What works (verified on a real Vast.ai instance unless noted)
 
 - **Instances**: list, start, stop, delete (typed confirmation). Costs: balance, spending this session, cost per hour, hours of balance left, auto top-up state, and a pop-up when the balance would last less than N hours.
-- **Automatic stop** (opt-in): an instance with no ComfyUI work and no model download for N minutes is stopped. Verified; downloads counting as activity is new in 0.40.0 and tested locally.
+- **Automatic stop** (opt-in): an instance with no ComfyUI work and no model download for N minutes is stopped (since 1.1.2 at least 30 minutes while ComfyUI has not answered yet; tested with a simulated instance only). Verified; downloads counting as activity is new in 0.40.0 and tested locally.
 - **Tunnel and ComfyUI**: SMACLE opens the tunnel and makes sure ComfyUI runs on the instance (on Vast.ai's template a service: `supervisorctl start/restart comfyui`), with an attention flag (e.g. `--use-sage-attention`) only when that Python package can be imported. Optional: installs the RES4LYF custom nodes before the start. "Restart ComfyUI", a live log and the attention in use are shown.
 - **Requirement 2**: finished images are copied home (tar over `ssh -T`, size check per file) and only then deleted on the instance.
 - **Later additions** (0.41 - 0.46, see CHANGELOG.md): a model-page link and Civitai look-up for LoRAs that are not in the list; "Maker's notes" (the settings lines of a model's Civitai page, read only); "Send images straight here" (websocket save); prompts scrubbed from the log; Vast.ai's template as a second kind of instance (the only one since 0.65.0); the security fixes.

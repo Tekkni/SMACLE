@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.1.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2300,6 +2300,7 @@ def ui_set_state(instance_id, state):
     guarded(set_state, instance_id, state)
     if state == "stopped":
         _close_tunnels_of(instance_id)
+    _forget_activity(instance_id)    # on Start too: ComfyUI may have answered once more while it was stopping
     word = "starting" if state == "running" else "stopping"
     print("Instance %s %s." % (instance_id, word))
     return "Instance %s is %s. This can take a minute." % (instance_id, word)
@@ -2310,6 +2311,7 @@ def ui_destroy(instance_id, confirmation):
         raise UiError("The number you typed does not match. Nothing has been deleted.")
     _close_tunnels_of(instance_id)
     guarded(call, "DELETE", "/v0/instances/%s/" % instance_id)
+    _forget_activity(instance_id)
     print("Instance %s deleted." % instance_id)
     return "Instance %s has been deleted." % instance_id
 
@@ -2361,6 +2363,21 @@ def ui_costs():
 
 
 _idle = {}   # instance id -> {"since": time it became idle, "comfy": bool}
+# 1.1.2: an instance that is still starting looks idle (ComfyUI does not answer). Until ComfyUI has answered once, the
+# automatic stop waits at least this long; not for ever, because a broken instance costs money too.
+COMFY_START_MINUTES = 30
+_comfy_answered = set()   # instance ids on which ComfyUI has answered since they last started
+
+
+def _forget_activity(instance_id):
+    """After a start, stop or delete: nothing the automatic stop knew about this instance holds any more."""
+    _idle.pop(str(instance_id), None)
+    _comfy_answered.discard(str(instance_id))
+
+
+def auto_stop_limit(instance_id, minutes):
+    """The idle minutes after which this instance is stopped, given the user's own setting."""
+    return minutes if instance_id in _comfy_answered else max(minutes, COMFY_START_MINUTES)
 
 
 def instance_activity(instance_id):
@@ -2406,6 +2423,7 @@ def auto_stop_loop():
             enabled, minutes = auto_stop_settings()
             if not enabled:
                 _idle.clear()
+                _comfy_answered.clear()
             else:
                 running = [i for i in guarded(get_instances) if is_running(i) and ssh_address(i)]
                 seen = set()
@@ -2413,6 +2431,9 @@ def auto_stop_loop():
                     iid = str(inst.get("id"))
                     seen.add(iid)
                     active, comfy = instance_activity(iid)
+                    if comfy and iid not in _comfy_answered:
+                        _comfy_answered.add(iid)
+                        _idle.pop(iid, None)          # just up: the idle time starts now, not while it was starting
                     if _kobold and active is False:   # 1.0.0: a KoboldCpp chat or download (smacle_kobold.py)
                         active = _kobold.activity(iid)
                     if active is None:
@@ -2422,15 +2443,18 @@ def auto_stop_loop():
                         continue
                     entry = _idle.setdefault(iid, {"since": time.time()})
                     entry["comfy"] = comfy
-                    if time.time() - entry["since"] >= minutes * 60:
+                    limit = auto_stop_limit(iid, minutes)
+                    if time.time() - entry["since"] >= limit * 60:
+                        why = "." if iid in _comfy_answered else \
+                            "; ComfyUI never answered (the instance may be very slow or broken)."
                         _close_tunnels_of(iid)
                         guarded(set_state, iid, "stopped")
-                        _idle.pop(iid, None)
-                        print("Auto-stop: instance %s stopped after %d minutes without activity."
-                              % (iid, minutes))
-                for iid in list(_idle):
+                        _forget_activity(iid)
+                        print("[%s] Auto-stop: instance %s stopped after %d minutes without activity%s"
+                              % (clock(), iid, limit, why))
+                for iid in set(_idle) | _comfy_answered:
                     if iid not in seen:
-                        _idle.pop(iid, None)
+                        _forget_activity(iid)
         except Exception as err:   # never let the watcher die; try again next minute
             print("Auto-stop check failed: %s" % err)
         time.sleep(60)
@@ -2440,7 +2464,8 @@ def ui_auto_stop_state():
     enabled, minutes = auto_stop_settings()
     now = time.time()
     return {"enabled": enabled, "minutes": minutes,
-            "instances": {iid: {"idle_min": int((now - e["since"]) / 60), "comfy": e.get("comfy", False)}
+            "instances": {iid: {"idle_min": int((now - e["since"]) / 60), "comfy": e.get("comfy", False),
+                                "answered": iid in _comfy_answered, "limit": auto_stop_limit(iid, minutes)}
                           for iid, e in _idle.items()}}
 
 
@@ -2455,7 +2480,10 @@ def ui_save_auto_stop(body):
     set_settings(auto_stop_enabled=enabled, auto_stop_minutes=minutes)
     _idle.clear()
     if enabled:
-        return "Automatic stop is ON: idle instances stop after %d minutes (while this window is open)." % minutes
+        return ("Automatic stop is ON: idle instances stop after %d minutes (while this window is open)." % minutes
+                + (" An instance where ComfyUI has not answered yet gets at least %d minutes." % COMFY_START_MINUTES
+                   if minutes < COMFY_START_MINUTES else ""))
+    _comfy_answered.clear()      # not kept up to date while it is off
     return "Automatic stop is OFF."
 
 
