@@ -99,7 +99,7 @@ The author, 20 December 2026: the rules were formed along the way; if one become
 - A test that needs a temporary setting (a launch argument such as `--preview-method none`,
   a tick box switched on or off for the test): when the test is done, remind the author to switch it back, and name
   it (the author, 29 November 2026: a `--preview-method none` from an earlier test stayed on and hid the live preview).
-- Every change to the program (`smacle.py`): new version (SemVer) in the
+- Every change to the program (`smacle.py`, `smacle_pages.py`, `smacle_kobold.py`): new version (SemVer) in the
   `VERSION` constant, an entry in the changelog saying what was and was not tested, and for SMACLE a git tag
   `<version>` (no v, e.g. `0.48.0`) on the release commit (Stability Matrix installs and updates from tags). A change
   to documents or tests only gets no new version (as in the git history so far); a "Seen" line goes under the version
@@ -148,7 +148,7 @@ The author, 20 December 2026: the rules were formed along the way; if one become
   open points are done one at a time and tested live on a real instance, without extra layers of process or large
   plan documents; what stays guarded is that the author and the assistant have *seen* it together (the three kinds of
   evidence above). With every new version, when more than one assistant works on the repository, the work is split by
-  file, not by kind of work: **code** (`smacle.py`, `tests/`, the `VERSION`
+  file, not by kind of work: **code** (the three program files, `tests/`, the `VERSION`
   constant, pushing) is written by a coding assistant, which reports what it changed, which tests went from red to
   green (with the numbers), what was simulated, read in the source or not checked, and for a statement about someone
   else's code the file, line and commit; the **documents** (`CHANGELOG.md`, `CHANGELOG_SM.md`, `README.md`, this
@@ -572,7 +572,8 @@ Nothing here is decided unless it says so; the author picks what comes next.
   Three questions for any new input: what comes in, what could it do if hostile (huge, slow, looking like something else, taken
   for instructions), and where does it land. Prefer guards that act the same whoever asks (a size cap, a pinned hash,
   `shlex.quote`, a permission rule) over judgement.
-- A line in the README or GETTING_STARTED (20 Dec, suggested in the room, not written): do not paste commands from a model into a
+- A line in the README or GETTING_STARTED (20 Dec, suggested in the room; written in GETTING_STARTED on 25 Dec with the
+  author's yes): do not paste commands from a model into a
   terminal unless you can read every character. The KoboldCpp chat runs in KoboldAI Lite's own page; SMACLE neither runs nor saves
   what the model writes (read, not run). Rule 6 already says end users never need a terminal.
 
@@ -596,7 +597,7 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare
   lists (and "Tips for:") could filter on the most used or the most recent; not needed with a normal number.
 - An advanced UI/UX configurator for the main screen (28 Nov), under the Advanced heading.
-- Who SMACLE is for (18 Dec, the author; Stability Matrix's side and an outside reviewer agreed in the developers' room): the intermediate user, not the beginner; a little "knowing what's what" is required (renting a GPU, an API key, a separate text encoder and VAE, checkpoints). The screens are written for that user: no dumbing down, real visibility (disk checks, flags, hashes, logs) next to plain-English guardrails. Two things stay beginner-proof anyway, because they cost people money or trust rather than time: everything that spends money (an instance left running, the hourly cost, the automatic stop, the stop question), and saying who it is for before anyone sets it up. Suggested, not decided: one line near the top of the README, for example "for people who already use ComfyUI or Stability Matrix locally". Not done yet. Phones are not an audience (the author, 18 Dec): SMACLE runs on 127.0.0.1 next to a desktop launcher. Nothing built.
+- Who SMACLE is for (18 Dec, the author; Stability Matrix's side and an outside reviewer agreed in the developers' room): the intermediate user, not the beginner; a little "knowing what's what" is required (renting a GPU, an API key, a separate text encoder and VAE, checkpoints). The screens are written for that user: no dumbing down, real visibility (disk checks, flags, hashes, logs) next to plain-English guardrails. Two things stay beginner-proof anyway, because they cost people money or trust rather than time: everything that spends money (an instance left running, the hourly cost, the automatic stop, the stop question), and saying who it is for before anyone sets it up. That line is near the top of the README since 25 Dec (the author's yes). Phones are not an audience (the author, 18 Dec): SMACLE runs on 127.0.0.1 next to a desktop launcher.
 - A walk-through for a first-time user. Parked behind the point above: it is not the target user.
 - Bombadil (2 Dec): property-based testing of web screens; only ever against a SMACLE without keys and with made-up
   answers (details in the History).

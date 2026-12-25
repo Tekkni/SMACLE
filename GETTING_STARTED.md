@@ -161,6 +161,8 @@ image-to-image in Inference.
   a fingerprint of the three program files (`smacle.py`, `smacle_pages.py` and `smacle_kobold.py`) that are really running, so a report
   shows which copy was used, also when an old file was left in place by mistake. Nothing is sent anywhere. When you
   report a problem, paste that line.
+- Asking a chat model for help? Do not paste a command from it into a terminal unless you can read every character
+  of it. SMACLE itself needs no terminal.
 - Want to see more? At the bottom of the main screen, under **Advanced**, **Open the logs** shows every log on one
   page, each in its own box: SMACLE on this PC, and ComfyUI, the services and the start of the instance. Tokens
   are hidden there, and so are your prompts.

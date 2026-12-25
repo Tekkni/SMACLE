@@ -8,6 +8,8 @@ Generate), and it is built to sit behind Stability Matrix's Inference as well (t
 does not exist yet, see below), but it is not part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
 collaborators and advisers, not as SMACLE's authors.
 
+**Who it is for:** people who already use ComfyUI or Stability Matrix on their own PC.
+
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
 
 **Made with AI, and open about it.** SMACLE is written with an AI assistant (Claude, by Anthropic) under the direction of its
@@ -123,7 +125,7 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   from SMACLE's own images, ComfyUI's, Stability Matrix's, A1111's, Forge's and Civitai's. Read on your PC only; a box
   says what was filled in and what was not (a model that is not on the instance, for example).
 - A **calm live preview** (at most one picture a second, soft fade; can be switched off).
-- **Where your images go**: **Straight to this PC** (nothing is written on the instance) or **Via the instance**
+- **Where your images go**: **Straight to this PC** (SMACLE aims to save nothing on the instance) or **Via the instance**
   (removed there once they are home), with or without the settings saved inside the image. SMACLE Generate removes
   its own finished jobs from ComfyUI's job history, and a tick box keeps your prompts out of SMACLE's settings (an
   image still carries its prompt when the settings are saved inside it). With the settings saved inside, an image
@@ -184,7 +186,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Replace a model with its newer version (the old file deleted only on your tick) or skip that version or all of them, Type filter (1.1.0) | partly seen (25 December: the update line with the new version's base model, "Skip this version" and "Skip all" with the real Civitai, on the author's own list; "Show again" by his word; the Type filter and the number on "Skip all" by the assistant on the author's screen); Replace with the delete of the old file, once, on one LoRA (25 December, 1.1.2: the dialog on screen, the delete in the log); a refusal, Early Access and "Keep the old file": tested with a simulated instance and a stand-in for Civitai only |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
-| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
+| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" aim to leave nothing on the instance (in the check, ComfyUI's own file list showed nothing left; not a guarantee). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships). On a new instance, one restart so the chosen attention takes effect (0.96.2): not yet |
 | Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.1) | yes, seen (0.87.0 to 0.96.1, 3 to 9 December; what was seen per version: `CHANGELOG.md`) |
 | Package mode: restart for any node pack that was installed or moved, and for the launcher's preview method on a new instance (0.98.1) | not yet seen (tested with a simulated instance only) |
