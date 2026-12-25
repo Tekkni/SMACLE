@@ -113,14 +113,15 @@ The author, 20 December 2026: the rules were formed along the way; if one become
   target, and the branch is deleted once the release exists (the author, 13 December 2026).
   With every new tag the assistant gives the author release notes to paste into the release's description (English,
   short: New / Changed, the number of checks, a pointer to CHANGELOG.md); otherwise the release only shows the
-  commit's first line (the author, 17 November 2026).
+  commit's first line (the author, 17 November 2026). Together with the release notes, without being asked, the
+  assistant writes a short Discord post in English for the same release (the author, 25 December 2026).
 - Checklist with every change (what `tests/test_docs.py` cannot judge):
   1. A "Seen" line in a changelog updates, in the same commit, the README's "What works" cell and CLAUDE.md's
      "Seen on a real instance".
   2. A new statement about someone else's code gets a row in `docs/SOURCE_REFERENCES.md` with its commit, and says
      whether it is the public repository or the author's (or the developers') build.
   3. What the author has to test: exact steps, and the temporary settings he must switch back afterwards, by name.
-  4. Release notes with every tag (see above).
+  4. Release notes and a Discord post with every tag (see above).
   5. Before every tag the author releases, a read-only read-through: the documents against each other, against the
      code and against the sources; before 1.0.0 a complete one.
 - **The developers work without the author** (the author, 15 November 2026). Whatever is pushed must be usable by
