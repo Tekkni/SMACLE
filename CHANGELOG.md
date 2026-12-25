@@ -7,6 +7,28 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.1.3 - 25 December 2026
+Eight small fixes, most of them from the read-through of 20 December.
+- Fixed, KoboldCpp story file: after a start that failed or was cancelled, the file and its mark are removed from the
+  instance (before, they stayed there). When that removal gets no answer (two tries), the error says the file may still be
+  there and that Stop KoboldCpp removes it. It still stays when SMACLE is closed, or the instance is stopped or deleted,
+  while a start is loading.
+- Fixed, KoboldCpp tunnel: a tunnel that KoboldCpp does not answer through is closed, so port 5001 on this PC is free
+  again. The message no longer names a number of seconds (the wait can be about two minutes).
+- Fixed: "Stop KoboldCpp" goes to the instance chosen in the list, not to the one used last, and leaves a tunnel to
+  another instance open.
+- Fixed: a Hugging Face link that ends in `?download=true` is accepted (SOURCE_REFERENCES 115). Other query strings are
+  still refused.
+- Fixed: an instance number that is not plain digits is refused before it becomes part of a file name.
+- Fixed: "Saved for this model." under the Custom checkpoint settings goes away when you choose another checkpoint.
+- Fixed: in a Generate window of 901 to 980 px wide the prompt and the image could not be reached.
+- Fixed: "Bringing images home failed" is written to the log once, not every half minute (an instance removed on
+  Vast.ai's website had filled the author's log with 406 such lines). SMACLE keeps trying, and says it again when the
+  reason changes or after it worked in between. The line "... could not be copied yet" can still repeat.
+- Tested: 22 new checks (run against 1.1.2, 17 of them failed), 897 checks in the whole suite. Simulated: a local shell,
+  made-up ssh processes, the page scripts in node; the Generate width and the message under the settings in a headless
+  browser with made-up data. **Not tried on a real instance, on Windows or over a real SSH tunnel.**
+
 ## 1.1.2 - 25 December 2026
 - Changed, the automatic stop: an instance on which ComfyUI has not answered yet now gets at least **30 minutes**. Before,
   an instance that was still starting counted as idle and was stopped after your own number of minutes. It is still
@@ -113,6 +135,10 @@ Version numbers: MAJOR.MINOR.PATCH
   `models/` takes (the log lines carry no time). Also "Show again": the author clicked it on his skipped versions
   (his word; SMACLE does not log it); in the list afterwards, as the assistant read it on the screen, no "Skipped:"
   line was left and the notices were offered again.
+- Seen (25 December, the assistant on the author's screen with his permission, SMACLE 1.1.2): the Type filter in use
+  ("LoRA" showed 56 models, "VAE" only VAEs); "Check for updates" on 108 Civitai models ("nothing newer, apart from the
+  versions you skipped"); on one Anima row "Show again", then the number on the button ("Skip all (3)") and "Skip all",
+  which left the row as it was before. Not seen: the hover list.
 
 ## 1.0.3 - 21 December 2026
 - Fixed: the token files could stay on the rented instance (A1 of the read-through of 20 December, rule 1). Before a
@@ -272,6 +298,11 @@ Version numbers: MAJOR.MINOR.PATCH
   prompt. Took the advised block out of the negative prompt."), so 0.99.2's taking out of the block is seen too, and
   "Forget (this model)" beside "Forget (NoobAI)". Also seen there: "Saved for this model." stays under the card after a
   change of checkpoint (not fixed).
+- Seen (25 December, the assistant on the author's screen with his permission, SMACLE 1.1.2 on an RTX 5080): a story file
+  of 1.9 MB (made-up filler text) was put on the instance, KoboldCpp started, and KoboldAI Lite showed the text to its
+  last line. Not seen: that the file is gone from the instance afterwards, or whether Lite takes sampler settings out of
+  a story file. The chat column in Generate appeared at 1800 px with its "Hide chat" button, but stayed empty inside in
+  the desktop app's browser pane; why is not established.
 
 ## 0.99.2 - 13 December 2026
 - Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the

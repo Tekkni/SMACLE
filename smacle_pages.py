@@ -912,7 +912,9 @@ GEN_PAGE = r"""<!doctype html>
                z-index:5; display:none; flex-direction:column; }
   #logdrawer pre { flex:1; margin:0; padding:8px 14px; overflow:auto; font:12px ui-monospace, Consolas, monospace; white-space:pre-wrap; }
   /* Fit to the window: no page scrolling; the image scales, the settings column scrolls on its own. */
-  @media (min-width: 901px) {
+  /* 1.1.3: from 981px, exactly where the single column of the rule above ends. It began at 901px: up to 980px there was
+     one column in a page that could not scroll, so the prompt and the image could not be reached. */
+  @media (min-width: 981px) {
     html, body { height:100%; overflow:hidden; }
     main { height:100vh; display:flex; flex-direction:column; padding-bottom:12px; }
     main > header, #msg, #import-box, #notready, #stripcard { flex:0 0 auto; }
@@ -1841,8 +1843,14 @@ function cpModel(t) {
   if (t.key !== t.nameKey && models[t.nameKey]) return { entry: models[t.nameKey], found: t.nameKey };
   return { entry: null, found: null };
 }
+// 1.1.3: the line under the buttons is about one checkpoint: written only while that one is still chosen (an answer to Save or
+// Forget can come after a change), and cleared by cpRender when another one is chosen
+function cpSaid(name, html) {
+  if (document.getElementById("model").value === name) document.getElementById("cp-msg").innerHTML = html;
+}
 function cpRender() {
   const t = cpTarget(), p = (opts && opts.checkpoint_presets) || {};
+  if (cpRender.shown !== t.name) { cpRender.shown = t.name; document.getElementById("cp-msg").innerHTML = ""; }
   const m = cpModel(t).entry, ty = t.base ? (p.types || {})[t.base] : null;
   const forget = document.getElementById("forget_prompt").checked, pr = document.getElementById("cp_prompts");
   pr.disabled = forget;
@@ -1895,15 +1903,15 @@ function cpSave(scope) {
   if (scope === "model" && t.key.startsWith("fp:") && cpModel(t).found === t.nameKey) body.also_forget = t.nameKey;
   act("preset-save", body)
     .then(p => { opts.checkpoint_presets = p; cpRender();
-      document.getElementById("cp-msg").innerHTML = "Saved for " + (scope === "type" ? "the model type " + esc(t.base) : "this model") +
-        (withScale ? ", with Scale" : "") + (withPrompts ? ", with your prompts" : "") + "."; })
+      cpSaid(t.name, "Saved for " + (scope === "type" ? "the model type " + esc(t.base) : "this model") +
+        (withScale ? ", with Scale" : "") + (withPrompts ? ", with your prompts" : "") + "."); })
     .catch(e => say(e.message, "bad"));
 }
 function cpForget(scope) {
   const t = cpTarget();
   act("preset-forget", { scope: scope, key: scope === "type" ? t.base : (cpModel(t).found || t.key) })
     .then(p => { opts.checkpoint_presets = p; cpRender();
-      document.getElementById("cp-msg").innerHTML = "Forgot the saved settings for " + (scope === "type" ? esc(t.base) : "this model") + "."; })
+      cpSaid(t.name, "Forgot the saved settings for " + (scope === "type" ? esc(t.base) : "this model") + "."); })
     .catch(e => say(e.message, "bad"));
 }
 async function identify() {

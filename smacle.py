@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.1.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -443,6 +443,10 @@ def ssh_tools_hint():
 
 def ssh_target(instance_id):
     """Check the prerequisites and return the ssh options and user@host for an instance."""
+    # 1.1.3: the number becomes part of a file name below (known_hosts_<number>), so only plain digits are taken
+    if not re.fullmatch(r"[0-9]+", str(instance_id)):
+        sys.exit("The instance number is not a plain number, so SMACLE does not connect to it. Refresh the list of "
+                 "instances and try again.")
     if not shutil.which("ssh"):
         sys.exit("ssh was not found. " + ssh_tools_hint())
     if not SSH_KEY.is_file():
@@ -2272,15 +2276,24 @@ def ui_open_outputs_folder():
 
 
 def auto_fetch_loop():
-    """While the tunnel is open and ComfyUI answers, bring new images home every half minute."""
+    """While the tunnel is open and ComfyUI answers, bring new images home every half minute. A failure is logged once
+    (1.1.3: an instance deleted on Vast.ai's website gave the same line every half minute, without end); SMACLE keeps
+    trying, and says it again after it worked in between, when the reason changes, or when the tunnel goes to another
+    instance or was closed."""
+    said = for_iid = None                     # the failure last logged, and the instance it was about
     while True:
         time.sleep(FETCH_INTERVAL)
         try:
             iid = _tunnel["instance"]
+            if iid != for_iid:
+                said, for_iid = None, iid
             if iid and _tunnel["ready"] and fetch_settings():
                 ui_fetch_outputs(iid, quiet=True)
+                said = None
         except Exception as err:   # never let the watcher die
-            print("Bringing images home failed: %s" % err)
+            if str(err) != said:
+                said = str(err)
+                print("Bringing images home failed: %s (SMACLE keeps trying; this is said once, not every time.)" % err)
 
 
 def ui_fetch_state():

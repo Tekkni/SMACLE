@@ -379,6 +379,12 @@ GitHub's scan may run another version.
 | --- | --- | --- |
 | 114 | For Python path injection, `os.path.realpath` counts as normalising and not as a file access, and `str.startswith` as the check after it; `Path.resolve` and `is_file` count as file accesses; `Path.parents` is not recognised as a check. | `python/ql/lib/semmle/python/frameworks/Stdlib.qll` (lines 1005-1069, 1125-1132, 2793-2812, 5273-5284); `security/dataflow/PathInjectionQuery.qll` |
 
+## Hugging Face's download link (the website, read by the assistant 25 December 2026)
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 115 | The download link on a model file's page is the file's `/resolve/` address with `?download=true` after it. | huggingface.co, one file page (`hvgfgh/PromptGacha`, the Q8_0 `.gguf`); not the site's code |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

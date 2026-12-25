@@ -533,4 +533,50 @@ check(Signed.site_auth and all(a == "Bearer SECRET-T" for a in Signed.site_auth)
 signed.shutdown()
 
 shutil.rmtree(HOME, ignore_errors=True)
+
+# --- 1.1.3: bringing images home logs a failure once, not every half minute, and keeps trying ---
+def fetch_rounds(rounds):
+    """The real watcher, one entry of `rounds` per look: (tunnel's instance, what goes wrong or None)."""
+    looks, tried = iter(rounds), []
+
+    class Clock:
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def sleep(self, seconds):
+            try:
+                sm._tunnel["instance"], self.wrong = next(looks)
+            except StopIteration:
+                raise KeyboardInterrupt             # the watcher itself never ends
+
+    clock_, saved = Clock(), (sm.time, sm.ui_fetch_outputs, dict(sm._tunnel))
+
+    def fetch(iid, quiet=False):
+        tried.append(iid)
+        if clock_.wrong:
+            raise sm.UiError(clock_.wrong)
+
+    sm.time, sm.ui_fetch_outputs, sm._tunnel["ready"] = clock_, fetch, True
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(log):
+            sm.auto_fetch_loop()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sm.time, sm.ui_fetch_outputs = saved[:2]
+        sm._tunnel.update(saved[2])
+    return [ln for ln in log.getvalue().splitlines() if "Bringing images home failed" in ln], len(tried)
+
+
+lines, tried = fetch_rounds([("7", "Instance 7 not found.")] * 40)
+check(len(lines) == 1 and "Instance 7 not found." in lines[0] and tried == 40,
+      "an instance deleted on the website: one line in the log for 40 failed looks, and SMACLE keeps trying (%d lines, "
+      "%d tries)" % (len(lines), tried))
+G, B = "Instance 7 not found.", "The instance did not answer in time."
+lines, tried = fetch_rounds([("7", G), ("7", G), ("7", B), ("7", B), ("7", None), ("7", B), ("8", B), ("8", B), (None, None),
+                             ("8", B)])
+check([G in ln for ln in lines] == [True, False, False, False, False] and tried == 9,
+      "it is said again when the reason changes, after it worked in between, for another instance, and after the tunnel "
+      "was closed: %d lines, %d tries" % (len(lines), tried))
 finish()

@@ -54,7 +54,7 @@ RUN_MARK = KOBOLD_BIN + " --model"       # how a running KoboldCpp looks in the 
 SPACE_MARGIN = 2 * 10**9                 # never fill the disk to the last byte (ComfyUI writes there too)
 POLL = 4                                 # seconds between looks at the instance while starting
 LOAD_LIMIT = 1800                        # seconds for loading a model before SMACLE gives up
-TUNNEL_WAIT = 30
+TUNNEL_WAIT = 30                         # looks through a new tunnel, a second apart, before SMACLE gives up
 ACTIVE_WINDOW = 120                      # a generation request this recent counts as a chat going on (auto-stop)
 CONTEXT_SIZES = (2048, 4096, 8192, 12288, 16384, 32768)
 DEFAULT_CONTEXT = 8192
@@ -125,8 +125,12 @@ _NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,200}\.gguf")
 
 def own_model(url):
     """A model from the user's own link: https, a host name, a path that ends in .gguf, nothing else (no query, no
-    user name, no IP address). Returns (url, file name)."""
+    user name, no IP address). Returns (url, file name). 1.1.3: the ?download=true that Hugging Face's own download
+    button adds is dropped, on huggingface.co only; what is left is checked like any other link."""
     url = (url or "").strip()
+    bare, mark, rest = url.partition("?")
+    if mark and rest == "download=true" and bare.startswith("https://huggingface.co/"):
+        url = bare
     if not url:
         raise _S["UiError"]("Paste a link to a .gguf file first.")
     hf = urllib.parse.urlsplit(url)
@@ -411,7 +415,9 @@ def story_gone_cmd():
 
 
 def story_clear_cmd():
-    return "rm -rf %s; rm -f %s" % (_q(STORY_DIR), _q(STORY_MARK))
+    """After a failed start: the file and its mark go, so a KoboldCpp that runs there after all is not taken for one that
+    has read this story."""
+    return "rm -rf %s; rm -f %s; echo KB_STORY_CLEARED" % (_q(STORY_DIR), _q(STORY_MARK))
 
 
 def stop_cmd():
@@ -465,6 +471,45 @@ def _worker(run, iid, model, ctx, story=None):
             pass
 
 
+# Who put the story file that is on an instance: {instance: run}. An older start that is still ending may only remove
+# its own file, never the one of a newer start; the lock keeps "is it still mine?" and the removal together with the
+# putting of a new one.
+_story_lock = threading.Lock()
+_story_owner = {}
+
+
+def _story_put(run, iid, story, sha):
+    _set(run, phase="loading", text="Putting your story file on the instance…", bin=None, mod=None)
+    with _story_lock:
+        _set(run)                                       # stopped while waiting for the lock?
+        _story_owner[iid] = run
+        code, out = _remote(iid, story_put_cmd(story[0]) + "; " + "printf %%s %s > %s" % (_q(sha), _q(STORY_MARK)))
+    if ("KB_STORY_OK " + sha) not in out:
+        # the answer is not shown: it is about the story file, so only its name and size are named
+        raise RuntimeError("The story file %s (%s) could not be put on the instance (code %s), so KoboldCpp "
+                           "was not started." % (story[1], _kb(story[2]), code))
+    _say("story file %s (%s) put on instance %s for the start." % (story[1], _kb(story[2]), iid))
+
+
+def _story_off(run, iid, command, answer):
+    """Remove the story file this run put on the instance (1.1.3). True when it is gone, or was not this run's (any more);
+    False when the instance did not confirm it. Never raises: it must not hide why a start failed."""
+    try:
+        with _story_lock:
+            if _story_owner.get(iid) != run:
+                return True
+            for _ in range(2):
+                _code, out = _remote(iid, command, timeout=30)
+                if answer in out:
+                    _story_owner.pop(iid, None)
+                    return True
+    except Exception:
+        pass
+    _say("the story file could not be removed from instance %s (no answer); it may still be there. Stop KoboldCpp "
+         "removes it when the instance answers again." % iid)
+    return False
+
+
 def _start(run, iid, model, ctx, story=None):
     """story: None, or (bytes, file name, size) from story_read()."""
     _set(run, phase="checking", text="Looking at the instance over SSH…")
@@ -479,6 +524,11 @@ def _start(run, iid, model, ctx, story=None):
     same_story = (st["story"] == sha and "--preloadstory" in st["args"]) if story else "--preloadstory" not in st["args"]
     if st["run"] and want in st["args"] and st["up"] and st["bin"] is not None and same_story:
         _say("already running on instance %s with this model; opening the tunnel." % iid)
+        if story:                               # 1.1.3: a removal that failed at an earlier start is made up for here
+            with _story_lock:
+                _set(run)
+                _story_owner[iid] = run
+            _story_off(run, iid, story_gone_cmd(), "KB_STORY_GONE")
     else:
         if st["run"] or st["dl"]:
             _set(run, text="Stopping the KoboldCpp that runs there now…")
@@ -486,50 +536,57 @@ def _start(run, iid, model, ctx, story=None):
             st = _look(run, iid, model["file"])
         if st["bin"] is None or st["mod"] is None:
             _download(run, iid, model, st)
-        if story:
-            _set(run, phase="loading", text="Putting your story file on the instance…", bin=None, mod=None)
-            code, out = _remote(iid, story_put_cmd(story[0]) + "; " + "printf %%s %s > %s"
-                                % (_q(sha), _q(STORY_MARK)))
-            if ("KB_STORY_OK " + sha) not in out:
-                _remote(iid, story_clear_cmd())
-                # the answer is not shown: it is about the story file, so only its name and size are named
-                raise RuntimeError("The story file %s (%s) could not be put on the instance (code %s), so KoboldCpp "
-                                   "was not started." % (story[1], _kb(story[2]), code))
-            _say("story file %s (%s) put on instance %s for the start." % (story[1], _kb(story[2]), iid))
-        _set(run, phase="loading", text="Starting KoboldCpp and loading the model into the GPU…", bin=None, mod=None)
-        _say("starting on instance %s (context size %d%s)." % (iid, ctx, ", with the story file" if story else ""))
-        code, out = _remote(iid, start_cmd(model["file"], ctx, bool(story)))
-        if "KB_STARTED" not in out:
-            raise RuntimeError("The instance did not start KoboldCpp (%s)." % (out.strip()[-160:] or "code %s" % code))
-        began, misses = time.time(), 0
-        while True:
-            time.sleep(POLL)
-            _set(run)                                   # stopped meanwhile?
-            try:
-                st = _look(run, iid, model["file"])
-                misses = 0
-            except RuntimeError:
-                misses += 1
-                if misses >= 5:
-                    raise
-                continue
-            if st["up"]:
-                if story:                           # read into its memory at start-up: the file is not needed now
-                    _remote(iid, story_gone_cmd())
-                break
-            if not st["run"]:
-                log = _tail(iid, KOBOLD_LOG)
-                _set(run, log=log)
-                raise RuntimeError("KoboldCpp stopped while loading the model. The last lines of its log are below.")
-            waited = int(time.time() - began)
-            _set(run, text="Loading the model into the GPU… (%d s; a large model can take a few minutes)" % waited)
-            if waited > LOAD_LIMIT:
-                log = _tail(iid, KOBOLD_LOG)
-                _remote(iid, stop_cmd())
-                _set(run, log=log)
-                raise RuntimeError("KoboldCpp did not finish loading within %d minutes, so it was stopped. "
-                                   "The last lines of its log are below." % (LOAD_LIMIT // 60))
+        try:
+            if story:
+                _story_put(run, iid, story, sha)
+            _load(run, iid, model, ctx, story)
+        except BaseException as err:
+            # 1.1.3: however the start ended (not started, no answer, stopped while loading, cancelled), the story file
+            # does not stay there. Before the screen says "failed", so no new start can have put its own file meanwhile;
+            # after a Stop it can, and then _story_off leaves that one alone.
+            if story and not _story_off(run, iid, story_clear_cmd(), "KB_STORY_CLEARED") and isinstance(err, RuntimeError):
+                raise RuntimeError("%s The story file could not be removed from the instance (no answer): it may still "
+                                   "be there. Press Stop KoboldCpp when the instance answers again; that removes it."
+                                   % err) from err
+            raise
     _open_tunnel(run, iid)
+
+
+def _load(run, iid, model, ctx, story):
+    """Start KoboldCpp on the instance and wait until it answers there."""
+    _set(run, phase="loading", text="Starting KoboldCpp and loading the model into the GPU…", bin=None, mod=None)
+    _say("starting on instance %s (context size %d%s)." % (iid, ctx, ", with the story file" if story else ""))
+    code, out = _remote(iid, start_cmd(model["file"], ctx, bool(story)))
+    if "KB_STARTED" not in out:
+        raise RuntimeError("The instance did not start KoboldCpp (%s)." % (out.strip()[-160:] or "code %s" % code))
+    began, misses = time.time(), 0
+    while True:
+        time.sleep(POLL)
+        _set(run)                                   # stopped meanwhile?
+        try:
+            st = _look(run, iid, model["file"])
+            misses = 0
+        except RuntimeError:
+            misses += 1
+            if misses >= 5:
+                raise
+            continue
+        if st["up"]:
+            if story:                               # read into its memory at start-up: the file is not needed now
+                _story_off(run, iid, story_gone_cmd(), "KB_STORY_GONE")
+            return
+        if not st["run"]:
+            log = _tail(iid, KOBOLD_LOG)
+            _set(run, log=log)
+            raise RuntimeError("KoboldCpp stopped while loading the model. The last lines of its log are below.")
+        waited = int(time.time() - began)
+        _set(run, text="Loading the model into the GPU… (%d s; a large model can take a few minutes)" % waited)
+        if waited > LOAD_LIMIT:
+            log = _tail(iid, KOBOLD_LOG)
+            _remote(iid, stop_cmd())
+            _set(run, log=log)
+            raise RuntimeError("KoboldCpp did not finish loading within %d minutes, so it was stopped. "
+                               "The last lines of its log are below." % (LOAD_LIMIT // 60))
 
 
 def _download(run, iid, model, st):
@@ -613,11 +670,21 @@ def _open_tunnel(run, iid):
             _S["end_process"](proc)
             raise _Cancelled()
         _st["proc"] = proc
+    try:
+        _wait_tunnel(run, iid, proc)
+    except BaseException:
+        # 1.1.3: a tunnel that did not get through is ended, or its ssh would keep port 5001 on this PC taken
+        with _lock:
+            if _st["proc"] is proc:
+                _st["proc"] = None
+        _S["end_process"](proc)
+        raise
+
+
+def _wait_tunnel(run, iid, proc):
     time.sleep(1.5)
     for _ in range(TUNNEL_WAIT):
         if proc.poll() is not None:
-            with _lock:
-                _st["proc"] = None
             raise RuntimeError("The tunnel to KoboldCpp could not open. Is port %d on this PC already in use (a "
                                "KoboldCpp on this PC, for example)? Close that, then press Start KoboldCpp again; "
                                "KoboldCpp keeps running on the instance meanwhile." % KOBOLD_PORT)
@@ -627,7 +694,10 @@ def _open_tunnel(run, iid):
             return
         time.sleep(1)
         _set(run)
-    raise RuntimeError("The tunnel is open, but KoboldCpp did not answer through it within %d s." % TUNNEL_WAIT)
+    # no number of seconds: each of the TUNNEL_WAIT looks can itself take a few seconds when nothing answers
+    raise RuntimeError("KoboldCpp did not answer through the tunnel in time, so SMACLE closed the tunnel again. Press "
+                       "Start KoboldCpp to try once more; if KoboldCpp still runs on the instance, it is not loaded "
+                       "again.")
 
 
 # ---- hooks for smacle.py ----
@@ -714,19 +784,23 @@ def ui_start(body):
 def ui_stop(body):
     with _lock:
         iid = str(body.get("id") or _st["instance"] or "").strip()
-    close_tunnel()
     if not iid.isdigit():
+        close_tunnel()
         raise _S["UiError"]("Choose the instance first.")
+    close_tunnel(iid)                     # 1.1.3: only when it goes to this instance; one to another instance stays open
+    with _lock:
+        run, mine = _st["run"], str(_st["instance"]) == iid
     code, out = _remote(iid, stop_cmd())
     with _lock:
-        _st.update(phase="idle", bin=None, mod=None, log="")
-        if "KB_STOPPED" in out:
-            _st["text"] = "KoboldCpp stopped on instance %s. Its files stay there for a next start." % iid
-        else:
-            _st["text"] = "The tunnel is closed, but the instance did not confirm that KoboldCpp stopped."
+        if mine and run == _st["run"]:    # the text is about this instance, and no new start began meanwhile
+            _st.update(phase="idle", bin=None, mod=None, log="")
+            if "KB_STOPPED" in out:
+                _st["text"] = "KoboldCpp stopped on instance %s. Its files stay there for a next start." % iid
+            else:
+                _st["text"] = "The tunnel is closed, but the instance did not confirm that KoboldCpp stopped."
     _say("stop on instance %s: %s" % (iid, "done" if "KB_STOPPED" in out else "no confirmation"))
     if "KB_STOPPED" not in out:
-        raise _S["UiError"]("The tunnel is closed, but instance %s did not answer the stop (%s). Try again in a moment."
+        raise _S["UiError"]("Its tunnel is closed, but instance %s did not answer the stop (%s). Try again in a moment."
                             % (iid, out.strip()[-120:] or "code %s" % code))
     return "KoboldCpp stopped on instance %s." % iid
 
@@ -767,7 +841,7 @@ PAGE_HTML = r"""
   <p class="muted" style="margin:0 0 10px">Runs KoboldCpp on a running instance, next to ComfyUI, and opens its chat page
     (KoboldAI Lite) on this PC through a private tunnel. The first start downloads KoboldCpp and the model to the
     instance; that can take a while. KoboldCpp and ComfyUI share the GPU's memory.</p>
-  <div class="row"><span style="min-width:110px">Instance</span><select id="kb-inst" class="grow"></select></div>
+  <div class="row"><span style="min-width:110px">Instance</span><select id="kb-inst" class="grow" onchange="kbPicked = true"></select></div>
   <div class="row" style="margin-top:6px"><span style="min-width:110px">Model</span><div class="row grow" style="min-width:0">
     <select id="kb-model" style="flex:1 1 140px; min-width:0" onchange="kbOwnRow()"></select>
     <button id="kb-forget" style="display:none" onclick="kbForget()" title="Remove this saved link from the list on this PC">Forget this link</button>
@@ -801,6 +875,7 @@ PAGE_HTML = r"""
   const sec = document.getElementById("kobold"), models = document.getElementById("models");
   if (sec && models) models.parentNode.insertBefore(sec, models);
 })();
+let kbPicked = false;      // 1.1.3: the user chose an instance in the list; until then it follows the one in use
 let kbS = null, kbT = null, kbFilled = false, kbSavedSig = null;
 async function kbCall(name, body) {
   const r = await fetch("/api/" + name, { method: "POST",
@@ -869,7 +944,12 @@ function kbInstances(rows) {
     esc(i.id) + (i.label ? " &middot; " + esc(i.label) : "") + "</option>").join("")
     : '<option value="">No running instance with SSH</option>';
   if (keep && run.some(i => String(i.id) === keep)) s.value = keep;
-  else if (kbS && kbS.instance && run.some(i => String(i.id) === String(kbS.instance))) s.value = kbS.instance;
+  else kbPicked = false;                       // the chosen one is no longer there
+  kbFollow();
+}
+function kbFollow() {
+  const s = document.getElementById("kb-inst"), used = kbS && kbS.instance ? String(kbS.instance) : "";
+  if (s && !kbPicked && used && Array.from(s.options).some(o => o.value === used)) s.value = used;
 }
 const _kbRenderInstances = renderInstances;
 renderInstances = function (rows, t) { _kbRenderInstances(rows, t); try { kbInstances(rows); } catch (e) {} };
@@ -884,7 +964,7 @@ function kbBar(what, p) {
       '<div style="height:100%; width:' + pct + '%; background:var(--accent)"></div></div>' : "");
 }
 function kbShow(s) {
-  kbS = s; kbFill(s);
+  kbS = s; kbFill(s); kbFollow();
   const st = document.getElementById("kb-status");
   const cls = s.phase === "failed" ? "bad" : s.phase === "ready" ? "ok" : "";
   st.innerHTML = s.text ? '<span class="' + cls + '">' + esc(s.text) + "</span>" +
@@ -913,7 +993,8 @@ async function kbStart() {
   kbPoll();
 }
 async function kbStop() {
-  const id = (kbS && kbS.instance) || document.getElementById("kb-inst").value;
+  // 1.1.3: the instance chosen in the list, as Start does (it was the one used last, also with another one chosen)
+  const id = document.getElementById("kb-inst").value || (kbS && kbS.instance);
   if (!id) { say("Choose the instance first.", "bad"); return; }
   if (!confirm("Stop KoboldCpp on instance " + id + "? An open chat in KoboldAI Lite loses its connection; " +
                "the downloaded files stay on the instance.")) return;

@@ -476,6 +476,133 @@ story_remote = plain_remote
 check(res5.startswith("error:") and "Card one.json" in res5 and SECRET not in res5 + log5
       and not any("--model" in c and "KB_STARTED" in c for c in sim["cmds"]),
       "a story that could not be put there: KoboldCpp is not started, and the message names only the file: %r" % res5)
+# 1.1.3: a start that fails leaves no story file on the instance, whichever way it ends, and still says why
+def ending_remote(mode):
+    """The simulated instance, on which the start ends in one of the bad ways."""
+    done = {"started": False, "looks": 0}
+
+    def remote(iid, cmd, timeout=60):
+        if "KB_STORY_OK" in cmd and mode == "put unconfirmed":
+            plain_remote(iid, cmd, timeout)
+            return 124, "timed out"
+        if "KB_STARTED" in cmd and "--model" in cmd:
+            done["started"] = True
+            done["there"] = story_file.is_file()
+            if mode == "not started":
+                return 124, "timed out"
+            return 0, "KB_STARTED"
+        if done["started"] and "KB_FREE" in cmd:
+            done["looks"] += 1
+            if mode in ("no answer", "ssh down"):
+                return 255, "connection refused"
+            if mode == "cancelled":
+                with kb._lock:
+                    kb._st["run"] += 1
+            still = mode in ("cancelled", "too long")
+            return 0, "KB_FREE=9\nKB_BIN=5\nKB_MOD=104\nKB_DL=0\nKB_RUN=%d\nKB_UP=000\n" % still
+        if done["started"] and mode == "ssh down":
+            return 255, "connection refused"
+        if "KB_STOPPED" in cmd and mode == "too long":
+            return 255, "connection refused"        # the stop did not get through
+        return plain_remote(iid, cmd, timeout)
+    return remote, done
+
+
+def failed_start(mode):
+    global story_remote
+    on_instance(kb.story_clear_cmd())
+    sim.update(phase="stopped", args="")
+    story_remote, done = ending_remote(mode)
+    limit = kb.LOAD_LIMIT
+    if mode == "too long":
+        kb.LOAD_LIMIT = -1
+    try:
+        said_, log_ = start_with(story_t)
+    finally:
+        story_remote, kb.LOAD_LIMIT = plain_remote, limit
+    return said_, log_, done
+
+
+for mode, words in (("put unconfirmed", "could not be put on the instance"), ("not started", "did not start KoboldCpp"),
+                    ("no answer", "did not answer over SSH"), ("stopped while loading", "stopped while loading"),
+                    ("too long", "did not finish loading"), ("cancelled", "error: ")):
+    said_, log_, done = failed_start(mode)
+    check(said_.startswith("error:") and words in said_ and "could not be removed" not in said_
+          and (done.get("there") or mode == "put unconfirmed") and not story_dir.exists() and not mark_file.exists(),
+          "a start that ends with '%s': the story file and its mark are gone, the message still says why: %r (left: %s)"
+          % (mode, said_[:90], story_dir.exists()))
+said_, log_, done = failed_start("ssh down")
+check("did not answer over SSH" in said_ and "may still be there" in said_ and story_file.exists() and SECRET not in said_ + log_,
+      "SSH is down, so the story file cannot be removed: the reason stays first, and the message says the file may still "
+      "be there: %r" % said_)
+# the same KoboldCpp turned out to run with that story after all: the next start removes the file that was left
+sim.update(phase="up", args=" ".join(kb.kobold_args("tiny.gguf", 8192, True)[1:]))
+mark_file.write_text(hashlib.sha256(data).hexdigest())
+sim["cmds"].clear()
+again, _ = start_with(story_t)
+check(again == "ok" and not story_dir.exists() and mark_file.is_file() and not any("KB_STARTED" in c for c in sim["cmds"]),
+      "a story file left there is also removed when the next start finds KoboldCpp running with it (not loaded again)")
+
+# an older start that is still ending never removes the story file of a newer one
+import threading
+on_instance(kb.story_clear_cmd())
+sim.update(phase="stopped", args="")
+newer_loading, let_newer_go, newer = threading.Event(), threading.Event(), {}
+
+
+def next_run():
+    with kb._lock:
+        kb._st["run"] += 1
+        return kb._st["run"]
+
+
+def run_newer():
+    try:
+        kb._start(next_run(), "7", dict(model), 8192, story_t)
+        newer["result"] = "ok"
+    except BaseException as err:
+        newer["result"] = "error: %r" % err
+
+
+def two_runs(iid, cmd, timeout=60):
+    first_ = threading.current_thread().name != "newer"
+    if "KB_STARTED" in cmd and "--model" in cmd:
+        newer["old started" if first_ else "started"] = True
+        return 0, "KB_STARTED"
+    if "KB_FREE" in cmd and first_ and newer.get("old started"):
+        # while the old start looks, the user presses Stop and then Start: the new one puts its story there
+        t = threading.Thread(target=run_newer, name="newer", daemon=True)
+        newer["thread"] = t
+        t.start()
+        newer_loading.wait(20)
+        return 0, "KB_FREE=9\nKB_BIN=5\nKB_MOD=104\nKB_DL=0\nKB_RUN=1\nKB_UP=200\n"
+    if "KB_FREE" in cmd and not first_ and newer.get("started"):
+        newer_loading.set()
+        let_newer_go.wait(20)
+        return 0, "KB_FREE=9\nKB_BIN=5\nKB_MOD=104\nKB_DL=0\nKB_RUN=1\nKB_UP=200\n"
+    return plain_remote(iid, cmd, timeout)
+
+
+saved_ = (kb._remote, kb._download, kb._open_tunnel, kb.POLL)
+kb._remote, kb._download, kb._open_tunnel, kb.POLL = two_runs, lambda *a: None, lambda run, iid: kb._set(run), 0
+kb.attach(dict(sm.__dict__, check_template=lambda iid: None))
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            kb._start(next_run(), "7", dict(model), 8192, story_t)
+            older = "ok"
+        except kb._Cancelled:
+            older = "cancelled"
+        still_there = story_file.is_file() and mark_file.is_file()
+        let_newer_go.set()
+        newer["thread"].join(20)
+finally:
+    kb._remote, kb._download, kb._open_tunnel, kb.POLL = saved_
+    kb.attach(sm.__dict__)
+check(older == "cancelled" and still_there and newer.get("result") == "ok" and not story_dir.exists(),
+      "an older start that ends while a newer one is loading leaves the newer one's story file alone; the newer one "
+      "removes it itself: older %s, still there %s, newer %s" % (older, still_there, newer.get("result")))
+
 # Start refuses a story file that went bad meanwhile, before anything happens on the instance
 bad_now = cards / "later.json"
 bad_now.write_text(json.dumps({"memory": "ok"}))
@@ -603,4 +730,111 @@ const page = new Function("document", "window", "open", "TOKEN", "fetch", "act",
     check(len(got["sent"]) == 1 and got["sent"][0][0] == "kobold-start" and got["sent"][0][1]["model"] == "own"
           and got["sent"][0][1]["url"] == from_blob and got["kept"] == "saved:" + from_blob and got["opened"] == [],
           "Start still sends the full download link, and nothing opens by itself: %r" % got["sent"])
+
+# 13. 1.1.3: a tunnel through which KoboldCpp does not answer is ended, so port 5001 on this PC is free again
+real_popen, real_here, real_wait, made = subprocess.Popen, kb._answers_here, kb.TUNNEL_WAIT, []
+kb.attach(dict(sm.__dict__, ssh_target=lambda iid: ([], "root@203.0.113.9")))
+with kb._lock:
+    kb._st["run"] += 1
+    r_ = kb._st["run"]
+
+
+def sleeping_ssh(cmd, **kw):
+    made.append(real_popen(["sleep", "60"], stdin=subprocess.DEVNULL))
+    return made[-1]
+
+
+subprocess.Popen, kb._answers_here, kb.TUNNEL_WAIT = sleeping_ssh, lambda: False, 1
+try:
+    kb._open_tunnel(r_, "7")
+    tun = "opened"
+except RuntimeError as err:
+    tun = str(err)
+finally:
+    subprocess.Popen, kb._answers_here, kb.TUNNEL_WAIT = real_popen, real_here, real_wait
+    kb.attach(sm.__dict__)
+ended = len(made) == 1 and made[0].poll() is not None
+check(ended and kb._st["proc"] is None and "did not answer through" in tun,
+      "KoboldCpp does not answer through the tunnel: its ssh is ended (%s) and the message says so: %r" % (ended, tun))
+for p_ in made:
+    if p_.poll() is None:
+        p_.kill()
+    p_.wait()
+
+# 14. 1.1.3: Stop is for the instance it names: a tunnel (or a start) to another instance stays as it is
+sent = []
+kb._remote = lambda iid, cmd, timeout=60: (sent.append((iid, "KB_STOPPED" in cmd)), (0, "KB_STOPPED"))[1]
+other_tunnel = real_popen(["sleep", "60"])
+with kb._lock:
+    kb._st.update(phase="ready", instance="5", proc=other_tunnel, text="KoboldCpp is ready.")
+with contextlib.redirect_stdout(io.StringIO()):
+    kb.ui_stop({"id": "6"})
+kept = (other_tunnel.poll() is None, kb._st["phase"], kb._st["instance"])
+with contextlib.redirect_stdout(io.StringIO()):
+    kb.ui_stop({"id": "5"})
+kb._remote = real_remote
+closed = other_tunnel.poll() is not None
+if not closed:
+    other_tunnel.kill()
+other_tunnel.wait()
+check(sent == [("6", True), ("5", True)] and kept == (True, "ready", "5") and closed and kb._st["phase"] == "idle",
+      "Stop for instance 6 leaves the chat with instance 5 open; Stop for 5 closes it: %r, closed %s" % (kept, closed))
+if node:
+    harness = r"""
+const SRC = %s, els = {}, sent = [], asked = [];
+function el(id) {
+  return els[id] || (els[id] = { id, value: "", style: {}, options: [], textContent: "", attrs: {}, _h: "",
+    set innerHTML(v) { this._h = v; this.options = [...v.matchAll(/<option value="([^"]*)"/g)].map(m => ({ value: m[1] }));
+      if (this.options.length) this.value = this.options[0].value; },
+    get innerHTML() { return this._h; }, setAttribute() {}, removeAttribute() {}, getAttribute() { return null; } });
+}
+const document = { getElementById: id => (id === "kobold" || id === "models") ? null : el(id) };
+const page = new Function("document", "window", "TOKEN", "fetch", "act", "esc", "say", "confirm", "setTimeout", "clearTimeout",
+  "renderInstances", SRC + "\nreturn { kbStop, kbShow, kbInstances };")(document, {}, "t",
+  () => Promise.reject(new Error("no server here")), async (n, b) => { sent.push([n, b.id]); }, String, () => {},
+  t => { asked.push(t); return true; }, () => 0, () => {}, () => {});
+const rows = ["5", "6"].map(id => ({ id, running: true, ssh: true, gpu: "GPU" }));
+const state = { phase: "idle", instance: "6", text: "", presets: [], contexts: [], saved: [], default_ctx: 1, url: "", busy: false };
+(async () => {
+  page.kbInstances(rows);                       // the list comes first, then what SMACLE used last (6)
+  page.kbShow(state);
+  await page.kbStop();                          // nothing chosen by hand: the one in use
+  els["kb-inst"].value = "5";                   // the user chooses another one
+  page.pick();
+  page.kbShow(state); page.kbInstances(rows);   // the next looks do not change the choice back
+  await page.kbStop();
+  console.log(JSON.stringify({ sent, asked }));
+})();
+""" % json.dumps(script)
+    pick_js = 'kbPicked = true;' if 'id="kb-inst" class="grow" onchange="kbPicked = true"' in kb.PAGE_HTML else ""
+    harness = harness.replace("kbShow, kbInstances };", "kbShow, kbInstances, pick: () => { %s } };" % pick_js)
+    ran = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=60)
+    try:
+        got = json.loads(ran.stdout)
+    except ValueError:
+        got = {"sent": ran.stderr[-300:], "asked": []}
+    check(got["sent"] == [["kobold-stop", "6"], ["kobold-stop", "5"]] and "instance 5?" in got["asked"][-1],
+          "Stop KoboldCpp asks about, and stops, the instance chosen in the list; without a choice the one in use: %r"
+          % got["sent"])
+
+# 15. 1.1.3: the ?download=true of Hugging Face's own download button is dropped; everything else stays refused
+def link(url):
+    try:
+        return kb.own_model(url)[0]
+    except sm.UiError:
+        return None
+
+
+HFM = "https://huggingface.co/o/r/resolve/main/m.gguf"
+check(link(HFM + "?download=true") == HFM and link(HFM.replace("resolve", "blob") + "?download=true") == HFM,
+      "a Hugging Face link that ends in ?download=true is taken without it: %r" % link(HFM + "?download=true"))
+let = [u for u in (HFM + "?download=false", HFM + "?download=true&x=1", HFM + "?x=1&download=true", HFM + "?download=true#a",
+                   HFM + "?download=true?download=true", HFM + "?", HFM + "#x?download=true",
+                   "https://example.org/m.gguf?download=true", "http://huggingface.co/o/r/resolve/main/m.gguf?download=true",
+                   "https://huggingface.co.example.org/o/r/resolve/main/m.gguf?download=true",
+                   "https://huggingface.co@example.org/o/r/resolve/main/m.gguf?download=true",
+                   "https://huggingface.co/o/r/resolve/main/m.safetensors?download=true",
+                   "https://huggingface.co/o/r/tree/main/m.gguf?download=true",
+                   "https://huggingface.co/o/r/resolve/main/../m.gguf?download=true") if link(u)]
+check(not let, "another query, site or kind of file with it is still refused: %r" % let)
 finish()

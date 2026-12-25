@@ -595,4 +595,23 @@ check([r["path"] for r in sm._gen["results"]] == ["Text2Img/ok.png", "Text2Img/s
       and not sm._gen["error"], "the images after a refused one still come home and show: %r" % [r["path"] for r in sm._gen["results"]])
 _lines = [x for x in _log.getvalue().splitlines() if "stay on the instance" in x]
 check(len(_lines) == 1 and "6 image(s)" in _lines[0] and "server" not in _lines[0], "one line in the log, with the number and no name: %r" % _lines)
+
+# 1.1.3: the instance number from Vast.ai becomes part of a file name (known_hosts_<number>): only plain digits
+real_which, real_get, real_addr = sm.shutil.which, sm.get_instances, sm.ssh_address
+sm.shutil.which = lambda name: "/usr/bin/" + name
+sm.ssh_address = lambda inst: ("203.0.113.9", 40022)
+sm.SSH_KEY.write_text("not a real key")
+taken, said_ids = [], []
+for odd in ("../../evil", "7/../x", "7 -o ProxyCommand=x", "7\n", "", "-7", "\u0667", "\u00b2", "None", 'a"b'):
+    sm.get_instances = lambda odd=odd: [{"id": odd}]
+    try:
+        sm.ssh_target(odd)
+        taken.append(odd)
+    except SystemExit as err:
+        said_ids.append(str(err.code))
+sm.get_instances = lambda: [{"id": 12345678}]
+fine = [sm.ssh_target(i)[1] for i in ("12345678", 12345678)]
+sm.shutil.which, sm.get_instances, sm.ssh_address = real_which, real_get, real_addr
+check(not taken and all("not a plain number" in s for s in said_ids) and fine == ["root@203.0.113.9"] * 2,
+      "an instance number that is not plain digits is refused before a file name is made from it: taken %r" % taken)
 finish()

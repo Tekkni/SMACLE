@@ -344,4 +344,41 @@ console.log(JSON.stringify({one: run("1", "1024", "1024"), mid: run("1.45", "102
           and "scaleText()" in MI and 'getElementById("scale").value =' not in MI,
           "a change of model resets nothing: it only brings the Scale note up to date")
     check('id="scale-note"' in G and 'id="size-real"' in G, "the page has the place for both notes")
+
+# 1.1.3: the line under the buttons ("Saved for this model.") is about one checkpoint: it stays after Save, Apply and
+# Forget and when the card is drawn again, goes when another checkpoint is chosen, and an answer that comes after the
+# change does not show under the other one
+if node and "function cpTarget(" in G:
+    names7 = [n for n in ("cpModel", "cpTarget", "cpSaid", "cpRender", "cpApply", "cpSave", "cpForget") if ("function " + n + "(") in G]
+    const = G[G.index("const CP_NAMES"):]
+    code7 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names7)
+    harness7 = r"""
+const el = {};
+for (const k of ["model", "sampler", "steps"]) el[k] = {value: k === "model" ? "a.safetensors" : "1", tagName: "INPUT", dispatchEvent() {}};
+for (const k of ["cp-line", "cp-apply", "cp-msg"]) el[k] = {innerHTML: ""};
+for (const k of ["cp-save-type", "cp_prompts", "cp_scale", "forget_prompt"]) el[k] = {disabled: false, checked: false, title: ""};
+const kept = {types: {}, models: {"name:a.safetensors": {values: {steps: "2"}}}};
+const opts = {known: {}, checkpoint_keys: {}, checkpoint_presets: kept, preset_keys: ["steps"]};
+let answer;
+const act = () => new Promise(r => { answer = () => r(kept); });
+const f = new Function("document", "opts", "rememberFields", "baseKey", "esc", "scaleText", "act", "settings", "say", "Event",
+  %s + "\nreturn {cpRender, cpApply, cpSave, cpForget};");
+const api = f({getElementById: id => el[id]}, opts, () => {}, b => b, String, () => {}, act, () => ({steps: "2"}), () => {}, function () {});
+const msg = () => el["cp-msg"].innerHTML, later = () => new Promise(r => setTimeout(r, 5));
+(async () => {
+  const o = {};
+  api.cpRender(); api.cpSave("model"); answer(); await later(); o.save = msg(); api.cpRender(); o.redrawn = msg();
+  el.model.value = "b.safetensors"; api.cpRender(); o.changed = msg();
+  el.model.value = "a.safetensors"; api.cpRender(); api.cpApply("model"); o.apply = msg();
+  api.cpForget("model"); answer(); await later(); o.forget = msg();
+  api.cpSave("model"); el.model.value = "b.safetensors"; api.cpRender(); answer(); await later(); o.late = msg();
+  console.log(JSON.stringify(o));
+})();
+""" % json.dumps(code7)
+    r = subprocess.run([node, "-e", harness7], capture_output=True, text=True, timeout=60)
+    o = json.loads(r.stdout) if r.returncode == 0 else {"error": r.stderr[-400:]}
+    check("Saved for" in o.get("save", "") and o.get("redrawn") == o.get("save") and "Applied" in o.get("apply", "")
+          and "Forgot" in o.get("forget", ""), "the line stays after Save, Apply and Forget, also when the card is drawn again: %r" % o)
+    check(o.get("changed") == "" and o.get("late") == "",
+          "it is gone after a change of checkpoint, and a late answer does not show under another one: %r" % o)
 finish()

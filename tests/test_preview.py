@@ -109,4 +109,12 @@ check(res.get("thumb") == [[img("older.png")], ["preview:4[live]"]],
 check(res.get("off") == [img("before.png")], "with the live preview off nothing replaces the image (%r)" % res.get("off"))
 check('title="Click to see it full size"' in G and 'img.src.indexOf("/api/gen/image") < 0' in G,
       "the finished image says it can be clicked, and the full-size view opens only finished images")
+
+# 1.1.3: Generate's two layouts do not overlap. Between 901 and 980 px it had one column in a page that could not scroll,
+# so the prompt and the image could not be reached (seen in a headless browser at 940 px).
+import re
+one_col = [int(n) for n in re.findall(r"@media \(max-width: (\d+)px\) \{ \.grid \{ grid-template-columns: minmax\(0, 1fr\); \} \}", sm.GEN_PAGE)]
+fixed = [int(n) for n in re.findall(r"@media \(min-width: (\d+)px\) \{\s*html, body \{ height:100%; overflow:hidden; \}", sm.GEN_PAGE)]
+check(len(one_col) == len(fixed) == 1 and fixed[0] == one_col[0] + 1,
+      "the page stops scrolling only where the two columns begin: one column up to %r px, fixed from %r px" % (one_col, fixed))
 finish()
