@@ -439,5 +439,160 @@ def _status(path):
 
 _st = _status("/api/gen/image?path=a.png%00"), _status("/api/gen/image?path=sub/fine.png")
 check(_st == (404, 200), "through the screen: %%00 in the path gives 404, a real image 200 (%s, %s)" % _st)
+
+# 1.1.1: on Windows a rooted path takes the place of the outputs folder when the two are joined, so "//server/share/a.png"
+# would be looked up on that server before the check that refuses it (a suspicion from the code, not run on Windows). A GET
+# needs no button token, so another website can send it. Such text is refused before anything looks at the disk. Judged
+# here by Windows' own path rules in Python (ntpath, PureWindowsPath), which also work on Linux.
+import itertools
+import ntpath
+import pathlib
+import urllib.parse as _up
+_network = ["//server/share/a.png", "\\\\server\\share\\a.png", "/\\server/share/a.png", "\\/server\\share\\a.png",
+            "//server@8080/share/a.png", "//?/UNC/server/share/a.png", "\\\\?\\UNC\\server\\share\\a.png",
+            "\\\\.\\UNC\\server\\share\\a.png", "\\??\\UNC\\server\\share\\a.png"]
+_rooted = ["/etc/a.png", "\\a.png", "/a.png", "C:/a.png", "C:\\a.png", "C:a.png", "c:", "z:sub/a.png", "\\\\.\\C:\\a.png",
+           "\\\\?\\C:\\a.png", "\\\\.\\pipe\\a.png", "//./pipe/a.png", "1:a.png"]
+_touched, _real_resolve, _real_realpath = [], pathlib.Path.resolve, os.path.realpath
+
+
+def _watch(fn):
+    """fn() with every look at the disk through Path.resolve, os.path.realpath and Path.is_file written down."""
+    _touched.clear()
+    real_is_file = pathlib.Path.is_file
+    pathlib.Path.resolve = lambda self, *a, **k: _touched.append(str(self)) or _real_resolve(self, *a, **k)
+    pathlib.Path.is_file = lambda self, *a, **k: _touched.append(str(self)) or real_is_file(self, *a, **k)
+    os.path.realpath = lambda path, *a, **k: _touched.append(str(path)) or _real_realpath(path, *a, **k)
+    try:
+        return fn(), list(_touched)
+    finally:
+        pathlib.Path.resolve, pathlib.Path.is_file, os.path.realpath = _real_resolve, real_is_file, _real_realpath
+
+
+for _what, _paths in (("network", _network), ("rooted, drive and device", _rooted)):
+    _seen = {rel: _watch(lambda: _gif(rel)) for rel in _paths}
+    check(all(answer is None for answer, _t in _seen.values()), "%s paths are refused: %r"
+          % (_what, {k: str(v[0]) for k, v in _seen.items() if v[0] is not None}))
+    check(not any(t for _a, t in _seen.values()), "%s paths: refused from the text alone, nothing on the disk was looked at: %r"
+          % (_what, {k: t for k, (_a, t) in _seen.items() if t}))
+_st = [_watch(lambda: _status("/api/gen/image?path=" + _up.quote(rel, safe=""))) for rel in _network + _rooted]
+check(all(code == 404 and not any("server" in t or "pipe" in t for t in touched) for code, touched in _st),
+      "the same through the screen: 404, and no such path was looked up: %r" % [x for x in _st if x[0] != 404 or x[1]][:3])
+
+# what the pages really send: made with as_posix() from a file under the outputs folder ("Text2Img/...")
+_real = ["Text2Img/smacle_00001_.png", "Text2Img/my pictures/a b (1).png", "Text2Img/caf\u00e9 \u56f3 \U0001f600.png", "Text2Img/a..b.png",
+         "Text2Img/-x.png", "a.png", " a.png", "\u00e9.png"]
+for _rel in _real:
+    (_out / _rel).parent.mkdir(parents=True, exist_ok=True)
+    (_out / _rel).write_bytes(b"\x89PNG" + _rel.encode())
+_got = {rel: (_gif(rel), _status("/api/gen/image?path=" + _up.quote(rel, safe=""))) for rel in _real + ["Text2Img/../a.png", "./a.png"]}
+check(all(p == (_out / rel).resolve() and code == 200 for rel, (p, code) in _got.items()),
+      "images in subfolders, with spaces and with other letters are still served: %r" % {k: v for k, v in _got.items() if v[1] != 200})
+_check = getattr(sm, "_rooted_path", lambda rel: False)
+check(not any(_check(rel) for rel in _real + ["Text2Img\\a b.png", "Text2Img\\sub\\caf\u00e9.png", "", "..", "../a.png"]),
+      "a relative path with / or \\ is not taken for a rooted one")
+# every short text of these characters: what is not refused stays in the folder's drive when Windows joins it
+_short = ["".join(c) for n in range(6) for c in itertools.product("/\\:.aC?", repeat=n)]
+_loose = [t for t in _short if not _check(t) and not (ntpath.join("Q:\\out", t).startswith("Q:\\out")
+                                                      and str(pathlib.PureWindowsPath("Q:\\out") / t).startswith("Q:\\out"))]
+_strict = [t for t in _short if _check(t) and not pathlib.PureWindowsPath(t).anchor and not pathlib.PurePosixPath(t).is_absolute()]
+check(not _loose and all(t[1] == ":" for t in _strict), "%d short texts: nothing that Windows would put in the folder's place gets "
+      "through: %d do, for example %r" % (len(_short), len(_loose), _loose[:4]))
 _ui2.shutdown()
+
+# 1.1.1: the same gap with names from the instance (a Linux file name may hold backslashes and colons): bringing images
+# home, and Generate's own images. Such a name is refused before anything looks at the disk here, stays on the instance,
+# and does not stop the others.
+import tarfile
+
+
+def _watch_all(fn):
+    """_watch, plus the other ways a path is looked up or made here (exists, stat, mkdir, write_bytes)."""
+    real = {n: getattr(pathlib.Path, n) for n in ("exists", "stat", "mkdir", "write_bytes")}
+    for n, f in real.items():
+        setattr(pathlib.Path, n, lambda self, *a, _f=f, **k: _touched.append(str(self)) or _f(self, *a, **k))
+    try:
+        return _watch(fn)
+    finally:
+        for n, f in real.items():
+            setattr(pathlib.Path, n, f)
+
+
+_odd = ["\\\\server\\share\\a.png", "\\\\?\\UNC\\server\\share\\b.png", "\\rooted.png", "C:\\drive.png", "C:relative.png"]
+_fine = {"img.png": "img.png", "a b (1).png": "a b (1).png", "caf\u00e9 \u56f3.png": "caf\u00e9 \u56f3.png",
+         "sub/deep/x.png": "sub/deep/x.png", "sub/back\\slash.png": "sub/back\\slash.png", "sub\\y.png": "sub\\y.png",
+         "sub/\\\\server\\in the middle.png": "sub/\\\\server\\in the middle.png", "sub/C:z.png": "sub/C:z.png"}
+_there = HOME / "instance-odd" / "output"
+for _i, _name in enumerate(_odd + list(_fine)):
+    _f = os.path.join(str(_there), _name)
+    os.makedirs(os.path.dirname(_f), exist_ok=True)
+    with open(_f, "wb") as _h:
+        _h.write(b"P" * (10 + _i))
+    os.utime(_f, (1, 1))
+sm.FETCH_DIRS = {"Text2Img": str(_there)}
+_pics = HOME / "pictures-odd"
+sm.set_settings(outputs_folder=str(_pics))
+_log = io.StringIO()
+with contextlib.redirect_stdout(_log):
+    (_n, _bytes, _left), _t = _watch_all(lambda: sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd]))
+_hits = [t for t in _t if any(o in t for o in ("server\\share", "rooted.png", "drive.png", "relative.png"))]
+check(not _hits, "bringing home: a rooted name from the instance is refused before anything looks at the disk: %r" % _hits[:3])
+check(all(os.path.isfile(os.path.join(str(_there), o)) for o in _odd) and _left == len(_odd),
+      "it is not removed from the instance and counts as not copied (%d)" % _left)
+_home = {n: os.path.isfile(os.path.join(str(_pics / "Text2Img"), n)) and not os.path.exists(os.path.join(str(_there), n)) for n in _fine}
+check(all(_home.values()) and _n == len(_fine), "every other file comes home and is removed there, also with a backslash further on: %r"
+      % {k: v for k, v in _home.items() if not v})
+
+# a path with a double slash, as only a hostile instance would send it: its own listing and archive
+_o = str(_there)
+_send = [(_o + "//server/share/n.png", b"evil"), (_o + "/good.png", b"good")]
+_list, _tar, _gone = HOME / "listing", HOME / "archive.tar", HOME / "removed"
+_list.write_bytes(b"".join(b"%d\t%s\0" % (len(d), n.encode()) for n, d in _send))
+with tarfile.open(_tar, "w") as _a:
+    for _name, _data in _send:
+        _info = tarfile.TarInfo(_name[1:])
+        _info.size = len(_data)
+        _a.addfile(_info, io.BytesIO(_data))
+
+
+def _hostile(cmd):
+    if cmd.startswith("for d in"):
+        return ["cat", str(_list)]
+    return ["bash", "-c", "cat > /dev/null; cat '%s'" % _tar] if cmd.startswith("tar") else ["bash", "-c", "cat > '%s'" % _gone]
+
+
+(_n, _bytes, _left), _t = _watch_all(lambda: sm.fetch_outputs("v", command_for=_hostile))
+check(not any("server" in t for t in _t) and (_n, _left) == (1, 1) and _gone.read_bytes() == (_o + "/good.png").encode() + b"\0",
+      "a network path in the instance's own listing: not looked up, not removed; the file after it comes home: %r" % [t for t in _t if "server" in t][:2])
+
+# Generate's own images: subfolder and file name are joined one after the other, so either can take the folder's place
+_imgs = [("", "\\\\server\\share\\g.png"), ("\\\\server\\share", "h.png"), ("//server/share", "i.png"), ("C:", "j.png"),
+         ("sub", "C:k.png"), ("sub", "/etc/l.png"), ("", "ok.png"), ("sub/deep", "caf\u00e9 b.png"), ("sub\\w", "m.png"), (None, "last.png")]
+_asked, _removed = [], []
+_real_comfy, _real_remove = sm.comfy_request, sm._remove_collected
+
+
+def _comfy(path, *a, **k):
+    if path.startswith("/history/"):
+        return {"odd": {"outputs": {"8": {"images": [{"filename": f, "subfolder": d, "type": "output"} for d, f in _imgs]}}}}
+    _asked.append(path)
+    return b"not a picture"
+
+
+sm.comfy_request, sm._remove_collected = _comfy, lambda iid, names: _removed.extend(names)
+sm._tunnel["instance"] = "v"
+sm._gen["results"], sm._gen["error"] = [], None
+_log = io.StringIO()
+with contextlib.redirect_stdout(_log):
+    _none, _t = _watch_all(lambda: sm._collect("odd"))
+sm.comfy_request, sm._remove_collected = _real_comfy, _real_remove
+sm._tunnel["instance"] = None
+_hits = [t for t in _t if any(o in t for o in ("server", "/etc/l.png", "C:"))]
+check(not _hits, "Generate: a rooted subfolder or file name is refused before anything looks at the disk: %r" % _hits[:3])
+check(_removed == [("", "ok.png"), ("sub/deep", "caf\u00e9 b.png"), ("sub\\w", "m.png"), ("", "last.png")],
+      "only the images that are on this PC are removed from the instance, the refused ones stay: %r" % _removed)
+check([r["path"] for r in sm._gen["results"]] == ["Text2Img/ok.png", "Text2Img/sub/deep/caf\u00e9 b.png", "Text2Img/sub\\w/m.png", "Text2Img/last.png"]
+      and not sm._gen["error"], "the images after a refused one still come home and show: %r" % [r["path"] for r in sm._gen["results"]])
+_lines = [x for x in _log.getvalue().splitlines() if "stay on the instance" in x]
+check(len(_lines) == 1 and "6 image(s)" in _lines[0] and "server" not in _lines[0], "one line in the log, with the number and no name: %r" % _lines)
 finish()

@@ -371,6 +371,14 @@ The live site may run other code.
 | 112 | The public API reference shows `baseModel` per version and `type` and `primary` per file, and says nothing about the order of versions. | developer.civitai.com/site/reference/models (documentation page, read the same day) |
 | 113 | `model.service.ts` orders versions by `index` ascending, so the first is the maker's order and not surely the newest. Not traced: that this is the query that serves the public API. | `src/server/services/model.service.ts` |
 
+## CodeQL's path check (public repository github/codeql, main at 6afd16cfdb1dc09ad37c1da20e5490c6b6b08f2b; read by the coding assistant 25 December 2026, not run)
+
+GitHub's scan may run another version.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 114 | For Python path injection, `os.path.realpath` counts as normalising and not as a file access, and `str.startswith` as the check after it; `Path.resolve` and `is_file` count as file accesses; `Path.parents` is not recognised as a check. | `python/ql/lib/semmle/python/frameworks/Stdlib.qll` (lines 1005-1069, 1125-1132, 2793-2812, 5273-5284); `security/dataflow/PathInjectionQuery.qll` |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

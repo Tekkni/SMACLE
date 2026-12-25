@@ -7,6 +7,25 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.1.1 - 25 December 2026
+- Fixed (security): the request that shows a result image (`/api/gen/image`) joined the asked path to the outputs folder
+  and looked it up before checking it. On Windows a network path such as `//server/share/a.png` takes the folder's place,
+  so the lookup would probably go to that server, and any website could send the request to a running SMACLE. This is a
+  suspicion from the code: that Windows then really connects was not tried. Network paths, full paths, drive letters and
+  device prefixes are now refused from the text alone, before anything looks at the disk. The old check stays behind it.
+  Found while looking at two CodeQL alerts on these lines; the other thing they warn about (getting out of the folder with
+  `../`) was already refused. The code is older than 1.1.0.
+- Fixed (security), the same for two places where the file name comes from the instance: an image of a Generate job, and
+  bringing images home. A hostile or broken instance could have sent such a name. It is now refused before anything on this
+  PC is looked at; the file is not counted as copied and not removed from the instance, and the other images still come
+  home. Generate says so in one log line, without the name. The same suspicion applies: not tried on Windows.
+  - On Linux and macOS a few odd names that came home before now stay on the instance (`a:b.png`, or one starting with a
+    backslash), because Windows' rules are used everywhere.
+  - Bringing home tries a refused file again each round, so its "could not be copied yet" line repeats.
+- Tested: 16 new checks in `tests/test_security.py` (red 51/4 and 55/8 passed/failed, green 63 passed), 854 checks in the
+  whole suite. Simulated on Linux, with Python's own Windows path rules. **Not tried on Windows or a real instance**, and
+  CodeQL's next scan has to show whether the two alerts close.
+
 ## 1.1.0 - 25 December 2026
 - New: **Replace**, next to "Add newer version" on a model that has a newer version on Civitai. A dialog first shows the
   old and the new version side by side (version, file, size, base model), warns when the new one is for another base model

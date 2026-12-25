@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.1.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2096,6 +2096,12 @@ def outputs_folder():
     return Path(folder) if folder else default_pictures_folder()
 
 
+def _rooted_path(rel):
+    """True for text that is not a plain relative path: it starts with a slash or backslash (a network path, a device
+    prefix, the root) or has a drive ("C:\\a.png", also "C:a.png"). By Windows' rules on every system, from the text alone."""
+    return rel[:1] in ("/", "\\") or rel[1:2] == ":"
+
+
 def _free_name(path):
     """path, or 'name (2).png', 'name (3).png' ... if a different file already has that name."""
     n = 2
@@ -2160,6 +2166,8 @@ def fetch_outputs(instance_id, command_for=None):
                     if wanted.get(remote) != member.size or label is None:
                         continue                              # changed meanwhile: next round
                     rel = remote[len(folders[label]) + 1:]
+                    if _rooted_path(rel):                     # 1.1.1: not even looked up here; it stays there
+                        continue
                     local = (root / label / rel).resolve()
                     if root.resolve() not in local.parents:   # never write outside the folder
                         continue
@@ -4004,13 +4012,17 @@ def _remove_collected(instance_id, names):
 def _collect(pid):
     """A job finished: copy its images to this PC straight away, check each copy, and then remove
     them from the instance (requirement 2: nothing left on the rented machine)."""
-    on_pc = []
+    on_pc, refused = [], 0
     try:
         history = comfy_request("/history/%s" % pid).get(pid, {})
         root = outputs_folder()
         for node in (history.get("outputs") or {}).values():
             for img in node.get("images", []):
                 if img.get("type") != "output":
+                    continue
+                # 1.1.1: either name could take the folder's place on this PC: refused before it is looked up
+                if _rooted_path(img.get("subfolder") or "") or _rooted_path(img["filename"]):
+                    refused += 1
                     continue
                 query = urllib.parse.urlencode({"filename": img["filename"],
                                                 "subfolder": img.get("subfolder", ""), "type": "output"})
@@ -4037,6 +4049,8 @@ def _collect(pid):
         with _gen_lock:
             _gen["error"] = "Could not fetch the result: %s" % err
     finally:
+        if refused:
+            print("Generate: %d image(s) with a file name that does not belong in your folder stay on the instance." % refused)
         if on_pc and _tunnel["instance"]:
             try:
                 _remove_collected(_tunnel["instance"], on_pc)
@@ -4981,10 +4995,18 @@ def _ensure_ws():
 
 def gen_image_file(rel):
     """A result image on this PC, only from inside the outputs folder; None for anything else. A path the system
-    cannot even look up (a NUL character, a name that is too long) is refused too (0.98.5), never an error."""
+    cannot even look up (a NUL character, a name that is too long) is refused too (0.98.5), never an error.
+    1.1.1: a rooted path is refused before anything looks at the disk. On Windows it would take the folder's place, and
+    looking up "//server/share/a.png" would go to that server; any website can send this request."""
+    if _rooted_path(rel):
+        return None
     try:
         root = outputs_folder().resolve()
-        path = (root / rel).resolve()
+        # the same check twice: realpath with startswith is the form CodeQL's path check knows, the next one stays ours
+        full = os.path.realpath(os.path.join(root, rel))
+        if not full.startswith(os.path.join(os.path.realpath(root), "")):
+            return None
+        path = Path(full).resolve()
         if root not in path.parents or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp") or not path.is_file():
             return None
     except (ValueError, OSError):
