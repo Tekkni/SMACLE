@@ -232,8 +232,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   of model only updates the card's line ("we change nothing, we notify"). The buttons say what they forget ("Forget (this
   model)"). A Scale that is not x1.00 is said plainly under the size and in the Model card, with the real size; the warning
   about repeated figures starts at x1.5; nothing is reset when the model changes (1.0.0). Seen only in the assistant's own
-  browser-pane test on 13 Dec; of the 1.0.0 wordings the Scale warning is seen on the screen (25 Dec), and the status line and the Forget buttons by
-  the author's word (25 Dec, as far as he recalls; no screenshot).
+  browser-pane test on 13 Dec; of the 1.0.0 wordings the Scale warning, the status line and the Forget buttons are seen on the screen (25 Dec, the
+  author's screenshots).
 - **KoboldCpp** (1.0.0, `smacle_kobold.py`; from the author's side track of 14 to 18 Dec, tried by him in a separate copy).
   A card in the main screen ("KoboldCpp: chat with a language model"): an instance, a model (four in `PRESETS` or a direct
   https link to one .gguf, remembered on this PC), a context size, an optional story file, Start and Stop. On the instance
@@ -682,24 +682,29 @@ included; none needs picking up at once.
   page would be better still. Not decided how.
 - The message after a fill-in said "emptied the negative prompt (the card advises none)" when only SMACLE's own block left the box
   (13 Dec recording, MOSS Image after NoobAI; seen again in the assistant's browser-pane test). Done in 0.99.2: "Took the advised block
-  out of the negative prompt (your own text stays)." Not yet seen on the screen.
+  out of the negative prompt (your own text stays)." Seen on the screen on 25 Dec (the author's screenshot, in 1.1.2's
+  wording: "Took the advised block out of the negative prompt.").
 - Was an open question (13 Dec recording): a model that advises nothing (MOSS Image's prompt, Krea 2's both boxes) or has no entry
   (Z-Image, SDXL and others) left the previous model's advised block in the box (NoobAI tags on a MOSS Image prompt, Pony score
   tags on a Z-Image one; seen again in the browser-pane test). Decided by the author on 13 Dec after the assistant's
   recommendation (the tick is his opt-in, only SMACLE's own recognised block goes, never his text) and done in 0.99.2 (`qpFill`'s
-  `known`); tested in node only, not yet seen on the screen. Known side effect, from the code, not tried: text typed letter for
+  `known`); seen on the screen on 25 Dec (MOSS Image after NoobAI; own text staying was tested in node only). Known side effect, from the code, not tried: text typed letter for
   letter like a shipped block, followed by an empty line, is also taken for SMACLE's block.
-- Done in 1.0.0 (seen by the author's word, 25 Dec, as far as he recalls): the status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
+- Done in 1.0.0 (seen in the author's screenshot, 25 Dec): the status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
   his screen, MOSS Image after NoobAI, both boxes then empty): "Advised quality prompts for MOSS Image: nothing to fill in. Took the
   advised block of NoobAI out of the prompt (your own text stays). Took ...". The first sentence is `qpApply`'s fallback when `done`
   is empty; with `took` filled it should be left out (an "advised ... for <model>:" lead-in only where something was filled in or
   there is nothing to do at all). "(your own text stays)" also reads oddly when the box ended up empty. A small wording fix for
   the next version, not made yet.
-- Done in 1.0.0 (the Forget buttons seen by the author's word, 25 Dec, as far as he recalls), and versioned: Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
+- Done in 1.0.0 (the Forget buttons seen in the author's screenshot, 25 Dec), and versioned: Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
   documented as a version): when a model has a saved entry and its type has one too, the card shows "Apply (this model)  Forget
   Apply (Anima)  Forget", two buttons that both say only "Forget". Better: "Forget (this model)" and "Forget (Anima)", like Apply.
   The same for the long grey note under the buttons, which repeats what the line above says.
 - Done in 1.0.0 (not yet seen on a real screen): the line after Ctrl+C in package mode says "Tunnel closed (ssh exit code 4294967295)" (13 Dec, the author, seen on a real instance on Windows, `smacle.py` line 7636 prints `proc.returncode`). Suspicion, not checked: it is -1 shown as a 32-bit number. For people who are not programmers a plain sentence without the number would do (the number could stay in the log).
+- "Saved for this model." stays under the Custom checkpoint settings card after a change of checkpoint (25 Dec, the
+  author's screenshot: MOSS-FET's card said "Nothing saved for this model or its type yet" with "Saved for this
+  model." under it). Read in the code: `cpRender` does not clear `cp-msg`. Better: clear it when the checkpoint changes.
+  Not fixed.
 
 ## Tests
 

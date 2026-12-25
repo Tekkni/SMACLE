@@ -257,8 +257,11 @@ Version numbers: MAJOR.MINOR.PATCH
 - `PRESETS` offers four models, one with "Uncensored" in its name (`gemma4-12b-q4`), in a public repository. Decided by the author on
   18 December 2026: it stays (the user's own choice of model; what other users think of it is not the project's problem).
 - Seen (25 December, the author's screenshot): the Scale warning in Generate at exactly x1.50.
-- Seen (25 December, the author's word, as far as he recalls; no screenshot): the quality-prompt status line and the
-  "Forget (...)" buttons.
+- Seen (25 December, the author's screenshots, SMACLE 1.1.2 on an RTX 5080): the quality-prompt status line at the
+  fill-in for a NoobAI checkpoint and at the change to a MOSS Image one ("Took the advised block of NoobAI out of the
+  prompt. Took the advised block out of the negative prompt."), so 0.99.2's taking out of the block is seen too, and
+  "Forget (this model)" beside "Forget (NoobAI)". Also seen there: "Saved for this model." stays under the card after a
+  change of checkpoint (not fixed).
 
 ## 0.99.2 - 13 December 2026
 - Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the
