@@ -102,7 +102,15 @@ Version numbers: MAJOR.MINOR.PATCH
   After "Skip all" was built, the author: it works. His screenshots show a Wan 2.2 LoRA entry with six skipped versions
   on the short "Skipped: ... and 3 more" line, "Turbo v1" skipped on an Anima checkpoint, and a plain "Skip all" (no
   number) on a notice from before the number existed. Not seen: the number on the button, the hover list, "Show again"
-  used, Replace itself, the delete of an old file, the filtering, "Visit this link".
+  used, Replace itself, the delete of an old file, the filtering, "Visit this link" (Replace and the delete: seen later
+  that day, below).
+- Seen (25 December, the author, SMACLE 1.1.2 on an RTX 5080, his screenshots; the assistant read `terminal.txt`):
+  **Replace** with the delete tick, on a small LoRA whose newer version is for another base model. The dialog showed both
+  versions, sizes and base models, the "another base model" warning and the two sets the model was in; then the new
+  entry with "Once this file is completely on an instance, SMACLE deletes the old file ..." and "Keep the old file";
+  after the download the log had the fingerprint match, "is on instance" and "deleted the old file ... (you ticked that
+  at Replace)". Not seen: "Keep the old file" used, a refusal, an Early Access version, how long the look through
+  `models/` takes (the log lines carry no time).
 
 ## 1.0.3 - 21 December 2026
 - Fixed: the token files could stay on the rented instance (A1 of the read-through of 20 December, rule 1). Before a
