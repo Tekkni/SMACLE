@@ -232,7 +232,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   of model only updates the card's line ("we change nothing, we notify"). The buttons say what they forget ("Forget (this
   model)"). A Scale that is not x1.00 is said plainly under the size and in the Model card, with the real size; the warning
   about repeated figures starts at x1.5; nothing is reset when the model changes (1.0.0). Seen only in the assistant's own
-  browser-pane test on 13 Dec; the 1.0.0 wordings not yet on the screen.
+  browser-pane test on 13 Dec; of the 1.0.0 wordings only the Scale warning is seen on the screen (25 Dec).
 - **KoboldCpp** (1.0.0, `smacle_kobold.py`; from the author's side track of 14 to 18 Dec, tried by him in a separate copy).
   A card in the main screen ("KoboldCpp: chat with a language model"): an instance, a model (four in `PRESETS` or a direct
   https link to one .gguf, remembered on this PC), a context size, an optional story file, Start and Stop. On the instance
@@ -295,6 +295,9 @@ filter's choices, KoboldCpp ready with its tunnel on that card, and the "another
 Later that day, with the real Civitai (his screenshots): "Skip this version" on a NoobAI-XL Epsilon-pred entry, which
 showed the V-Pred versions one by one, with the "Skipped:" line. Then "Skip all" (his word that it works; his
 screenshots show the shortened "Skipped: ... and 3 more" line on a Wan 2.2 LoRA entry).
+25 Dec, 1.1.1 on an RTX PRO 4000 (the assistant read `terminal.txt`): the "is up:" line with the released file
+(3b13b509), KoboldCpp ready, seven Generate jobs with images straight to this PC. Not in that log: an image from
+ComfyUI's own screen coming home. The refusal of a network path was not tried on Windows.
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
 Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
 log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
@@ -304,7 +307,7 @@ instance, `te_types`). Other image models are expected to work but were not chec
 reports.
 
 **Not yet seen on a real instance:** 1.1.0 (the number on "Skip all" and the hover list; Show again used; Replace, above all the delete of the old file on the instance and how long the look
-through `models/` takes there; what the Type filter shows when used; "Visit this link"); 1.0.0's KoboldCpp build (the pinned download and its SHA256 check, the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); the 1.0.0 wordings of the status line, the Forget buttons and the Scale note on the screen; 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+through `models/` takes there; what the Type filter shows when used; "Visit this link"); 1.0.0's KoboldCpp build (the pinned download and its SHA256 check, the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); the 1.0.0 wordings of the status line and the Forget buttons on the screen (the Scale warning at x1.50 is seen, 25 Dec); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -641,7 +644,7 @@ included; none needs picking up at once.
   is too quiet for this (the author: it should be clearer and more striking, and guide more). Better: when the base model
   is one that carries its own text encoder, say so next to the fields and offer a one-click "use the checkpoint's own";
   perhaps a warning when the chosen encoder does not fit the base model. Only on the user's click, nothing changed silently.
-- Done in 1.0.0 (not yet seen on the screen): a Scale left over from an earlier session goes unnoticed (13 Dec, the author, seen with Illustrious XL 1.0: Scale x1.50 on
+- Done in 1.0.0 (the warning seen at x1.50, 25 Dec): a Scale left over from an earlier session goes unnoticed (13 Dec, the author, seen with Illustrious XL 1.0: Scale x1.50 on
   1024 x 1024, so one pass at 1536 x 1536, and a picture of evenly scattered, repeated blobs instead of the prompt; the
   author called the remembered Scale "a bug"). Read in the code, not changed: Scale is remembered like every other field
   (the default is x1.00, `gen-remember`), the size shown above it is the typed 1024 x 1024 and the real size is only in the

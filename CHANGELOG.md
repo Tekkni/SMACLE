@@ -23,8 +23,13 @@ Version numbers: MAJOR.MINOR.PATCH
     backslash), because Windows' rules are used everywhere.
   - Bringing home tries a refused file again each round, so its "could not be copied yet" line repeats.
 - Tested: 16 new checks in `tests/test_security.py` (red 51/4 and 55/8 passed/failed, green 63 passed), 854 checks in the
-  whole suite. Simulated on Linux, with Python's own Windows path rules. **Not tried on Windows or a real instance**, and
-  CodeQL's next scan has to show whether the two alerts close.
+  whole suite. Simulated on Linux, with Python's own Windows path rules; the refusal itself was **not tried on Windows or
+  a real instance**.
+- Seen (25 December): CodeQL's next scan closed both alerts (the author, on GitHub). On a real instance (the author's
+  Windows PC, RTX PRO 4000; the assistant read `terminal.txt`): 1.1.1 replaced the running 1.1.0, the "is up:" line with
+  the released file's fingerprint (3b13b509), KoboldCpp ready, and seven Generate jobs with images straight to this PC,
+  with no error line; the author ticked off his own check of the screen. Not in the log: an image made in ComfyUI's own
+  screen coming home (no "Brought" line in that run).
 
 ## 1.1.0 - 25 December 2026
 - New: **Replace**, next to "Add newer version" on a model that has a newer version on Civitai. A dialog first shows the
@@ -231,6 +236,7 @@ Version numbers: MAJOR.MINOR.PATCH
   next Stop or Start.
 - `PRESETS` offers four models, one with "Uncensored" in its name (`gemma4-12b-q4`), in a public repository. Decided by the author on
   18 December 2026: it stays (the user's own choice of model; what other users think of it is not the project's problem).
+- Seen (25 December, the author's screenshot): the Scale warning in Generate at exactly x1.50.
 
 ## 0.99.2 - 13 December 2026
 - Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the
