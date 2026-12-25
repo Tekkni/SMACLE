@@ -704,7 +704,7 @@ included; none needs picking up at once.
 - "Saved for this model." stays under the Custom checkpoint settings card after a change of checkpoint (25 Dec, the
   author's screenshot: MOSS-FET's card said "Nothing saved for this model or its type yet" with "Saved for this
   model." under it). Read in the code: `cpRender` does not clear `cp-msg`. Better: clear it when the checkpoint changes.
-  Not fixed.
+  Not fixed. The author, 25 Dec: take it along with the next code change, no release or test round of its own.
 
 ## Tests
 
