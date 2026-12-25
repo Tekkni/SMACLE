@@ -28,6 +28,12 @@ Eight small fixes, most of them from the read-through of 20 December.
 - Tested: 22 new checks (run against 1.1.2, 17 of them failed), 897 checks in the whole suite. Simulated: a local shell,
   made-up ssh processes, the page scripts in node; the Generate width and the message under the settings in a headless
   browser with made-up data. **Not tried on a real instance, on Windows or over a real SSH tunnel.**
+- Seen, 25 December, by the assistant in the desktop app's browser pane on the author's screen and instance (RTX 5080,
+  Windows, with his permission): the "is up:" line with the released files (e6265272, pages 2fb4e273, kobold f1368be2);
+  Generate in an emulated window of 940 x 700 scrolls to the bottom; "Saved for this model." goes away at a change of
+  checkpoint; a PromptGacha link ending in `?download=true` was accepted without a second saved entry, downloaded,
+  KoboldCpp became ready and was stopped (`terminal.txt`). **Not seen:** the clean-up and the closed tunnel after a
+  failed start, Stop with two instances, the refused instance number, the log line written once.
 
 ## 1.1.2 - 25 December 2026
 - Changed, the automatic stop: an instance on which ComfyUI has not answered yet now gets at least **30 minutes**. Before,

@@ -320,7 +320,12 @@ download finishing and KoboldCpp ready (which in the code means the SHA256 check
 to its last line. The chat
 column beside Generate with that text in it: the author, his own browser, wide window (his screenshot).
 
-**Not yet seen on a real instance:** 1.1.3 (all of it); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+25 Dec, later, by the assistant on the author's screen with his permission (SMACLE 1.1.3 on an RTX 5080, Windows): the
+"is up:" line with the released files; Generate in an emulated window of 940 x 700 scrolls to the bottom; "Saved for
+this model." goes away at a change of checkpoint; a PromptGacha link ending in `?download=true` accepted without a
+second saved entry, downloaded, KoboldCpp ready and stopped.
+
+**Not yet seen on a real instance:** 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -712,7 +717,7 @@ included; none needs picking up at once.
 - "Saved for this model." stays under the Custom checkpoint settings card after a change of checkpoint (25 Dec, the
   author's screenshot: MOSS-FET's card said "Nothing saved for this model or its type yet" with "Saved for this
   model." under it). Read in the code: `cpRender` does not clear `cp-msg`. Better: clear it when the checkpoint changes.
-  Fixed in 1.1.3 (tested in a headless browser, not seen on a real screen).
+  Fixed in 1.1.3, seen on 25 Dec by the assistant on the author's screen.
 
 ## Tests
 
