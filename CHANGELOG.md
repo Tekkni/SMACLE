@@ -242,7 +242,10 @@ Version numbers: MAJOR.MINOR.PATCH
   `savedatafile=''`, and the log held time and token lines only, no prompt or card text (his status note of 18
   December, which the assistant read; the assistant did not see it run). That was the side-track copy of the code, not
   1.0.0's build.
-- Not seen, not checked: the pinned download and its SHA256 check on a real instance (the program was downloaded and
+- Seen later (the assistant read `terminal.txt` on 25 December; runs with 1.0.3 and later): the download of the program
+  and a model finishing and KoboldCpp ready with its tunnel (in the code a failed SHA256 check deletes the program and
+  stops), Start and Stop. Not seen there: the story file.
+- Not seen, not checked at release: the pinned download and its SHA256 check on a real instance (the program was downloaded and
   hashed once by the coding assistant on 18 December, from the release page: size and SHA256 matched; it was not run);
   the story file on a real instance, and whether KoboldAI Lite takes the sampler settings out of such a file or accepts
   a loose Tavern card as a story (only a Lite save can be assumed; to be tried live); the KoboldCpp card and the chat
@@ -692,6 +695,8 @@ Version numbers: MAJOR.MINOR.PATCH
   names the Scale when it is not 1 ("1536x1536, ... the checkpoint's own VAE, scale x1.5") and leaves it out at 1; with
   an Illustrious checkpoint and with a Z-Image Turbo file it says "the checkpoint's own VAE" and names no text
   encoder. Not seen: LoRAs in the line, and the line once ComfyUI is up after "Restart ComfyUI".
+- Seen later (the assistant read `terminal.txt` on 25 December): speed lines that name the number of LoRAs, and, with
+  1.0.3, "ComfyUI restarted" followed by a new "is up:" line.
 
 ## 0.96.2 - 9 December 2026
 - Fixed (seen by the author on 9 December 2026 on a real instance): with SageAttention chosen, the first start of
