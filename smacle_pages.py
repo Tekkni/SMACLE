@@ -2576,6 +2576,13 @@ UI_PAGE = r"""<!doctype html>
   #models input[type=checkbox] { width:20px; height:20px; margin:2px 4px 0 0; flex:0 0 auto; vertical-align:middle; }
   #models .m-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-size:14px; }
   #models .m-file { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  #m-rep { width:min(680px, calc(100vw - 32px)); background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  #m-rep::backdrop { background:rgba(0,0,0,.45); }
+  #m-rep table { width:100%; table-layout:fixed; border-collapse:collapse; margin:10px 0; font-size:14px; }
+  #m-rep th, #m-rep td { text-align:left; vertical-align:top; padding:5px 8px 5px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+  #m-rep th:first-child { width:92px; color:var(--muted); font-weight:400; }
+  #m-rep .m-caution { border:1px solid var(--warn); color:var(--warn); border-radius:7px; padding:7px 10px; margin:8px 0; }
+  #m-rep input[type=checkbox] { width:20px; height:20px; margin:1px 0 0; flex:0 0 auto; }
   #models .m-src { display:inline-block; margin-top:3px; font-size:11px; padding:0 5px; border:1px solid var(--line); border-radius:99px; color:var(--muted); }
 </style>
 </head>
@@ -2719,6 +2726,8 @@ UI_PAGE = r"""<!doctype html>
             <option value="hf">Hugging Face</option>
             <option value="web">other links</option>
           </select></label>
+        <label class="muted">Type
+          <select id="m-type" style="width:auto" onchange="mTypeSet(this.value)"><option value="all">all types</option></select></label>
         <label class="muted">Sort
           <select id="m-sort" style="width:auto" onchange="mSortSet(this.value)">
             <option value="status">on the instance and ticked first</option>
@@ -2800,6 +2809,8 @@ UI_PAGE = r"""<!doctype html>
         the start of the instance. Opens in a new tab.</span>
     </div>
   </section>
+
+  <dialog id="m-rep" aria-labelledby="m-rep-title"></dialog>
 
   <footer>__DISCLAIMER__ __KOFI__</footer>
 </main>
@@ -3288,7 +3299,7 @@ function mEditSave(asNew) {
 }
 function mEditStop() { mEdit = null; document.getElementById("m-set-edit-name").value = ""; loadModels(); }
 function mSelectAll(on) {
-  // with a search on (0.79.0) or a From filter (0.83.0), Select all and Deselect all work on the models shown
+  // with a search on (0.79.0), a From filter (0.83.0) or a Type filter (1.1.0), Select all and Deselect all work on the models shown
   const words = mWords(), all = ((mState && mState.models) || []).filter(m => mFound(m, words));
   if (mEdit) {
     if (!mNarrowed()) mEdit.ids = new Set(on ? all.map(m => m.id) : []);
@@ -3310,9 +3321,25 @@ let mFrom = "all";
 const M_FROM = { civitai: "Civitai", hf: "Hugging Face", web: "other links" };
 function mFromSet(v) { mFrom = v; loadModels(); }
 function mFromOk(m) { return mFrom === "all" || (mFrom === "web" ? m.source !== "civitai" && m.source !== "hf" : m.source === mFrom); }
-function mNarrowed() { return mWords().length > 0 || mFrom !== "all"; }
+// The Type filter (1.1.0, the author): only the types that are in the list, named as in each row. Not remembered either.
+let mType = "all", mTypeKey = "";
+function mTypeSet(v) { mType = v; loadModels(); }
+function mTypeOk(m) { return mType === "all" || m.category === mType; }
+function mTypeList(s) {
+  const has = new Set(s.models.map(m => m.category)), sel = document.getElementById("m-type");
+  const types = s.categories.filter(c => has.has(c)).concat([...has].filter(c => c && !s.categories.includes(c)));
+  if (!has.has(mType)) mType = "all";                    // the last model of that type is gone: the whole list again
+  const key = JSON.stringify(types);                     // rebuilt only when something changed (keeps an open list open)
+  if (key !== mTypeKey) {
+    mTypeKey = key;
+    sel.innerHTML = '<option value="all">all types</option>' + types.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
+  }
+  sel.value = mType;
+}
+function mNarrowed() { return mWords().length > 0 || mFrom !== "all" || mType !== "all"; }
 function mFound(m, words) {
   if (!mFromOk(m)) return false;
+  if (!mTypeOk(m)) return false;
   if (!words.length) return true;
   const text = [m.name, m.filename, m.base, m.category, mSource(m)].filter(Boolean).join(" ").toLowerCase();
   return words.every(w => text.includes(w));
@@ -3355,6 +3382,7 @@ async function loadModels() {
     return;
   }
   renderSets(s);
+  mTypeList(s);
   document.getElementById("tok-civitai").innerHTML = s.tokens.civitai ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
   document.getElementById("tok-hf").innerHTML = s.tokens.hf ? '<span class="ok">set</span>' : '<span class="muted">not set</span>';
   const el = document.getElementById("m-list");
@@ -3378,7 +3406,7 @@ async function loadModels() {
     // while a set is changed (0.76.6): the whole list, the set's models first (as they were when changing began, so
     // nothing jumps while you click); the Show filter waits until Save or Cancel
     const view = mEdit ? "all" : mFilter;
-    const words = mWords(), from = mFrom !== "all" ? " from " + M_FROM[mFrom] : "",
+    const words = mWords(), from = (mType !== "all" ? " of type " + esc(mType) : "") + (mFrom !== "all" ? " from " + M_FROM[mFrom] : ""),
           found = from + (words.length ? " matching \u201c" + esc(mSearch.trim()) + "\u201d" : "");
     const ordered = s.models.map((m, i) => [m, i]).sort((a, b) =>
         (mEdit ? mEdit.first.has(b[0].id) - mEdit.first.has(a[0].id) : 0) || how(a[0], b[0]) || a[1] - b[1]).map(x => x[0])
@@ -3425,8 +3453,20 @@ async function loadModels() {
           : (m.status === "downloading" || m.status === "queued") && !m.stopping && !m.checking
           ? '<button onclick="act(\'models-cancel\',{id:\'' + m.id + '\'}).then(loadModels)">Cancel</button>' : "") + "</span>" +
         '<button title="Remove from your list" onclick="removeModel(\'' + m.id + '\')">&times;</button>' +
-        (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) +
-          '</b></span> <button onclick="act(\'models-take-update\',{id:\'' + m.id + '\'}).then(loadModels)">Add newer version</button></div>' : "") +
+        (m.update ? '<div style="grid-column:1/-1; font-size:13px"><span class="warn">Newer version on Civitai: <b>' + esc(m.update.name) + "</b>" +
+          (m.update.base ? " for " + esc(m.update.base) : "") + "</span> " +
+          (m.update.base && m.base && m.update.base.toLowerCase() !== m.base.toLowerCase()
+            ? '<b class="pill warn" style="border-color:var(--warn)">&#9888; another base model: yours is for ' + esc(m.base) + "</b> " : "") +
+          '<span style="display:inline-block"><button onclick="act(\'models-take-update\',{id:\'' + m.id + '\'}).then(loadModels)" title="The new version is added to your list; the old one stays in it">Add newer version</button> ' +
+          (m.status === "downloading" || m.status === "queued"
+            ? '<button disabled title="This model is being downloaded or waiting for it">Replace</button>'
+            : '<button onclick="mReplaceLook(\'' + m.id + '\')" title="The new version takes the old one\'s place in your list. You see what changes first.">Replace</button>') +
+          ' <button onclick="mSkip(\'' + m.id + '\')" title="Hides this one version for this model, for example a Turbo you do not want. A later new version still shows, and you can show it again.">Skip this version</button>' + mSkipAllButton(m) + '</span></div>' : "") +
+        ((m.skipped || []).length ? '<div class="muted" style="grid-column:1/-1">Skipped: ' + mSkippedText(m.skipped) +
+          ' - <button style="font-size:12px; padding:1px 8px" onclick="mShowAgain(\'' + m.id + '\')" title="Forgets what you skipped for this model, and asks Civitai again">Show again</button></div>' : "") +
+        ((m.replaces || []).length ? '<div class="muted" style="grid-column:1/-1">Once this file is completely on an instance, SMACLE deletes the old file <b>' +
+          m.replaces.map(r => esc(r.filename)).join("</b> and <b>") + '</b> there. <button onclick="act(\'models-replace-keep\',{id:\'' + m.id +
+          '\'}).then(loadModels)">Keep the old file</button></div>' : "") +
         (m.status === "failed" && m.error ? '<div class="bad" style="grid-column:1/-1; font-size:13px">' + esc(m.error) + "</div>" : "") +
         (m.note && !m.stopping ? '<div class="warn" style="grid-column:1/-1; font-size:13px">' + esc(m.note) + "</div>" : "") +
         (m.alts && m.alts.length ? '<div class="row" style="grid-column:1/-1; font-size:13px; margin:4px 0 0">' +
@@ -3475,7 +3515,7 @@ async function addModel() {
     await act("models-add", { link: box.value }); box.value = "";
     // the new model is always in sight (the author, 22 November 2026): no search, Show back to all
     mSearch = ""; document.getElementById("m-search").value = "";
-    mFrom = "all"; document.getElementById("m-from").value = "all";
+    mFrom = "all"; document.getElementById("m-from").value = "all"; mType = "all";
     if (mFilter !== "all") { mFilterSet("all"); return; }
   } catch (e) {}
   loadModels();
@@ -3507,6 +3547,76 @@ async function undoRemove() {
   document.getElementById("m-undo").style.display = "none";
   try { await act("models-undo-remove"); } catch (e) {}
   loadModels();
+}
+// The skipped versions of a row: more than four are shortened, with the whole list on hover.
+function mSkippedText(skipped) {
+  const names = skipped.map(v => esc(v.name));
+  return names.length <= 4 ? names.join(", ")
+    : '<span title="' + names.join(", ") + '">' + names.slice(0, 3).join(", ") + " and " + (names.length - 3) + " more</span>";
+}
+// Not there when only one version would be skipped. A notice kept from before the number existed has the plain words.
+function mSkipAllButton(m) {
+  const n = Number(m.update.pending || 0);
+  return n === 1 ? "" : ' <button onclick="mSkipAll(\'' + m.id + '\')" title="Hides every newer version Civitai has for this model now. A later new version still shows, and you can show them again.">Skip all' +
+    (n ? " (" + n + ")" : "") + "</button>";
+}
+// Skip this version (1.1.0), and the way back. SMACLE asks Civitai again, so what comes next shows at once.
+async function mSkip(id, all) {
+  const m = mState.models.find(x => x.id === id);
+  if (!m || !m.update) return;
+  say("Asking Civitai\u2026", "ok");
+  try { await act(all ? "models-skip-all" : "models-skip-update", { id, version: m.update.version_id }); } catch (e) {}
+  loadModels();
+}
+function mSkipAll(id) { return mSkip(id, true); }
+async function mShowAgain(id) {
+  say("Asking Civitai\u2026", "ok");
+  try { await act("models-unskip", { id }); } catch (e) {}
+  loadModels();
+}
+// Replace (1.1.0): first what you get, then your own click. The answer of the look is kept only while the dialog is open.
+let mRep = null;
+async function mReplaceLook(id) {
+  say("Asking Civitai\u2026", "ok");
+  let r;
+  try { r = await act("models-replace-look", { id }); } catch (e) { return; }
+  document.getElementById("msg").style.display = "none";
+  mRep = r;
+  const row = (what, a, b) => "<tr><th>" + what + "</th><td>" + a + "</td><td>" + b + "</td></tr>";
+  const caution = t => '<div class="m-caution">&#9888; ' + t + "</div>";
+  const d = document.getElementById("m-rep");
+  d.innerHTML = '<h2 id="m-rep-title">Replace with the newer version?</h2>' +
+    "<table>" + row("", "<b>Now</b>", "<b>New</b>") +
+    row("Version", esc(r.old.name), esc(r.new.name) + (r.new.page ? ' <a href="' + esc(r.new.page) + '" target="_blank" rel="noopener">model page &#8599;</a>' : "")) +
+    row("File", esc(r.old.file), esc(r.new.file)) + row("Size", gbs(r.old.size), gbs(r.new.size)) +
+    row("Base model", esc(r.old.base || "not known"), esc(r.new.base || "not known")) + "</table>" +
+    (r.other_base ? caution("<b>Another base model:</b> the new version is for " + esc(r.new.base) + ", yours is for " + esc(r.old.base) +
+      ". What you use with the old one (other models, prompts, settings) may not work with it.") : "") +
+    (r.kind_warning ? caution(esc(r.kind_warning) + " Look at the model page first if you are not sure.") : "") +
+    (r.early ? caution("This version is in Early Access on Civitai (paid downloads for now), so the download will probably be refused.") : "") +
+    (r.civitai_file ? '<p class="muted">On Civitai the new file is called ' + esc(r.civitai_file) + ". That name is already in use, so SMACLE adds the version number.</p>" : "") +
+    "<p>The new version takes the old one's place in your list" + (r.sets.length ? " and in your set" + (r.sets.length === 1 ? " " : "s ") +
+      r.sets.map(n => "\u201c" + esc(n) + "\u201d").join(", ") : "") +
+      ', and is ticked. <b>Nothing is downloaded now</b>: press "Download selected to instance" when you are ready.</p>' +
+    '<label style="display:flex; gap:8px; align-items:flex-start"><input type="checkbox" id="m-rep-del"><span>Also delete the old file from the instance' +
+      '<br><span class="muted">This happens once, on the instance where the new file arrives, and only after it is completely there. If the new file is ' +
+      "already there, the old one is deleted at SMACLE's next look. If the download fails or you stop it, the old file stays. Without this tick the old file stays on the instance and takes up space.</span></span></label>" +
+    (r.waiting.length ? '<p class="muted">Still to be deleted from an earlier Replace: ' + r.waiting.map(esc).join(", ") + ".</p>" : "") +
+    '<div class="row" style="justify-content:flex-end; margin-top:14px"><button autofocus onclick="mReplaceClose()">Cancel</button>' +
+    '<button class="primary" id="m-rep-go" onclick="mReplaceGo()">Replace</button></div>';
+  d.showModal();
+}
+function mReplaceClose() { mRep = null; document.getElementById("m-rep").close(); }
+async function mReplaceGo() {
+  const r = mRep, delete_old = document.getElementById("m-rep-del").checked;
+  if (!r) return;
+  mReplaceClose();
+  let done;
+  try { done = await act("models-replace", { id: r.id, version: r.version, delete_old }); } catch (e) { loadModels(); return; }
+  if (mEdit) for (const ids of [mEdit.ids, mEdit.first]) if (ids.delete(r.id)) ids.add(done.id);   // the set being changed keeps it
+  say(done.text, "ok");
+  await loadModels();
+  if (mState && mState.instance) act("models-check").then(loadModels).catch(() => {});   // is the new file there already?
 }
 async function delRemote(id) {
   if (confirm("Delete this model file from the instance? It stays in your list, so you can download it again later."))

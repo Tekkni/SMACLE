@@ -497,4 +497,110 @@ with contextlib.redirect_stdout(io.StringIO()):
     cleared = kb.ui_story({"path": ""})
 check(kb.STORY_KEY not in sm.load_settings() and kb.ui_state()["story_path"] == "" and "without" in cleared,
       "Clear: no story file any more")
+
+# 12. "Visit this link": the model's page on Hugging Face, never the download link. The section's own script runs in
+# node with a small stand-in for the page (no browser, nothing is opened).
+from html.parser import HTMLParser
+
+
+class _Visit(HTMLParser):
+    """The attributes of the element with id kb-visit, and the text inside it."""
+    def __init__(self):
+        super().__init__()
+        self.tag, self.attrs, self.text, self.inside = "", {}, "", False
+
+    def handle_starttag(self, tag, attrs):
+        if dict(attrs).get("id") == "kb-visit":
+            self.tag, self.attrs, self.inside = tag, dict(attrs), True
+
+    def handle_endtag(self, tag):
+        if tag == self.tag:
+            self.inside = False
+
+    def handle_data(self, data):
+        if self.inside:
+            self.text += data
+
+
+vis = _Visit()
+vis.feed(kb.PAGE_HTML.split("<script>")[0])
+check(vis.tag == "a" and vis.text.strip() == "Visit this link" and vis.attrs.get("target") == "_blank"
+      and set((vis.attrs.get("rel") or "").split()) == {"noopener", "noreferrer"} and vis.attrs.get("title")
+      and "display:none" in vis.attrs.get("style", "") and "href" not in vis.attrs,
+      "'Visit this link' is a link to a new tab (noopener, noreferrer), hidden and without an address at first: %r"
+      % vis.attrs)
+
+node = shutil.which("node")
+if not node:
+    print("     (skipped: node is not installed here, so the section's script was not run)")
+else:
+    script = kb.PAGE_HTML.split("<script>")[1].split("</script>")[0]
+    js_file = HOME / "kobold_section.js"
+    js_file.write_text(script, encoding="utf-8")
+    syntax = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True, timeout=60)
+    check(syntax.returncode == 0, "node --check accepts the section's script: %s" % syntax.stderr[-300:])
+    HF = "https://huggingface.co/"
+    page = HF + "hvgfgh/PromptGacha"
+    from_blob = kb.own_model(page + "/blob/main/PromptGacha-4B-v0.1-Q8_0.gguf")[0]     # as SMACLE stores it
+    cases = [      # (the menu's value, the page to open; "" = no button)
+        ("saved:" + from_blob, page),
+        ("saved:" + HF + "o-1/re.po_2/resolve/refs%2Fpr%2F1/sub/dir/m.gguf", HF + "o-1/re.po_2"),
+        ("saved:https://example.org/owner/repo/resolve/main/m.gguf", ""),
+        ("saved:https://huggingface.co.example.org/owner/repo/resolve/main/m.gguf", ""),
+        ("saved:https://cdn.huggingface.co/owner/repo/resolve/main/m.gguf", ""),
+        ("saved:https://huggingface.co:8443/owner/repo/resolve/main/m.gguf", ""),
+        ("saved:https://huggingface.co@example.org/owner/repo/resolve/main/m.gguf", ""),
+        ("saved:http://huggingface.co/owner/repo/resolve/main/m.gguf", ""),
+        ("saved:" + HF + "../repo/resolve/main/m.gguf", ""),
+        ("saved:" + HF + "owner/./resolve/main/m.gguf", ""),
+        ("saved:" + HF + "%2e%2e/repo/resolve/main/m.gguf", ""),
+        ("saved:" + HF + "/repo/resolve/main/m.gguf", ""),
+        ("saved:" + HF + "owner/resolve/main/m.gguf", ""),
+        ("own", ""),
+        (kb.PRESETS[0]["key"], ""),
+    ]
+    harness = r"""
+const SRC = %s, VALUES = %s;
+const els = {}, sent = [], opened = [];
+function el(id) {
+  return els[id] || (els[id] = { id, value: "", style: { display: "none" }, attrs: {}, options: [],
+    set href(v) { this.attrs.href = String(v); }, get href() { return this.attrs.href || ""; },
+    setAttribute(n, v) { this.attrs[n] = String(v); }, getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; },
+    removeAttribute(n) { delete this.attrs[n]; } });
+}
+const document = { getElementById: id => (id === "kobold" || id === "models") ? null : el(id) };
+const window = { open: (...a) => { opened.push(a); return null; } };
+const page = new Function("document", "window", "open", "TOKEN", "fetch", "act", "esc", "say", "confirm", "setTimeout",
+  "clearTimeout", "renderInstances", SRC + "\nreturn { kbOwnRow, kbStart };")(document, window, window.open, "t",
+  () => Promise.reject(new Error("no server here")), async (n, b) => { sent.push([n, b]); }, String, () => {}, () => true,
+  () => 0, () => {}, () => {});
+(async () => {
+  const rows = [];
+  for (const v of VALUES) {
+    el("kb-model").value = v; page.kbOwnRow();
+    const a = el("kb-visit"), f = el("kb-forget");
+    rows.push({ shown: a.style.display !== "none", href: a.getAttribute("href"), forget: f.style.display !== "none" });
+  }
+  el("kb-model").value = VALUES[0]; page.kbOwnRow(); await page.kbStart();
+  console.log(JSON.stringify({ rows, sent, opened, kept: el("kb-model").value }));
+})();
+""" % (json.dumps(script), json.dumps([c[0] for c in cases]))
+    ran = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=60)
+    try:
+        got = json.loads(ran.stdout)
+    except ValueError:
+        got = {"rows": [], "sent": [], "opened": None, "kept": None}
+        print("     node: " + ran.stderr[-600:])
+    rows = got["rows"]
+    seen = [(r["shown"], r["href"]) for r in rows]
+    check(seen[:2] == [(True, c[1]) for c in cases[:2]],
+          "a saved Hugging Face link: the button is there and opens the model's page, not the download: %r" % seen[:2])
+    wrong = [(c[0], s) for c, s in zip(cases[2:], seen[2:]) if s != (False, None)]
+    check(len(rows) == len(cases) and not wrong,
+          "another site, a look-alike host, odd segments, a preset or the empty own link: no button, no address: %r" % wrong)
+    check([r["forget"] for r in rows] == [c[0].startswith("saved:") for c in cases],
+          "'Forget this link' still shows for every saved link, and only for those")
+    check(len(got["sent"]) == 1 and got["sent"][0][0] == "kobold-start" and got["sent"][0][1]["model"] == "own"
+          and got["sent"][0][1]["url"] == from_blob and got["kept"] == "saved:" + from_blob and got["opened"] == [],
+          "Start still sends the full download link, and nothing opens by itself: %r" % got["sent"])
 finish()

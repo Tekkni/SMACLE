@@ -350,6 +350,27 @@ Read for KoboldCpp on the instance (first as a parked idea, 13 December 2026; bu
 | 105 | `--preloadstory`: "a prepared story json save file to be hosted on the server, which frontends (such as KoboldAI Lite) can access over the API" (help text). With the option given, the file is read once at start-up into memory (`open(..., 'rb').read()`) and answered from memory at `/api/extra/preloadstory` (an empty object when none was loaded); a file that is invalid or not found only prints a warning. So it is not needed once KoboldCpp answers. Not run. Whether KoboldAI Lite takes sampler settings out of such a file, or accepts a loose Tavern card, was not checked. | `koboldcpp.py` 16073, 14923-14950, 8301-8305 (bc74893) |
 | 106 | Activity, for SMACLE's automatic stop: `GET /api/extra/perf` answers `queue` (requests waiting), `idle` (0 while a generation runs: `modelbusy` locked or a batch running) and `idletime` (seconds since `last_req_time`, which is set at start-up and when a generation request is accepted). Not run. The other options SMACLE passes: `--quiet` (16077), `--remotetunnel` (16080, never used), `--savedatafile` (16082, never used), `--skiplauncher` (16101), `--contextsize` (15995), `--usecuda` (15988), `--host` (15997). | `koboldcpp.py` 7973-8017, 250, 9039, and the lines named (bc74893) |
 
+## ComfyUI's video nodes (public repository comfyanonymous/ComfyUI at 87b827b; read 22 December 2026, not run)
+
+The version on Vast.ai's template was not looked at and may be older.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 107 | `WanImageToVideo` scales the start image to the asked width and height with a centre crop (`common_upscale(..., "bilinear", "center")`). | `comfy_extras/nodes_wan.py`, class `WanImageToVideo` |
+| 108 | `SaveVideo` writes the prompt and the workflow into the video file unless ComfyUI runs with `--disable-metadata`, and reports the file under `images` (with `animated`), as image nodes do. | `comfy_extras/nodes_video.py`, class `SaveVideo`; `comfy_api/latest/_ui.py`, class `PreviewVideo` |
+| 109 | Core nodes exist to take frames out of a video or batch (`GetVideoComponents`; `ImageFromBatch`, where index -1 is the last frame) and to join videos in order (`ConcatenateVideo`, "without decoding compatible encoded inputs"). | `comfy_extras/nodes_video.py`; `comfy_extras/nodes_images.py` |
+
+## Civitai's model files and versions (public repository civitai/civitai, main at 5991a4e084c444962d7e2483fd8cf7d92ddecd22; read 25 December 2026, not run)
+
+The live site may run other code.
+
+| # | Statement | Where |
+| --- | --- | --- |
+| 110 | The file types Civitai knows for a model version include `Model`, `Pruned Model`, `Diffusion Model` and `UNet` (the model's own weights) next to extras such as `VAE` and `Text Encoder`. | `src/server/common/constants.ts`, `modelFileTypes` (lines 135-153); `src/utils/file-display-helpers.ts`, lines 291-296 |
+| 111 | A version's main file is chosen by `getPrimaryFile`, and the API marks it `primary`. | `src/server/utils/model-helpers.ts`; `src/pages/api/v1/model-versions/[id].ts` |
+| 112 | The public API reference shows `baseModel` per version and `type` and `primary` per file, and says nothing about the order of versions. | developer.civitai.com/site/reference/models (documentation page, read the same day) |
+| 113 | `model.service.ts` orders versions by `index` ascending, so the first is the maker's order and not surely the newest. Not traced: that this is the query that serves the public API. | `src/server/services/model.service.ts` |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

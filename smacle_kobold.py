@@ -768,9 +768,11 @@ PAGE_HTML = r"""
     (KoboldAI Lite) on this PC through a private tunnel. The first start downloads KoboldCpp and the model to the
     instance; that can take a while. KoboldCpp and ComfyUI share the GPU's memory.</p>
   <div class="row"><span style="min-width:110px">Instance</span><select id="kb-inst" class="grow"></select></div>
-  <div class="row" style="margin-top:6px"><span style="min-width:110px">Model</span>
-    <select id="kb-model" class="grow" onchange="kbOwnRow()"></select>
-    <button id="kb-forget" style="display:none" onclick="kbForget()" title="Remove this saved link from the list on this PC">Forget this link</button></div>
+  <div class="row" style="margin-top:6px"><span style="min-width:110px">Model</span><div class="row grow" style="min-width:0">
+    <select id="kb-model" style="flex:1 1 140px; min-width:0" onchange="kbOwnRow()"></select>
+    <button id="kb-forget" style="display:none" onclick="kbForget()" title="Remove this saved link from the list on this PC">Forget this link</button>
+    <a id="kb-visit" style="display:none" target="_blank" rel="noopener noreferrer"
+      title="Open this model's page on Hugging Face in a new tab. Nothing is downloaded."><button>Visit this link</button></a></div></div>
   <div id="kb-own" style="display:none; margin-top:6px">
     <input type="text" id="kb-url" placeholder="https://huggingface.co/.../resolve/main/model.gguf" autocomplete="off"
       spellcheck="false" maxlength="600">
@@ -807,10 +809,19 @@ async function kbCall(name, body) {
   if (!j.ok) throw new Error(j.error);
   return j.result;
 }
+function kbPage(url) {
+  // the model's page of a saved Hugging Face link; "" for any other site, where the link itself would start the download
+  const m = /^https:\/\/huggingface\.co\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/resolve\//.exec(url);
+  if (!m || [m[1], m[2]].some(p => p === "." || p === "..")) return "";
+  return "https://huggingface.co/" + m[1] + "/" + m[2];
+}
 function kbOwnRow() {
   const v = document.getElementById("kb-model").value;
   document.getElementById("kb-own").style.display = v === "own" ? "block" : "none";
   document.getElementById("kb-forget").style.display = v.startsWith("saved:") ? "" : "none";
+  const visit = document.getElementById("kb-visit"), page = v.startsWith("saved:") ? kbPage(v.slice(6)) : "";
+  if (page) visit.href = page; else visit.removeAttribute("href");
+  visit.style.display = page ? "" : "none";
 }
 function kbModels(s) {
   // saved links: value "saved:" + the link; labelled with the file name, the link as a tooltip

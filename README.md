@@ -88,12 +88,15 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   stops an idle instance after a time you choose (only while SMACLE runs; a generation or a download counts as work).
 - **Models**: paste a Civitai or Hugging Face link and the model joins your list; tick models and download them into
   ComfyUI's own folders, with progress and speed. The list shows what is on the instance and what is not
-  (**Show**, **From**, **Sort**, and a search box), where each model comes from, and how much room is left. Before a
-  download SMACLE compares Civitai's fingerprint of the file with what is already there, so the same file is never
-  downloaded twice; afterwards it can check the downloaded file against that fingerprint too (opt-in). A download
-  that pauses and picks up again, or goes on in one go, says so in the log. Checkpoints SMACLE does not know are
-  identified at Civitai by their fingerprint (can be switched off). **Sets**: save a selection under a name and tick
-  it again with one click; one **default set** is ticked by itself on a new instance (downloading stays your click).
+  (**Show**, **From**, **Sort**, and a search box), where each model comes from, and how much room is left. A model
+  with a newer version on Civitai can be added next to the old one or **replace** it (you see both first; deleting the
+  old file from the instance is your own tick), or you **skip** that version, or all of them at once. A **Type** filter shows only
+  checkpoints, LoRAs, text encoders and so on. Before a download SMACLE compares Civitai's fingerprint of the file
+  with what is already there, so the same file is never downloaded twice; afterwards it can check the downloaded file
+  against that fingerprint too (opt-in). A download that pauses and picks up again, or goes on in one go, says so in
+  the log. Checkpoints SMACLE does not know are identified at Civitai by their fingerprint (can be switched off).
+  **Sets**: save a selection under a name and tick it again with one click; one **default set** is ticked by itself on
+  a new instance (downloading stays your click).
 - **ComfyUI extras**: RES4LYF's samplers and schedulers (opt-in, one fixed version), ComfyUI-GGUF for text encoders
   in the .gguf format (opt-in, one fixed version), the attention to use, and
   removing the template's sample models (opt-in; frees about 7 GB).
@@ -177,6 +180,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Model downloads to the instance, model list | yes, verified (into ComfyUI's own `models` folders; a model of the wrong kind is moved to the right folder). The token files are gone from the instance after the downloads, also after a second Download click while one ran (1.0.3, 22 December) |
 | Fingerprints: no double downloads, unknown checkpoints identified at Civitai | yes, verified (22 and 24 November) |
 | Fingerprint check after a download (opt-in), notes in the log when a download pauses (0.83.0) | the check: yes, seen (0.83.0, 3 December; again on 13 December: seven Civitai downloads matched their fingerprint). The note for a download that pauses: not yet (tests only) |
+| Replace a model with its newer version (the old file deleted only on your tick) or skip that version or all of them, Type filter (1.1.0) | partly seen (25 December: the update line with the new version's base model, "Skip this version" and "Skip all" with the real Civitai, on the author's own list); Replace itself and the delete: not yet (tested with a simulated instance and a stand-in for Civitai) |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
 | Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" leave nothing on the instance (confirmed by ComfyUI's own file list). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there |

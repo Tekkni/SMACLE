@@ -85,7 +85,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.0.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.1.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -5153,7 +5153,7 @@ def resolve_model(link):
                      name="%s - %s" % (model.get("name") or "Civitai model", info.get("name") or version),
                      category=CIVITAI_TYPES.get(model.get("type"), "StableDiffusion"),
                      filename=_safe_filename(main.get("name"), "civitai_%s.safetensors" % version),
-                     size=int(float(main.get("sizeKB") or 0) * 1024),
+                     size=int(float(main.get("sizeKB") or 0) * 1024), file_type=main.get("type"),
                      sha256=(((main.get("hashes") or {}).get("SHA256")) or "").lower() or None)
         return entry
     if _is_site(host, ["huggingface.co"]):
@@ -5165,15 +5165,19 @@ def resolve_model(link):
         url, source = link if "://" in link else "https://" + link, "web"
     size, name = _head_size(url, _token("hf") if source == "hf" else "")
     filename = _safe_filename((name or urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])).replace("\\", "/").rsplit("/", 1)[-1])
+    entry.update(source=source, url=url, name=filename, category=_kind_by_name(filename, url), filename=filename, size=size)
+    return entry
+
+
+def _kind_by_name(filename, url=""):
+    """The type a file most likely has, going by its name only ("StableDiffusion" when the name says nothing)."""
     low = filename.lower()
     # 0.78.0: a CLIP Vision model (Stability Matrix's image-to-video asks for one with Wan), by its name or its folder
     vision = any(w in s for w in ("clip_vision", "clipvision", "clip-vision") for s in (low, url.lower()))
     # 0.85.0: a text encoder by its name; a .safetensors is checked again after the download (place_model), a .gguf not
     te = any(w in low for w in ("text_encoder", "textencoder", "text-encoder", "qwen3", "qwen_3", "umt5", "t5xxl", "t5-xxl"))
-    category = ("ClipVision" if vision else "Lora" if "lora" in low else "VAE" if "vae" in low else
-                "ESRGAN" if ("esrgan" in low or low.startswith(("2x", "4x"))) else "TextEncoders" if te else "StableDiffusion")
-    entry.update(source=source, url=url, name=filename, category=category, filename=filename, size=size)
-    return entry
+    return ("ClipVision" if vision else "Lora" if "lora" in low else "VAE" if "vae" in low else
+            "ESRGAN" if ("esrgan" in low or low.startswith(("2x", "4x"))) else "TextEncoders" if te else "StableDiffusion")
 
 
 def _models():
@@ -5365,50 +5369,190 @@ def move_on_instance(m, category):
     return None
 
 
+def _civitai_versions(m):
+    """What Civitai says now about the model of a list entry: (its model number, its versions in Civitai's order, which
+    is the maker's), or None without a usable answer."""
+    base = "https://" + (urllib.parse.urlparse(m["url"]).netloc or "civitai.com")
+    token, model_id = _token("civitai"), m.get("model_id")
+    if not model_id:
+        code, _h, raw = _web(base + "/api/v1/model-versions/%s" % _version_of(m), token=token)
+        if code != 200:
+            return None
+        model_id = json.loads(raw).get("modelId")
+    code, _h, raw = _web(base + "/api/v1/models/%s" % model_id, token=token)
+    if code != 200:
+        return None
+    return model_id, json.loads(raw).get("modelVersions") or []
+
+
+def _newer_versions(m, models, versions):
+    """The newer versions of list entry m, as "Skip this version" would show them one after the other. The first version
+    in Civitai's list decides: the entry's own, or one that is in the list already, means there is nothing newer.
+    1.1.0: a version the user skipped for this entry is passed over, so the next one decides; never one below the
+    entry's own, so when Civitai does not list that one, only the first version counts."""
+    own, known = _version_of(m), {_version_of(x) for x in models}
+    passed = {int(v["version_id"]) for v in m.get("skipped") or []}
+    number = lambda v: int(v.get("id") or 0)
+    if not any(number(v) == own for v in versions):
+        versions = versions[:1]
+    newer = []
+    for v in versions:
+        if number(v) == own:
+            break
+        if number(v) in passed:
+            continue
+        if not number(v) or number(v) in known:
+            break
+        newer.append(v)
+        passed.add(number(v))
+    return newer
+
+
+def _note_update(m, models, answer):
+    """Set or clear the newer version of list entry m (inside _change_models), from _civitai_versions' answer. "pending":
+    how many there are, for the "Skip all" button. True when there is a newer one."""
+    model_id, versions = answer
+    if not m.get("model_id"):
+        m.update(model_id=model_id, version_id=_version_of(m))
+    newer = _newer_versions(m, models, versions)
+    m.pop("update", None)
+    if not newer:
+        return False
+    newest = newer[0]
+    base = "https://" + (urllib.parse.urlparse(m["url"]).netloc or "civitai.com")
+    m["update"] = {"version_id": newest["id"], "name": newest.get("name") or str(newest["id"]),
+                   "base": newest.get("baseModel") or "", "pending": len(newer),
+                   "link": base + "/models/%s?modelVersionId=%s" % (model_id, newest["id"])}
+    return True
+
+
 def ui_models_updates():
     """Ask Civitai, per model in the list, whether a newer version exists."""
-    snapshot, found, checked = _models(), 0, 0
-    known_versions = {_version_of(x) for x in snapshot}
-    results = {}                              # model id -> what Civitai said; applied at the end
-    token = _token("civitai")
-    for m in snapshot:
-        version = _version_of(m)
-        if m.get("source") != "civitai" or not version:
-            continue
-        base = "https://" + (urllib.parse.urlparse(m["url"]).netloc or "civitai.com")
-        result = results.setdefault(m["id"], {})
-        model_id = m.get("model_id")
-        if not model_id:
-            code, _h, raw = _web(base + "/api/v1/model-versions/%s" % version, token=token)
-            if code != 200:
-                continue
-            model_id = json.loads(raw).get("modelId")
-            result.update(model_id=model_id, version_id=version)
-        code, _h, raw = _web(base + "/api/v1/models/%s" % model_id, token=token)
-        if code != 200:
-            continue
-        checked += 1
-        versions = json.loads(raw).get("modelVersions") or []
-        newest = versions[0] if versions else None
-        if newest and newest.get("id") and int(newest["id"]) != version and int(newest["id"]) not in known_versions:
-            result["update"] = {"version_id": newest["id"], "name": newest.get("name") or str(newest["id"]),
-                                "link": base + "/models/%s?modelVersionId=%s" % (model_id, newest["id"])}
-            found += 1
-        else:
-            result["update"] = None
+    answers = {}                              # model id -> what Civitai said; applied at the end
+    for m in _models():
+        if m.get("source") == "civitai" and _version_of(m):
+            answer = _civitai_versions(m)
+            if answer:
+                answers[m["id"]] = answer
 
-    def apply(models):
-        for m in models:
-            result = results.get(m["id"]) or {}
-            m.update({k: v for k, v in result.items() if k != "update"})
-            if result.get("update"):
-                m["update"] = result["update"]
-            elif "update" in result:
-                m.pop("update", None)
-    _change_models(apply)
+    def apply(models):                        # to the list as it is now: something may be added or skipped meanwhile
+        asked = [m for m in models if m["id"] in answers]
+        return sum(_note_update(m, models, answers[m["id"]]) for m in asked), any(m.get("skipped") for m in asked)
+    found, skips = _change_models(apply)
+    checked = len(answers)
     print("Models: checked %d Civitai model(s) for updates, %d newer version(s) found." % (checked, found))
-    return ("%d newer version(s) found; see the list." % found) if found else \
-        "Checked %d Civitai model(s): all are the newest version." % checked
+    if found:
+        return "%d newer version(s) found; see the list." % found
+    if skips:
+        return "Checked %d Civitai model(s): nothing newer, apart from the versions you skipped." % checked
+    return "Checked %d Civitai model(s): all are the newest version." % checked
+
+
+def _look_again(model_id):
+    """Ask Civitai about one entry, after a change to its skips. Returns the newer version it shows now ({} when there is
+    none), or None when Civitai gave no usable answer (then the entry stays as it is)."""
+    m = next((x for x in _models() if x["id"] == model_id), None)
+    try:
+        answer = _civitai_versions(m) if m else None
+
+        def apply(models):
+            now = next((x for x in models if x["id"] == model_id), None)
+            if now is None:
+                return {}
+            _note_update(now, models, answer)
+            return now.get("update") or {}
+        return _change_models(apply) if answer else None
+    except (UiError, ValueError, TypeError, AttributeError):       # out of reach, or not the answer SMACLE knows
+        return None
+
+
+def _skip_shown(body):
+    """Skip the version the screen shows for this entry; returns its name. Refused when the list has another one by now."""
+    def change(models):
+        m = next((x for x in models if x["id"] == body.get("id")), None)
+        update = (m or {}).get("update")
+        if not update or str(update["version_id"]) != str(body.get("version")):
+            return None
+        m.setdefault("skipped", []).append({"version_id": update["version_id"], "name": update["name"]})
+        del m["update"]
+        return update["name"]
+    name = _change_models(change)
+    if name is None:
+        raise UiError("The list has changed in the meantime. Nothing was skipped; look at the list and try again.")
+    _replace_offers.pop(body.get("id"), None)
+    return name
+
+
+def ui_models_skip_update(body):
+    """Skip this version (1.1.0, the author, 25 December 2026: a "newer" version is sometimes for another purpose, such as
+    a Turbo or another file format). Hides that one version for this list entry; the next one, if any, shows at once."""
+    name = _skip_shown(body)
+    after = _look_again(body.get("id"))
+    return 'Skipped "%s" for this model.%s' % (name, (
+        ' Civitai did not answer just now; press "Check for updates" later to see whether there is another one.' if after is None
+        else ' There is another newer version: "%s".' % after["name"] if after
+        else " A later new version will still be shown."))
+
+
+def ui_models_skip_all(body):
+    """Skip all (1.1.0, the author, 25 December 2026: one model gave six newer versions, one click each): every version
+    "Skip this version" would show one after the other, with one look at Civitai. Without an answer from Civitai only the
+    version on the screen is skipped, and the message says so."""
+    m = next((x for x in _models() if x["id"] == body.get("id")), None)
+    if not m or not m.get("update") or str(m["update"]["version_id"]) != str(body.get("version")):
+        raise UiError("The list has changed in the meantime. Nothing was skipped; look at the list and try again.")
+    try:
+        answer = _civitai_versions(m)
+
+        def change(models):
+            now = next((x for x in models if x["id"] == m["id"]), None)
+            if now is None:
+                return []
+            newer = [{"version_id": v["id"], "name": v.get("name") or str(v["id"])}
+                     for v in _newer_versions(now, models, answer[1])]
+            if newer:
+                now["skipped"] = (now.get("skipped") or []) + newer
+            _note_update(now, models, answer)
+            return newer
+        skipped = _change_models(change) if answer else None
+    except (UiError, ValueError, TypeError, AttributeError):       # out of reach, or not the answer SMACLE knows
+        skipped = None
+    if skipped is None:
+        return ('Skipped "%s" for this model. Civitai did not answer just now, so any others were not skipped; press "Check '
+                'for updates" later.' % _skip_shown(body))
+    _replace_offers.pop(m["id"], None)
+    if not skipped:
+        return "There is no newer version for this model any more, so there was nothing to skip."
+    return "Skipped %s for this model. A later new version will still be shown." % (
+        '"%s"' % skipped[0]["name"] if len(skipped) == 1 else "%d versions" % len(skipped))
+
+
+def ui_models_unskip(body):
+    """Show again: forget the skipped versions of this entry, and look what Civitai has now."""
+    if not any(_change_models(lambda models: [m.pop("skipped", None) for m in models if m["id"] == body.get("id")])):
+        raise UiError("No version is skipped for this model.")
+    after = _look_again(body.get("id"))
+    if after is None:
+        return 'Nothing is skipped for this model any more. Civitai did not answer just now; press "Check for updates" later.'
+    return "Nothing is skipped for this model any more.%s" % ("" if after else " There is no newer version at the moment.")
+
+
+def _distinct_filename(models, new, old):
+    """1.1.0: the file name a newer version gets in your list. Makers often keep the same file name; in the same folder
+    the two versions would then be one file (the download is refused, and the list calls the new one "on instance").
+    So a name that is in use gets Civitai's version number before the extension; the old file is never overwritten."""
+    def numbered(version):
+        stem, ext = os.path.splitext(new["filename"])
+        return _safe_filename("%s_%s%s" % (stem, version, ext))
+    taken = {_remote_path(m) for m in models} | {_remote_path(r) for m in models for r in m.get("replaces") or []}
+    path = lambda name: _remote_path(dict(new, filename=name))
+    # the old one has a number itself: the plain name may still be on an instance, as the version before it
+    if path(new["filename"]) not in taken and old.get("filename") != numbered(_version_of(old)):
+        return new["filename"]
+    name, again = numbered(_version_of(new)), 2
+    while path(name) in taken:
+        name, again = numbered("%s_%d" % (_version_of(new), again)), again + 1
+    return name
 
 
 def ui_models_take_update(body):
@@ -5417,20 +5561,281 @@ def ui_models_take_update(body):
     if not listed:
         raise UiError("No update for this model.")
     new = resolve_model(listed["update"]["link"])
+    on_civitai = new["filename"]
 
     def apply(models):
         old = next((m for m in models if m["id"] == listed["id"]), None)
-        if old is not None:
-            new["category"] = old["category"]
-            old["selected"] = False
-            old.pop("update", None)
-            models.insert(models.index(old) + 1, new)
-        return old
-    old = _change_models(apply)
+        if old is None:
+            return None, False
+        old.pop("update", None)
+        if any(_same_download(m) == _same_download(new) for m in models):
+            return old, False
+        new["category"] = old["category"]
+        new["filename"] = _distinct_filename(models, new, old)
+        if old.get("skipped"):
+            new["skipped"] = [dict(v) for v in old["skipped"]]     # so a skipped Turbo does not come back on this one
+        old["selected"] = False
+        models.insert(models.index(old) + 1, new)
+        return old, True
+    old, added = _change_models(apply)
     if old is None:
         raise UiError("That model is no longer in your list.")
+    if not added:
+        return "That newer version is already in your list."
     print("Models: added the newer version %s next to %s." % (new["filename"], old["filename"]))
-    return "Newer version added and ticked: %s. The old one stays in your list (unticked)." % new["filename"]
+    return "Newer version added and ticked: %s. The old one stays in your list (unticked).%s" % (
+        new["filename"], "" if new["filename"] == on_civitai else
+        " On Civitai its file is called %s, but that name is already in use, so SMACLE added the version number." % on_civitai)
+
+
+# Replace (1.1.0, the author, 25 December 2026): the newer version takes the old entry's place in the list and in every
+# set. First a look (ui_models_replace_look, changes nothing), then the user's own click (ui_models_replace). Nothing is
+# downloaded by it. With the tick box on, the new entry carries "replaces": a list of {"category", "filename"} of old
+# files to delete; it is in settings.json, so it survives a restart. _finish_replace deletes such a file once the new one
+# is completely on an instance, there only, and then takes it off the list.
+MAIN_FILE_TYPES = ("Model", "Pruned Model", "Diffusion Model", "UNet")    # Civitai's file types for a model's own weights
+SAME_KIND = {"LyCORIS": "Lora", "DiffusionModels": "StableDiffusion"}
+_replace_offers = {}            # id of the old entry -> the new entry as shown in the dialog
+_replace_busy = threading.Lock()                       # one clean-up at a time
+_replace_told = set()                                  # log lines said once per run
+_late_replaces = {"lock": threading.Lock(), "busy": False}
+
+
+def _kind(category):
+    return SAME_KIND.get(category, category)
+
+
+def _listed_file(m):
+    """What Civitai says about the version of a list entry: (its file or None when not found, True when that is the
+    version's main file, the version's base model). Asked now; nothing is kept."""
+    host, version = (urllib.parse.urlparse(m.get("url") or "").hostname or ""), _version_of(m)
+    if not version or not _is_site(host, CIVITAI_SITES):
+        return None, False, None
+    try:
+        code, _h, raw = _web("https://%s/api/v1/model-versions/%s" % (host, version), token=_token("civitai"))
+        info = json.loads(raw) if code == 200 else {}
+    except (UiError, ValueError):
+        info = {}
+    files = info.get("files") or []
+    file_id = (urllib.parse.parse_qs(urllib.parse.urlparse(m["url"]).query).get("fileId") or [None])[0]
+    base_name = lambda name: _safe_filename(name).rsplit("/", 1)[-1]
+    digest = lambda f: ((f.get("hashes") or {}).get("SHA256") or "").lower()
+    found = next((f for f in files if file_id and str(f.get("id")) == file_id), None) or \
+        next((f for f in files if m.get("sha256") and digest(f) == m["sha256"].lower()), None) or \
+        next((f for f in files if base_name(f.get("name")) == base_name(m.get("filename"))), None)
+    if found is None and len(files) == 1:
+        found = files[0]
+    main = next((f for f in files if f.get("primary")), files[0] if files else None)
+    return found, found is not None and found is main, info.get("baseModel")
+
+
+def _replace_kinds(old, new, found, is_main):
+    """Whether the new file is another kind than the old entry's: (a reason to refuse or None, a warning or None). A list
+    entry can be an extra file of a version (a VAE or text encoder next to the checkpoint), and the newer version's link
+    gives that version's main file, so such an entry must not become the checkpoint. "new" still has Civitai's type."""
+    was, now = _kind(old.get("category")), _kind(new.get("category"))
+    group = lambda t: "main" if t in MAIN_FILE_TYPES else t
+    other_type = bool(found and found.get("type") and new.get("file_type")
+                      and group(found["type"]) != group(new["file_type"]))
+    by_name = lambda name: _kind_by_name(re.sub(r"(?i)(baked|no|with|incl)[-_ ]?vae|vae[-_ ]?(fix|baked|incl)", "", name))
+    other_name = was == "StableDiffusion" and by_name(old["filename"]) != by_name(new["filename"])
+    if other_type or (was != now and (not is_main or was in ("VAE", "ClipVision"))) or (other_name and not is_main):
+        return ("This entry looks like an extra file that belongs to a model (such as a VAE or a text encoder), and the "
+                "newer version offers another kind of file. So SMACLE does not replace it, and nothing was changed. If you "
+                "want a newer file, add it with its own link."), None
+    ext = lambda name: os.path.splitext(name)[1].lower().lstrip(".")
+    sizes = sorted((old.get("size") or 0, new.get("size") or 0))
+    if was != now:
+        why = "Civitai lists it as %s, and yours is %s" % (new.get("category"), old.get("category"))
+    elif other_name:
+        why = "going by the file names"
+    elif ext(old["filename"]) != ext(new["filename"]):
+        why = "yours is a .%s file, the new one is .%s" % (ext(old["filename"]), ext(new["filename"]))
+    elif sizes[0] and sizes[1] > 3 * sizes[0]:
+        why = "it is much %s" % ("bigger" if new["size"] > old["size"] else "smaller")
+    else:
+        return None, None
+    return None, "The new file may be a different kind of file than the old one (%s)." % why
+
+
+def _replace_target(body):
+    old = next((m for m in _models() if m["id"] == body.get("id")), None)
+    if not old or not old.get("update"):
+        raise UiError('No newer version is known for this model. Press "Check for updates" first.')
+    job = _dl["jobs"].get(old["id"])
+    if job and job["status"] in ("queued", "downloading"):
+        raise UiError("This model is being downloaded or waiting for it. Let it finish or cancel it first, then replace it.")
+    return old
+
+
+def ui_models_replace_look(body):
+    """What Replace would do, for the dialog. Changes nothing."""
+    old = _replace_target(body)
+    new = resolve_model(old["update"]["link"])
+    if any(_same_download(m) == _same_download(new) for m in _models()):
+        raise UiError("The newer version is already in your list. If you no longer need the old one, remove it from the "
+                      "list with the \u00d7.")
+    found, is_main, base = _listed_file(old)
+    refusal, kind_warning = _replace_kinds(old, new, found, is_main)
+    if refusal:
+        raise UiError(refusal)
+    settings, on_civitai = load_settings(), new["filename"]
+    new["category"] = old["category"]
+    new["filename"] = _distinct_filename(settings.get("models") or [], new, old)
+    _replace_offers[old["id"]] = new
+    old_base, new_base = old.get("base") or base or "", new.get("base") or ""
+    return {"id": old["id"], "version": new["version_id"],
+            "old": {"name": old.get("name") or old["filename"], "file": old["filename"], "size": old.get("size") or 0, "base": old_base},
+            "new": {"name": new["name"], "file": new["filename"], "size": new["size"], "base": new_base, "page": model_page(new)},
+            "other_base": bool(old_base and new_base and old_base.lower() != new_base.lower()),
+            "kind_warning": kind_warning, "early": bool(new.get("early")),
+            "civitai_file": on_civitai if on_civitai != new["filename"] else None,
+            "waiting": [r["filename"] for r in old.get("replaces") or []],
+            "sets": [s["name"] for s in settings.get("model_sets") or [] if old["id"] in s["ids"]]}
+
+
+def ui_models_replace(body):
+    """The user's click in the dialog: exactly the version shown there takes the old entry's place."""
+    old_id = _replace_target(body)["id"]
+    offer = _replace_offers.get(old_id)
+    if not offer or str(offer["version_id"]) != str(body.get("version")):
+        raise UiError("Click Replace again: SMACLE no longer has the details it showed you. Nothing was changed.")
+    delete_old = body.get("delete_old") is True
+    with changing_settings() as settings:
+        models = settings.setdefault("models", [])
+        old = next((m for m in models if m["id"] == old_id), None)
+        if old is None:
+            raise UiError("That model is no longer in your list.")
+        new = dict(offer, category=old["category"], selected=True)
+        if any(_same_download(m) == _same_download(new) for m in models) or \
+                _remote_path(new) in {_remote_path(m) for m in models}:
+            raise UiError("Your list has changed in the meantime. Nothing was replaced; click Replace again.")
+        waiting = list(old.get("replaces") or [])       # an older file the user already wanted gone goes along
+        if delete_old:
+            waiting.append({"category": old["category"], "filename": old["filename"]})
+        if waiting:
+            new["replaces"] = waiting
+        if old.get("skipped"):
+            new["skipped"] = old["skipped"]
+        models[models.index(old)] = new
+        for s in settings.get("model_sets") or []:
+            s["ids"] = [new["id"] if i == old_id else i for i in s["ids"]]
+    _replace_offers.pop(old_id, None)
+    print("Models: %s takes the place of %s in the list.%s" % (new["filename"], old["filename"],
+          " The old file is to be deleted once the new one is on an instance." if delete_old else ""))
+    return {"id": new["id"], "text": '%s has taken the old one\'s place and is ticked. Nothing is downloaded yet: press '
+                                     '"Download selected to instance" when you are ready.' % new["filename"]}
+
+
+def ui_models_replace_keep(body):
+    """The user changed their mind: the old file may stay on the instance."""
+    def change(models):
+        return [m.pop("replaces", None) for m in models if m["id"] == body.get("id")]
+    if not any(_change_models(change)):
+        raise UiError("No old file is waiting to be deleted for this model.")
+    return "The old file stays on the instance."
+
+
+def _tell_once(key, text):
+    if key not in _replace_told:
+        _replace_told.add(key)
+        print(text, flush=True)
+
+
+def _finish_replace(iid, model_id, compared, downloaded):
+    """The new file of a Replace is on instance iid: delete the old file there, if the user ticked that. compared: its
+    fingerprint matched Civitai's; downloaded: SMACLE saw this download end well (otherwise its size has to fit). The
+    old file stays when anything is unclear. An answer ends it; without one it is tried again at the next look
+    (ui_models_check). Never fails a download."""
+    q, deleted = shlex.quote, False
+    try:
+        with _replace_busy:
+            m = next((x for x in _models() if x["id"] == model_id), None)
+            for r in list((m or {}).get("replaces") or []):
+                models = _models()                     # as it is now: the user may have changed something meanwhile
+                m = next((x for x in models if x["id"] == model_id), None)
+                if not m or r not in (m.get("replaces") or []):
+                    continue
+                old, target = _remote_path(r), _remote_path(m)
+                if check_downloads_wanted() and m.get("source") == "civitai" and not compared:
+                    _tell_once((iid, model_id, "unchecked"), "Models: %s stays on instance %s for now: %s could not be checked "
+                               "against Civitai's fingerprint." % (r["filename"], iid, m["filename"]))
+                    return deleted
+                kept = ("%s turned out to be another kind of file" % m["filename"] if _kind(m["category"]) != _kind(r["category"])
+                        else "another model in your list uses it" if any(_remote_path(x) == old for x in models) else None)
+                if not kept:
+                    want = 0 if compared or downloaded else m.get("size") or 0       # Civitai gives it in KB: 2 KB of slack
+                    code, out = _remote_try(iid, (
+                        "N=%s; O=%s; W=%d; [ -s \"$N\" ] || { echo NONEW; exit 0; }; S=$(stat -Lc %%s \"$N\"); "
+                        "if [ $W -gt 0 ] && { [ $S -lt $((W-2048)) ] || [ $S -gt $((W+2048)) ]; }; then echo OTHERSIZE; exit 0; fi; "
+                        "[ -e \"$O\" ] || [ -L \"$O\" ] || { echo GONE; exit 0; }; "
+                        # every name that leads to the old file: with more than its own (a link SMACLE made), it stays
+                        "F=$(find -L %s -samefile \"$O\" 2>/dev/null); [ \"$F\" = \"$O\" ] || { echo SHARED; exit 0; }; "
+                        "rm -f -- \"$O\" && [ ! -e \"$O\" ] && echo DELETED") % (q(target), q(old), want, q(MODELS_ROOT)), timeout=120)
+                    said = _last_line(out, lambda l: l in ("NONEW", "OTHERSIZE", "GONE", "SHARED", "DELETED"))
+                    if said == "DELETED":
+                        deleted = True
+                        print("Models: deleted the old file %s from instance %s, now that %s is there (you ticked that at Replace)."
+                              % (r["filename"], iid, m["filename"]), flush=True)
+                    elif said == "GONE":
+                        print("Models: the old file %s was not on instance %s; nothing to delete." % (r["filename"], iid), flush=True)
+                    elif said == "SHARED":
+                        kept = "another file there is a link to it"
+                    else:
+                        _tell_once((iid, model_id, said), "Models: %s stays on instance %s for now: SMACLE could not make sure "
+                                   "that %s is completely there." % (r["filename"], iid, m["filename"]))
+                        return deleted
+                if kept:
+                    print("Models: the old file %s stays on instance %s: %s." % (r["filename"], iid, kept), flush=True)
+
+                def done(models, r=r):
+                    for x in models:
+                        if x["id"] == model_id and r in (x.get("replaces") or []):
+                            x["replaces"].remove(r)
+                            if not x["replaces"]:
+                                del x["replaces"]
+                _change_models(done)
+    except (Exception, SystemExit):                    # no answer from the instance: it stays on the list
+        _tell_once((iid, model_id, "silent"), "Models: the old file of a replaced model could not be deleted from instance "
+                   "%s just now; SMACLE tries again at its next look there." % iid)
+    return deleted
+
+
+def _finish_late_replaces(iid, ids):
+    """New files of a Replace that are on the instance without a download SMACLE saw end (SMACLE was closed meanwhile, the
+    file was there already, or the instance did not answer): compared with Civitai's fingerprint first, always, because
+    the old file is deleted after it. Runs in the background."""
+    deleted = False
+    try:
+        for m in [m for m in _models() if m["id"] in ids and m.get("replaces")]:
+            if (iid, m["id"], "other") in _replace_told:
+                continue
+            compared = False
+            try:
+                expected = _expected_sha256(m)
+            except (UiError, ValueError):
+                expected = None
+            if expected:
+                outcome = _fingerprint_check({"id": m["id"], "instance": iid}, m, _remote_path(m), expected)
+                if not outcome or outcome[0] != "ALREADY":
+                    _replace_told.add((iid, m["id"], "other"))       # not the new file, or unreadable: the old one stays
+                    continue
+                compared = True
+            if m["filename"].lower().endswith(".safetensors"):
+                code, out = _remote_try(iid, sniff_command(_remote_path(m)), timeout=60)
+                kind = _last_line(out, lambda l: l.startswith("KIND=")).replace("KIND=", "")
+                if kind in SNIFF_KINDS and kind != _kind(m["category"]):
+                    _replace_told.add((iid, m["id"], "other"))
+                    print("Models: %s looks like another kind of file (%s), so the old file stays on instance %s."
+                          % (m["filename"], kind, iid), flush=True)
+                    continue
+            deleted = _finish_replace(iid, m["id"], compared, False) or deleted
+        if deleted:
+            ui_models_check()                          # the free space has changed
+    except (Exception, SystemExit):
+        pass                                           # no answer: the next look tries again
+    finally:
+        _late_replaces["busy"] = False
 
 
 def models_export_text():
@@ -5713,6 +6118,15 @@ def ui_models_check():
         _dl["present"] = {iid: {line[4:].strip() for line in out.splitlines() if line.startswith("HAVE")}}
         free = [line[4:].strip() for line in out.splitlines() if line.startswith("FREE")]
         _dl["free"] = int(free[0]) if free and free[0].isdigit() else None
+        # 1.1.0: a replaced model whose new file is there, while its old file still waits to be deleted
+        late = {m["id"] for m in models if m.get("replaces") and m["id"] in _dl["present"][iid]
+                and not ((_dl["jobs"].get(m["id"]) or {}).get("settling")
+                         or (_dl["jobs"].get(m["id"]) or {}).get("status") in ("queued", "downloading"))}
+    if late:
+        with _late_replaces["lock"]:
+            start, _late_replaces["busy"] = not _late_replaces["busy"], True
+        if start:
+            threading.Thread(target=_finish_late_replaces, args=(iid, late), daemon=True).start()
     return None
 
 
@@ -6132,6 +6546,7 @@ def _check_download(job, m, target):
               flush=True)
         return True
     if digest == expected:
+        job["matched"] = True
         _remember_fingerprint(iid, target, digest, int(size))
         print("Models: %s matches Civitai's fingerprint (checked in %d s)." % (m["filename"], time.time() - began),
               flush=True)
@@ -6247,10 +6662,13 @@ def _download_one(job, m):
             return
     job.update(note=None, retry_at=None)
     if outcome[0] == "ALREADY":
-        job.update(status="done", done=m["size"])
-        if not job.pop("said", False):
+        job.update(status="done", done=m["size"], settling=True)
+        compared = job.pop("said", False)
+        if not compared:
             print("Models: %s is already on instance %s (a file with the same name; not compared by fingerprint, as "
                   "Civitai gave none for it); not downloaded again." % (m["filename"], iid), flush=True)
+        _finish_replace(iid, m["id"], compared, False)
+        job["settling"] = False
         return
     if outcome[0] == "DIFFERENT":
         job.pop("said", None)
@@ -6315,9 +6733,11 @@ def _download_one(job, m):
                            "damaged. It was removed from the instance; download it again.")
                 return
             if exit_[0] == "0":
-                job.update(status="done", done=m["size"] or job["done"])
+                job.update(status="done", done=m["size"] or job["done"], settling=True)
                 print("Models: %s is on instance %s." % (m["filename"], iid))
                 place_model(m, iid)
+                _finish_replace(iid, m["id"], job.pop("matched", False), True)     # after it: the kind is known now
+                job["settling"] = False
             else:
                 log = " ".join(l[3:] for l in out.splitlines() if l.startswith("LOG")).strip()
                 hint = ""
@@ -6724,6 +7144,12 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "models-check": lambda b: ui_models_check(),
     "models-updates": lambda b: ui_models_updates(),
     "models-take-update": lambda b: ui_models_take_update(b),
+    "models-skip-update": lambda b: ui_models_skip_update(b),
+    "models-skip-all": lambda b: ui_models_skip_all(b),
+    "models-unskip": lambda b: ui_models_unskip(b),
+    "models-replace-look": lambda b: ui_models_replace_look(b),
+    "models-replace": lambda b: ui_models_replace(b),
+    "models-replace-keep": lambda b: ui_models_replace_keep(b),
     "models-take-alt": lambda b: ui_models_take_alt(b),
     "models-cancel": lambda b: ui_models_cancel(b),
     "models-stop-all": lambda b: ui_models_stop_all(b),

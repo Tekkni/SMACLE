@@ -25,6 +25,7 @@ python tests/test_bases.py
 python tests/test_preview.py
 python tests/test_checkpoint_settings.py
 python tests/test_kobold.py
+python tests/test_updates.py
 python tests/test_docs.py
 ```
 
@@ -48,6 +49,10 @@ of the console, which files are brought home, and the SSH address.
 (`--host 127.0.0.1`, `--quiet`, never `--remotetunnel` or `--savedatafile`), the pinned download and its SHA256 check, own links, the
 story file (permissions, removal, nothing of its text in any log), Stop and the automatic stop's answers. The real KoboldCpp program
 is never run by the tests.
+
+`test_updates.py` (1.1.0) covers Replace and the Type filter's server side against a simulated instance (a local bash) and a
+stand-in for Civitai: what the dialog shows, sets and names, every case in which the old file is deleted or kept, and
+Skip this version and Skip all.
 
 `test_docs.py` checks the documents mechanically: versions against the changelogs and CLAUDE.md, SOURCE_REFERENCES
 row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's

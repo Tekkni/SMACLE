@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 22 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 25 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -14,8 +14,8 @@ SSH server is gone since 0.65.0 and is never used again (the author, 21 Nov 2026
 and Stability Matrix on the user's own PC, which is to recognise SMACLE as `IsInferenceCompatible`, make it
 unnecessary). Do not build anything for it or assume it.
 
-- `smacle.py`: everything except the screen's pages and the KoboldCpp part (about 7.7k lines), Python standard library only. Serves its screen on 127.0.0.1:8190.
-  `smacle_pages.py` (0.98.3, about 3.3k lines): the five HTML pages as text constants, no logic; `smacle.py` imports them.
+- `smacle.py`: everything except the screen's pages and the KoboldCpp part (about 8.1k lines), Python standard library only. Serves its screen on 127.0.0.1:8190.
+  `smacle_pages.py` (0.98.3, about 3.6k lines): the five HTML pages as text constants, no logic; `smacle.py` imports them.
   `smacle_kobold.py` (1.0.0, about 1k lines): KoboldCpp next to ComfyUI (see State); without it SMACLE runs without that section.
   The three files stay together (a copy of `smacle.py` alone stops with an import error).
   Ports: 8189 = tunnel to ComfyUI. On the instance: ComfyUI on 18188, `/workspace/ComfyUI`, log
@@ -161,9 +161,9 @@ The author, 20 December 2026: the rules were formed along the way; if one become
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 22 December 2026
+## State on 25 December 2026
 
-SMACLE 1.0.3 (1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 1.1.0 (1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -178,7 +178,13 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   answers without the chosen flag and is idle (0.96.2, `settle_attention`; since 0.98.1 it also checks the launcher's
   preview method in package mode, one restart for both, and package mode restarts for any node pack that was installed
   or moved: one word `NODESCHANGED` from the prepare script). Not yet seen on a real instance.
-- **Models.** The model list lives on this PC: sets (one default set, ticked by itself on a new instance), a search
+- **Models.** A model with a newer version can be added next to the old one or take its place (**Replace**, 1.1.0: a dialog
+  first; a tick box, off each time, to delete the old file, only after the new one is completely on an instance, there only;
+  an entry that looks like an extra file such as a VAE is refused). **Skip this version** hides one version for one entry,
+  and the next one above the entry's own in Civitai's order shows instead; "Skip all" (with their number) hides that whole
+  row in one click; "Show again" takes it back. "Newer" means listed above the entry's own by Civitai, so another kind of
+  the same model can show as newer (seen with NoobAI's V-Pred versions on an Epsilon-pred entry). A **Type** filter sits next to Show and From.
+  The model list lives on this PC: sets (one default set, ticked by itself on a new instance), a search
   box, Show and From filters, a label for where each model comes from, CLIP Vision as a type. Downloads go in parts
   and fall back to one go when a server ignores parts; the log notes when a part stops and is picked up again.
   Before a Civitai download its SHA256 is compared with what is on the instance (0.72.0): the same file is not
@@ -283,6 +289,12 @@ user's own text was left alone; the calm note for a Z-Image all-in-one file); no
 22 Dec, by the author with 1.0.3 (screenshots of a terminal on the instance; the assistant read `terminal.txt`): the token
 files in `/root/.smacle/` during downloads, and the folder empty after a second Download click while a Civitai download ran
 with nothing behind it (the case 1.0.3 fixes; the click itself is not in the log).
+25 Dec, by the author with 1.1.0 on an RTX PRO 4000 (the assistant read `terminal.txt` and looked at the screen): "Check
+for updates" on his own list (111 Civitai models, 16 newer), the update line with the new version's base model, the Type
+filter's choices, KoboldCpp ready with its tunnel on that card, and the "another base model" warning (his screenshot).
+Later that day, with the real Civitai (his screenshots): "Skip this version" on a NoobAI-XL Epsilon-pred entry, which
+showed the V-Pred versions one by one, with the "Skipped:" line. Then "Skip all" (his word that it works; his
+screenshots show the shortened "Skipped: ... and 3 more" line on a Wan 2.2 LoRA entry).
 Models tried (the author, 22 Nov): mostly Anima models. Since then, by the author: an Illustrious checkpoint in
 Generate (9 Dec, 0.96.1, above; Illustrious XL 1.0 on 13 Dec; a Z-Image Turbo all-in-one file ran on 13 Dec, read in the
 log only); and on 10 Dec, SMACLE version not recorded, MOSS-Image in Generate ("works as it
@@ -291,7 +303,8 @@ should") with MOSS Image_2.5D_sft_pruned_int8_mix, text encoder qwen3.5_9b_int8_
 instance, `te_types`). Other image models are expected to work but were not checked model by model; say so in
 reports.
 
-**Not yet seen on a real instance:** 1.0.0's KoboldCpp build (the pinned download and its SHA256 check, the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); the 1.0.0 wordings of the status line, the Forget buttons and the Scale note on the screen; 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+**Not yet seen on a real instance:** 1.1.0 (the number on "Skip all" and the hover list; Show again used; Replace, above all the delete of the old file on the instance and how long the look
+through `models/` takes there; what the Type filter shows when used; "Visit this link"); 1.0.0's KoboldCpp build (the pinned download and its SHA256 check, the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); the 1.0.0 wordings of the status line, the Forget buttons and the Scale note on the screen; 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.3's LoRAs in the speed line (Scale is seen), and the "is up:" line after
 "Restart ComfyUI"; 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -407,6 +420,16 @@ Nothing here is decided unless it says so; the author picks what comes next.
   not cleaned, so a start image would need its own clean-up (rule 7). Proposed first step, not yet answered: find the
   simplest common Wan 2.2 image-to-video workflow and what the chosen model's page asks for (as in "Text to video in
   Generate" below), then a proposal, then code. How deep (quick try, tested, complete) is his to choose.
+  22 December, later: the assistant proposed a small page of its own (a new `smacle_video.py`: start image, prompts, one
+  high and one low Wan 2.2 14B model, text encoder, VAE, length, size from the image, steps and CFG, default 4 and 1; no
+  LoRAs, preview or Compare in the first version; the start image over the SSH connection, removed afterwards; size L).
+  **Postponed by the author** (the running instance is too expensive); plan and depth not yet agreed. Read, not run:
+  SOURCE_REFERENCES 107 to 109.
+- Longer videos, clip by clip (22 December, the author; "stitching"): choose x3 or x4; each clip waits for the user's OK
+  before "next", with the prompt open to change. Semi-automatic, never by itself. The assistant's idea, not tried: the
+  last frame of an accepted clip is the next start image, and the clips are joined at the end (SOURCE_REFERENCES 109).
+  To think over: colour and quality drifting from clip to clip, motion jumping at a seam (only one frame is passed on),
+  the doubled frame there, redoing a clip, and keeping as little as possible on the instance (rule 7).
 - Upscaling an image afterwards (hires fix is in since 0.82.0; "tiled VAE is clearly not needed", the author, 2 Dec).
 
 **Models and Civitai**
@@ -421,7 +444,16 @@ Nothing here is decided unless it says so; the author picks what comes next.
   good quality (the median, not the newest extreme), then a switch between text to image and text to video (image to
   video later), then a ready-made "download these for a good start" list.
 - Parked deep: a language model that reads web pages for recommendations or trends; it would never see a prompt.
-
+- UX/UI: Civitai does not show the resources of a SMACLE image (25 December, the author: "park"; seen by him, not
+  reproduced by the assistant). Read in `a1111_parameters`, not run: the "parameters" text names the checkpoint by file
+  name only, with no model hash, no list of the LoRAs from the LoRAs card and no "Civitai resources". The missing model
+  hash is deliberate (Inference does not fall back to the name when it cannot find a hash, see the comment above
+  `SM_SAMPLER_NAMES`), so adding one needs that checked too. Suspicion, not checked: this is why Civitai finds nothing.
+  First step: look up what Civitai reads on upload. Nothing built.
+- Left over after Replace and the Type filter (1.1.0, built 25 December): "Add newer version" on an entry that is an extra
+  file (a VAE, say) still adds the checkpoint under that type; after Replace without the tick the old file has no list entry,
+  so no "Delete on instance" button; "the newest version" is the first in Civitai's list, the maker's order, not surely the
+  most recent (SOURCE_REFERENCES 113). None decided.
 **Instance and costs**
 - A ranking of instances by speed (6 Dec; the log line per image is in since 0.91.0): one fixed benchmark, kept on
   this PC only (a CSV), with from Vast.ai the GPU, VRAM, TFLOPS, PCIe GB/s, disk MB/s, internet, price and country,
@@ -532,6 +564,14 @@ Nothing here is decided unless it says so; the author picks what comes next.
   No dependencies besides the standard library, as before.
 
 **Screens and testing**
+- UX/UI: warn when KoboldCpp starts on a full GPU (23 December, the author: "park it"). KoboldCpp fits its layers to the
+  GPU memory that is free at the moment it starts (`--gpulayers` default -1, autofit; read in its source, see
+  `smacle_kobold.py`). Seen once on an RTX 3090: started while a BF16 MOSS job was running, the chat was very slow;
+  restarting ComfyUI alone did not help; after Stop and Start of KoboldCpp it was fast (the author's word; the log has
+  the stop and the new start). That the layers ran on the CPU is the assistant's reading, not checked in KoboldCpp's
+  own log. Idea: say it on the KoboldCpp card before or after Start (ComfyUI is holding memory; Stop and Start again if
+  the chat crawls), in plain words, and perhaps show how many layers went to the GPU. Only tell: SMACLE stops or
+  restarts nothing by itself. Nothing built.
 - A long list of models (12 Dec, the author, "we'll see later"): with thousands of models on the instance, the Compare
   lists (and "Tips for:") could filter on the most used or the most recent; not needed with a normal number.
 - An advanced UI/UX configurator for the main screen (28 Nov), under the Advanced heading.
@@ -655,7 +695,7 @@ included; none needs picking up at once.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py`, `test_updates.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all

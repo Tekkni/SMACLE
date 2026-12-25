@@ -7,6 +7,62 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.1.0 - 25 December 2026
+- New: **Replace**, next to "Add newer version" on a model that has a newer version on Civitai. A dialog first shows the
+  old and the new version side by side (version, file, size, base model), warns when the new one is for another base model
+  or looks like another kind of file, and says which sets it takes over. **Replace** then puts the new version in the old
+  one's place in your list and in every set, ticked. Nothing is downloaded by it.
+  - A tick box in that dialog, **off each time**: "Also delete the old file from the instance". The old file is deleted
+    only after the new one is completely there (the download ended well, or a file that was there already matches
+    Civitai's fingerprint; where Civitai gives no fingerprint, its size must fit). It happens once, on the instance where
+    the new file arrives. It stays when the download fails or is stopped, when another entry in the list uses it, when
+    another file there is a link to it, when the new file turns out to be another kind, or, with the fingerprint check
+    switched on, when that check could not be done. "Keep the old file" on the row takes the wish back.
+  - An entry that looks like an extra file of a version (a VAE or text encoder next to a checkpoint) is not replaced,
+    with a message: the newer version's link gives the checkpoint.
+- New: **Skip this version**, for a "newer" version that is meant for something else (a Turbo, another file format or
+  another base model). It hides that one version for that entry only. SMACLE then shows the next one above yours in
+  Civitai's list, if there is one; a later new version still shows. A grey line "Skipped: ... Show again" takes it back.
+  Skips go along to the new entry on Replace and "Add newer version". The exported list does not hold them, so on another
+  PC the version shows again.
+- New: **Skip all**, beside it, for a model with a row of versions you do not want: one click hides every version that
+  "Skip this version" would show one after the other, with one look at Civitai. The button says how many, for example
+  "Skip all (6)", and is not there when it is only one; "Show again" takes them all back. A version put on Civitai after
+  your last check is hidden too if it stands in that row at the moment of the click. When Civitai does not answer, only
+  the version on the screen is skipped, and SMACLE says so. A "Skipped" line with more than four names shows three and
+  "and N more", with the whole list when you hover over it.
+- New: a **Type** filter next to Show and From (only the types that are in your list; not remembered). Select all and
+  Deselect all work on what is shown, as with the other filters.
+- New: the update line names the new version's base model, with a warning when yours is another one.
+- Fixed: a newer version whose file has the same name as the old one could not be told apart on the instance (the download
+  was refused as another file under the same name, and the list showed the new entry as already there). "Add newer version"
+  and Replace now add Civitai's version number to a name that is in use, and say so. "Add newer version" also no longer
+  adds a version that is already in your list.
+- New: **Visit this link** on the KoboldCpp card, for a saved Hugging Face link of your own: it opens the model's page in a
+  new tab. Nothing is downloaded.
+- Still open: "Add newer version" on an entry that is an extra file (a VAE, say) still adds the checkpoint under that type,
+  as before. After Replace without the tick box the old file has no entry in the list any more, so there is no "Delete on
+  instance" button for it.
+- Tested: 104 checks in the new `tests/test_updates.py` (the unchanged 1.0.3 passed 1 and failed 7 of them before it
+  stopped) and new checks in `tests/test_kobold.py` (46 in all); 838 checks in the whole suite. The screens were looked at
+  in a headless browser with made-up models. The checks are simulated only: the instance was a local shell and Civitai a stand-in.
+  **They do not cover a real instance, the real Civitai or Windows**; what the author has seen is below. That the old file
+  is really deleted over the SSH connection, and how long the look through `models/` takes there, is for him to see.
+
+- Seen on a real instance (25 December, the author, 1.1.0 running on an RTX PRO 4000; the assistant read `terminal.txt`
+  and looked at the screen): the "is up:" line with "SMACLE 1.1.0" and the three file parts; "Check for updates" on his
+  own list (111 Civitai models, 16 newer versions); the update line with the new version's base model ("Turbo v1 for
+  Anima", after that check; a notice kept from 1.0.3 had no base model until it); the Type filter's choices; KoboldCpp
+  ready, with its tunnel, on that card. Later the same
+  evening (the author's screenshot): the "another base model" warning on an update line (a newer version for MiniMax H3
+  on an entry for Wan Video 2.2 I2V-A14B). Then, with the real Civitai (the author's screenshots): **Skip this
+  version** on NoobAI-XL Epsilon-pred 1.1, which showed the V-Pred versions one by one (after five skips "V-Pred-0.5"),
+  with the grey "Skipped: ..." line and its "Show again" button. That row is why "Skip all" was added the same evening.
+  After "Skip all" was built, the author: it works. His screenshots show a Wan 2.2 LoRA entry with six skipped versions
+  on the short "Skipped: ... and 3 more" line, "Turbo v1" skipped on an Anima checkpoint, and a plain "Skip all" (no
+  number) on a notice from before the number existed. Not seen: the number on the button, the hover list, "Show again"
+  used, Replace itself, the delete of an old file, the filtering, "Visit this link".
+
 ## 1.0.3 - 21 December 2026
 - Fixed: the token files could stay on the rented instance (A1 of the read-through of 20 December, rule 1). Before a
   download that needs a Civitai or Hugging Face token, SMACLE puts `civitai.hdr` and `hf.hdr` on the instance and takes
