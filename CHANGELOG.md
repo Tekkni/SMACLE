@@ -301,8 +301,9 @@ Eight small fixes, most of them from the read-through of 20 December.
 - Seen (25 December, the assistant on the author's screen with his permission, SMACLE 1.1.2 on an RTX 5080): a story file
   of 1.9 MB (made-up filler text) was put on the instance, KoboldCpp started, and KoboldAI Lite showed the text to its
   last line. Not seen: that the file is gone from the instance afterwards, or whether Lite takes sampler settings out of
-  a story file. The chat column in Generate appeared at 1800 px with its "Hide chat" button, but stayed empty inside in
-  the desktop app's browser pane; why is not established.
+  a story file. The chat column in
+  Generate: seen by the author in his own browser on a wide window (his screenshot), with the story in it. In the desktop
+  app's browser pane the column appeared but stayed empty inside; why is not established.
 
 ## 0.99.2 - 13 December 2026
 - Changed (the author, 13 December, after his own recording and the assistant's test in the browser pane, where the
