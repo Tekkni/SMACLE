@@ -232,7 +232,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   of model only updates the card's line ("we change nothing, we notify"). The buttons say what they forget ("Forget (this
   model)"). A Scale that is not x1.00 is said plainly under the size and in the Model card, with the real size; the warning
   about repeated figures starts at x1.5; nothing is reset when the model changes (1.0.0). Seen only in the assistant's own
-  browser-pane test on 13 Dec; of the 1.0.0 wordings only the Scale warning is seen on the screen (25 Dec).
+  browser-pane test on 13 Dec; of the 1.0.0 wordings the Scale warning is seen on the screen (25 Dec), and the status line and the Forget buttons by
+  the author's word (25 Dec, as far as he recalls; no screenshot).
 - **KoboldCpp** (1.0.0, `smacle_kobold.py`; from the author's side track of 14 to 18 Dec, tried by him in a separate copy).
   A card in the main screen ("KoboldCpp: chat with a language model"): an instance, a model (four in `PRESETS` or a direct
   https link to one .gguf, remembered on this PC), a context size, an optional story file, Start and Stop. On the instance
@@ -311,7 +312,7 @@ download finishing and KoboldCpp ready (which in the code means the SHA256 check
 "ComfyUI restarted" followed by a new "is up:" line; and speed lines that name the number of LoRAs (0.96.3).
 
 **Not yet seen on a real instance:** 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the number on "Skip all" and the hover list; Show again used; Replace, above all the delete of the old file on the instance and how long the look
-through `models/` takes there; what the Type filter shows when used; "Visit this link"); 1.0.0's KoboldCpp build (the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); the 1.0.0 wordings of the status line and the Forget buttons on the screen (the Scale warning at x1.50 is seen, 25 Dec); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
+through `models/` takes there; what the Type filter shows when used; "Visit this link"); 1.0.0's KoboldCpp build (the story file and whether Lite takes sampler settings out of it or accepts a loose card, the card and the chat column in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
 pytorch to sage after RES4LYF and ComfyUI-GGUF were installed, with no log line about an attention restart, so the
@@ -688,13 +689,13 @@ included; none needs picking up at once.
   recommendation (the tick is his opt-in, only SMACLE's own recognised block goes, never his text) and done in 0.99.2 (`qpFill`'s
   `known`); tested in node only, not yet seen on the screen. Known side effect, from the code, not tried: text typed letter for
   letter like a shipped block, followed by an empty line, is also taken for SMACLE's block.
-- Done in 1.0.0 (not yet seen on the screen): the status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
+- Done in 1.0.0 (seen by the author's word, 25 Dec, as far as he recalls): the status line contradicts itself when a model without advice only takes a block out (13 Dec, the author, seen with 0.99.2 on
   his screen, MOSS Image after NoobAI, both boxes then empty): "Advised quality prompts for MOSS Image: nothing to fill in. Took the
   advised block of NoobAI out of the prompt (your own text stays). Took ...". The first sentence is `qpApply`'s fallback when `done`
   is empty; with `took` filled it should be left out (an "advised ... for <model>:" lead-in only where something was filled in or
   there is nothing to do at all). "(your own text stays)" also reads oddly when the box ended up empty. A small wording fix for
   the next version, not made yet.
-- Done in 1.0.0 (not yet seen on the screen), and versioned: Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
+- Done in 1.0.0 (the Forget buttons seen by the author's word, 25 Dec, as far as he recalls), and versioned: Custom checkpoint settings (13 Dec, the assistant's own test in the browser pane, built in `096fca9` and `045b138`, not yet
   documented as a version): when a model has a saved entry and its type has one too, the card shows "Apply (this model)  Forget
   Apply (Anima)  Forget", two buttons that both say only "Forget". Better: "Forget (this model)" and "Forget (Anima)", like Apply.
   The same for the long grey note under the buttons, which repeats what the line above says.
