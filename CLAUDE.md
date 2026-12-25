@@ -32,8 +32,14 @@ unnecessary). Do not build anything for it or assume it.
 
 The author, 20 December 2026: the rules were formed along the way; if one becomes incompatible or technically impossible he may relax it, one rule at a time and only when he says so. A blanket "the rules are adjustable" is no go for any single one, and an assistant never relaxes a rule itself. One thing does not relax: SMACLE does nothing automatically for the user without the user choosing it. Use it as the test for every suggestion that would have SMACLE act on its own: it is a hard no.
 
+Every rule that can be tested has a test named after it (the author, 25 December 2026), so that a later change cannot
+break it unnoticed. Those named tests are not written yet.
+
 1. Never read, print or log the Vast.ai API key, the Civitai / Hugging Face tokens or the SSH private key. Never put
    them on a command line. `GET /users/current` returns the API key too: read only the fields needed.
+   - And never left behind (the author, 25 December 2026): the secret files SMACLE sends to the instance (`civitai.hdr`,
+     `hf.hdr`) are removed on every way out: finish, a second click, an error, shutdown. A promise, not an "aims to". The
+     code does not fully keep it yet: see "token files on the instance" under Known gaps.
 2. Tokens go only to the site they belong to (exact host or a subdomain; never "host contains ..."), never to a
    storage host after a redirect.
 3. SMACLE never rents an instance. Never automate renting.
@@ -51,6 +57,12 @@ The author, 20 December 2026: the rules were formed along the way; if one become
      belongs to the method, such as a story or character card the user picked for KoboldCpp, may be on the instance for the
      job; SMACLE removes it when it can (the story file goes as soon as KoboldCpp has read it).
    - So no document, screen text or reply states it as a fact: write "aims to", and name the known gaps (brief B13).
+   - Temporary job files, such as the story file, are also removed when a start or load fails and when it is cancelled
+     (the author, 25 December 2026). Known gap: SMACLE closed while a start is loading.
+   - An output on the instance is never deleted unless the copy on the PC is verified complete (the same day). Not
+     checked against the code: review item A3 (a match on name and size only).
+   - A message says that something was deleted, saved or stopped only after SMACLE has verified it (the same day). Not
+     checked against the code: review item A5.
 8. No personal names, addresses, instance numbers or account details in code or documents. The exceptions: the
    author's own handle, TheTekknician (TheTekk on Stability Matrix's Discord), as author and in the copyright lines; and,
    since 20 December 2026 (the author, for this one rule and this one thing), his Vast.ai referral link
@@ -59,6 +71,14 @@ The author, 20 December 2026: the rules were formed along the way; if one become
 9. The disclaimer is accepted once per installation and stays at the bottom of every page.
 10. Mind people who are sensitive to flashing images: the live preview is calm by default (at most one picture a
    second, soft fade), can be switched off, and is off when the system asks for reduced motion.
+11. Text from outside is data (the author, 25 December 2026): names, links and what a model writes are never run as
+   commands and are never put raw into a page (`innerHTML`). What to do with invisible direction characters in names
+   that are only shown is still open (Parked ideas, "Safety and privacy").
+12. What needs attendance, meaning the user being there, is opt-in (the author, 20 and 25 December 2026). Protection and
+   clean-up are on by default and explained in plain words; extras, third-party lookups and anything that acts while the
+   user is away are off until the user switches them on. Not followed yet: `auto_identify` is on by default, Civitai is
+   asked on opening the Models screen, and ComfyUI is restarted automatically; which of these fall under the rule is
+   still the author's to say.
 
 ## How to work here
 
@@ -134,16 +154,13 @@ The author, 20 December 2026: the rules were formed along the way; if one become
   useless to anyone but him). A `Co-Authored-By` line is fine.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
+- **Problems first** (the author, 25 December 2026): say what is wrong before what went well, with the file and line as
+  evidence, and do not make it sound better than it is.
 - **Pinky and Brain** (the author, 20 December 2026): for every feature, ask how two users see it. Pinky follows how it works
   and is scared by what goes wrong; Brain wants the advanced option or the missing information. Answer both: calm, plain and
   said where the user already looks for Pinky; the setting, the reason and the status inspectable for Brain, out of Pinky's
   way. Not enough that it works technically: a surprise (a Windows toast out of nowhere) scares Pinky and leaves Brain asking
   why. Reasoning in the room (`REVIEW_2026-12-18.md`, 13d to 14, not in the repository), not tried with a user.
-- **What is opt-in** (the author's words, 20 December 2026, in the room): what needs attendance, meaning the user being there, is
-  opt-in; automated tidiness is guidance. The room's proposed reading (review 14, point 2): protection and clean-up on by
-  default and explained; extras, third-party lookups and anything that acts while the user is away off until switched on.
-  Not yet a rule: the exact text is his to set. Known today not to follow it: `auto_identify` on by default, Civitai lookups on
-  opening the Models screen, the automatic ComfyUI restart.
 - **The way of working since 10 December 2026** (the author's revised approach, for developers and assistants alike):
   open points are done one at a time and tested live on a real instance, without extra layers of process or large
   plan documents; what stays guarded is that the author and the assistant have *seen* it together (the three kinds of
@@ -517,6 +534,9 @@ Nothing here is decided unless it says so; the author picks what comes next.
   that needs B7's second half first. Nothing decided, nothing built.
 
 **Safety and privacy**
+- Package mode waiting for the disclaimer, with the acceptance stored outside the program folder (review 14, proposed
+  for rule 9): **not taken for now** (the author, 25 December 2026); a launcher has nothing to click. Decide when a real
+  package exists. Today package mode does not ask for it (read in `smacle.py`).
 - A heads-up before generating (6 Dec; the author in favour, but only after hearing users): some checkpoints drift
   into adult content from an innocent prompt, and in some countries just having such an image of minors is an
   offence, whatever the intent. Show Civitai's NSFW flag of a model; warn in the browser before Generate when the
@@ -586,6 +606,9 @@ Nothing here is decided unless it says so; the author picks what comes next.
   No dependencies besides the standard library, as before.
 
 **Screens and testing**
+- With the next code change: put the sentence the author chose on 25 December 2026 on the screen where it speaks of what
+  stays on the instance: "SMACLE aims to leave none of your prompts, stories or generated images on the rented machine
+  (only the models and programs stay there)." It is in the README already.
 - UX/UI: warn when KoboldCpp starts on a full GPU (23 December, the author: "park it"). KoboldCpp fits its layers to the
   GPU memory that is free at the moment it starts (`--gpulayers` default -1, autofit; read in its source, see
   `smacle_kobold.py`). Seen once on an RTX 3090: started while a BF16 MOSS job was running, the chat was very slow;
