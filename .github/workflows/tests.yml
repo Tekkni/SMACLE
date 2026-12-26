@@ -62,5 +62,7 @@ jobs:
         run: python tests/test_checkpoint_settings.py
       - name: KoboldCpp next to ComfyUI (pinned program, command lines, links, disk space, stopping)
         run: python tests/test_kobold.py
+      - name: Posts about an image (Discord, Tweakers; rule 5, links, smacle-tnet.bat)
+        run: python tests/test_posts.py
       - name: Mechanical checks on the documents
         run: python tests/test_docs.py

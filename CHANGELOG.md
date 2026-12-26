@@ -7,6 +7,25 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.2.0 - 26 December 2026
+A ready-made text about an image, to copy into a Discord or Tweakers message (the author's wish).
+- New: **Discord post** under the shown image in SMACLE Generate. A box shows the text (checkpoint and LoRAs with a
+  link to their model page where this PC knows one, seed, steps, CFG, sampler, size, and what else was used) with a
+  **Copy** button. SMACLE sends nothing and asks nothing online; you paste the text and add the image yourself. A text
+  longer than Discord's 2000 characters comes in parts, each with its own Copy button.
+- New: **Tweakers post**, in the forum's own codes, when SMACLE is started with `smacle-tnet.bat`.
+- Your prompt is in the text only when you tick **Include the prompt**, which is off every time the box opens (the
+  author's exception to rule 5, for these buttons only).
+- Links are built new, only to a Civitai model page or a Hugging Face repository; a stored or pasted address never gets
+  into a post (it can carry a token). An image of a blind comparison gives no post while the names are hidden.
+- To do this, SMACLE keeps the settings and prompts of the last 200 jobs in memory, never on disk (before, only for
+  "Straight to this PC").
+- New text under "Where your images go": SMACLE aims to leave none of your prompts, stories or generated images on
+  the rented machine.
+- Tested: 47 new checks (`tests/test_posts.py`), 973 checks in the whole suite; the box and its Copy button in a
+  headless browser with made-up data. **Never pasted into the real Discord or Tweakers, not run on a real instance or
+  on Windows** (`smacle-tnet.bat` included).
+
 ## 1.1.4 - 26 December 2026
 Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).
 - Fixed, images: an image on the instance is removed only when this PC holds the same content (SHA256). Before, a file

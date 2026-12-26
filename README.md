@@ -131,6 +131,10 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   image still carries its prompt when the settings are saved inside it). With the settings saved inside, an image
   also carries the A1111-style text that Stability Matrix's Inference reads when an image is dropped on it (see
   "SMACLE's images in Stability Matrix's Inference" in the table below).
+- **Discord post** under the shown image: a ready-made text with the models (and a link to their page where SMACLE
+  knows one), seed and settings, to copy into your own message; you add the image yourself. Your prompt is in it only
+  if you tick **Include the prompt**. SMACLE sends nothing. Started with `smacle-tnet.bat`, there is also a **Tweakers
+  post** button, in that forum's codes.
 
 **Stability Matrix's Inference** (package mode; a Stability Matrix package that starts it is for Stability Matrix's
 developers to make, until then there is no ready-made route in this repository): you start the instance in
@@ -143,6 +147,7 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | File | What it is |
 | --- | --- |
 | `smacle.bat` | Double-click to start SMACLE (Windows). |
+| `smacle-tnet.bat` | The same as `smacle.bat`, with the extra button "Tweakers post" in SMACLE Generate. |
 | `smacle.sh` | The same for Linux: double-click it (mark it as executable first); its first start also puts SMACLE in the applications menu. |
 | `smacle.py` | SMACLE itself, standard library only. Its version is `VERSION` near the top, and each release is a git tag (`0.48.0`, ...). |
 | `smacle_pages.py` | The five pages of SMACLE's screen (main screen, SMACLE Generate, the comparison, the logs page and the easter egg) as text, split off from `smacle.py` in 0.98.3. No logic. It must stay next to `smacle.py`. |
@@ -200,6 +205,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Stability Matrix Inference (package mode; seen through the stand-in that was removed in 0.98.0, a real package: not yet) | yes, verified through the stand-in (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December). 13 December: package mode started by hand on a real instance, not by a launcher (start, marked lines, tunnel on the given port, the ready line, the cost line, "Tunnel closed" after Ctrl+C; not seen: Inference connecting, a real launcher) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Evidence in the log (0.96.3): the longer speed line, and one line when ComfyUI is up (its version, attention and preview flags, GPU; SMACLE's version and file fingerprint) | yes, seen (0.96.3, 10 December: the line once ComfyUI is up, and the speed line with encoder type, VAE, upscaler and hires). Scale in the speed line: seen 13 December. LoRAs in the speed line and the line after "Restart ComfyUI": seen in the log, read 25 December |
+| "Discord post" and "Tweakers post" under an image (1.2.0) | not yet seen (tested with made-up data only; never pasted into Discord or Tweakers) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
 | Hires fix in SMACLE Generate (0.82.0) | yes, seen (3 December: 1 pass and 2 passes) |
@@ -228,7 +234,8 @@ exists yet; it was only seen through the stand-in that was removed in 0.98.0); t
 - SMACLE never rents. Renting is done by hand on the Vast.ai website.
 - ComfyUI on the instance is never opened to the internet; everything goes through the SSH tunnel.
 - Keys and tokens are never printed or logged, and are sent only to the site they belong to.
-- What a user types as a prompt is never logged or exported. Nothing is injected into a prompt, and a workflow
+- What a user types as a prompt is never logged or exported; the one exception is the text of a post about an image,
+  and only when you tick "Include the prompt". Nothing is injected into a prompt, and a workflow
   is never changed silently on its way to ComfyUI. SMACLE Generate removes its own finished jobs from ComfyUI's job
   history on the instance, and a tick box ("Forget my prompts when this screen closes") keeps the prompt out of
   SMACLE's settings.

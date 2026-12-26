@@ -31,7 +31,7 @@ the author can.
   with its own remote tunnel).
 - A way to run a command on the instance or on your PC that you did not ask for, for example through a file name,
   a link or an imported list.
-- A prompt that ends up in the log, the notes or an export.
+- A prompt that ends up in the log, the notes or an export (other than the text of a post about an image with "Include the prompt" ticked).
 
 ## What is known and designed on purpose
 

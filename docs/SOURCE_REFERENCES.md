@@ -392,6 +392,13 @@ GitHub's scan may run another version.
 | 116 | `POST /interrupt` accepts a `prompt_id` since commit `464ba1d6140eda6a0173703ac00c69f7fddab6ba` (#9607), first tag v0.3.57 (`b0338e9`); it then interrupts only when that job is running. Without an id, and in v0.3.56 (`4449e14`) with any body, it stops whatever runs. Same contract at `42fcf29`. | `server.py` 730 (v0.3.57), 730-733 (v0.3.56), 1274-1302 (`42fcf29`) |
 | 117 | In a `GET /queue` item, element `[1]` is the prompt_id. | `server.py` 1168-1174 and the `/interrupt` handler (`42fcf29`) |
 
+## Post formats (read 26 December 2026)
+
+| # | Finding | Where |
+|---|---|---|
+| 118 | Gathering of Tweakers codes: `[b]`, `[list]` with `[li]` or `[*]`, `[url=...]` (quoted when the value holds spaces, commas or quotes), `[quote]`, `[norml]` (alias `[plain]`: codes inside are not processed; no short close), `[nosmilies]`, a backslash before a tag stops it, `[~"name"]` notifies a user. Not tried by pasting. | gathering.tweakers.net/forum/faq/ubb, the help page (read by the assistant in the built-in browser); not the forum's code |
+| 119 | A Discord message's content is at most 2000 characters. That the app allows 4000 with Nitro was not looked up. | docs.discord.com/developers/resources/message (a stored copy of 25 December) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

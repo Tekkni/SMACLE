@@ -1,7 +1,7 @@
 # SMACLE - context for an AI assistant
 
 Read this before changing anything. It is the short, shareable version of the author's working notes: the rules,
-the state on 25 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
+the state on 26 December 2026, and the mistakes not to repeat. Details: `docs/DEVELOPER_BRIEF.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
 ## What this is
@@ -48,6 +48,9 @@ break it unnoticed. Those named tests are not written yet.
    prompts may ship. Nothing is injected into a prompt; a workflow is never changed silently in transit. What a user
    switches on to have filled into the visible prompt boxes is not injection (the author, 13 December 2026: there the
    user chooses it): the opt-in advised quality prompts (0.99.0) fill the boxes on the screen only, never at send time.
+   One exception (the author, 26 December 2026): the buttons "Discord post" and "Tweakers post" may show the typed
+   prompt and negative prompt in their text, only with the user's tick "Include the prompt", off each time the box
+   opens. Nothing of it is written, logged or sent by SMACLE. It covers these buttons only.
 6. End users never need a terminal. The command line of the script is for testing only.
 7. Assume good will: a model takes text literally and people make mistakes; an unwanted image is simply deleted.
    - Images stay on the user's PC, as few copies as possible, and nothing is left on the rented machine. That is an aim,
@@ -181,7 +184,8 @@ break it unnoticed. Those named tests are not written yet.
 
 ## State on 26 December 2026
 
-SMACLE 1.1.4 (1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
+SMACLE 1.2.0 (1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
+Generate, a text to copy; 1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
 `docs/DEVELOPER_BRIEF.md`, "History".
@@ -229,6 +233,12 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   The live preview is calm by default (rule 10). Per finished image the log has a speed line (it/s per
   sampling pass, GPU, size, sampler, attention, models; since 0.96.3 also encoder type, VAE, how many LoRAs, upscaler,
   Scale and hires, from a fixed list of settings, `SPEED_KEYS`; never the prompt), and "last image" counts the whole job.
+- **Posts about an image** (1.2.0, in Generate). "Discord post" (Markdown, parts of at most 2000 characters) and, only
+  when started with `smacle-tnet.bat` (`-tnet`), "Tweakers post" (the forum's RML codes) under the shown image. SMACLE
+  sends nothing; the user copies the text and adds the image. The prompt only with the tick (rule 5's exception).
+  Names and links come from the model list and what this PC already identified, never from an online lookup; a link is
+  rebuilt by `post_link`, only a Civitai model page or a Hugging Face repository, never a stored address (rule 1).
+  Settings come from the job in memory (last 200), else from the workflow inside the PNG. Not yet tried for real.
 - **Compare** (in Generate, results on `/compare`). Text encoders (up to 6), checkpoints (up to 12) or both crossed
   (up to 4 x 4, "C2" = checkpoint C with encoder 2); up to 6 prompts (the screen's, ten shipped test prompts in
   `COMPARE_TESTS`, own ones), up to 4 seeds, at most 64 images. Blind by default; a pick per row, tallied (per
@@ -348,7 +358,7 @@ guidance, steps, sampler and seed (the author confirmed both). No LoRA in that l
 `terminal.txt` the same day: SMACLE 1.1.4 up with the released files and Generate jobs running; none of its five fixes
 was tried.
 
-**Not yet seen on a real instance:** 1.1.4 (its five fixes); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+**Not yet seen on a real instance:** 1.2.0 (the post buttons, pasting into Discord and Tweakers, `smacle-tnet.bat`, the new sentence on the screen); 1.1.4 (its five fixes); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -473,6 +483,9 @@ Nothing here is decided unless it says so; the author picks what comes next.
   last frame of an accepted clip is the next start image, and the clips are joined at the end (SOURCE_REFERENCES 109).
   To think over: colour and quality drifting from clip to clip, motion jumping at a seam (only one frame is passed on),
   the doubled frame there, redoing a clip, and keeping as little as possible on the instance (rule 7).
+- Post straight to a Discord channel (26 December, "step B" after the copy buttons of 1.2.0; not built, not decided):
+  through webhooks the user adds, one per channel. A webhook address is a secret (rules 1 and 2), and making one needs
+  the right to manage webhooks on that server.
 - Upscaling an image afterwards (hires fix is in since 0.82.0; "tiled VAE is clearly not needed", the author, 2 Dec).
 
 **Models and Civitai**
@@ -610,9 +623,6 @@ Nothing here is decided unless it says so; the author picks what comes next.
   No dependencies besides the standard library, as before.
 
 **Screens and testing**
-- With the next code change: put the sentence the author chose on 25 December 2026 on the screen where it speaks of what
-  stays on the instance: "SMACLE aims to leave none of your prompts, stories or generated images on the rented machine
-  (only the models and programs stay there)." It is in the README already.
 - UX/UI: warn when KoboldCpp starts on a full GPU (23 December, the author: "park it"). KoboldCpp fits its layers to the
   GPU memory that is free at the moment it starts (`--gpulayers` default -1, autofit; read in its source, see
   `smacle_kobold.py`). Seen once on an RTX 3090: started while a BF16 MOSS job was running, the chat was very slow;
@@ -749,7 +759,7 @@ included; none needs picking up at once.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py`, `test_updates.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py`, `test_updates.py`, `test_posts.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all
