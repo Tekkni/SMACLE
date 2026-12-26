@@ -1,7 +1,9 @@
 """Model and image folders on Vast.ai's ComfyUI template (since 0.49.0; the only kind of instance since 0.65.0).
 The instance is a temporary folder here: its commands run in a local bash, with /workspace/ComfyUI moved into that
 temporary folder."""
+import contextlib
 import hashlib
+import io
 import subprocess
 
 from _helpers import check, finish, fresh_home, load
@@ -92,6 +94,41 @@ sm._collect("p1")
 here = HOME / "home-pictures" / "Text2Img" / "SMACLE_1_00001_.png"
 check(here.is_file() and here.stat().st_size == 300 and not (VAST / "output" / "SMACLE_1_00001_.png").exists(),
       "Generate's image is on this PC and removed from the instance, with automatic bringing-home off")
+
+# 1.1.4: the same for Generate's own images: another picture with that name and size on this PC does not count as this one
+(VAST / "output" / "SMACLE_1_00001_.png").write_bytes(b"NEW" * 100)
+sm._gen["ours"].append("p1")
+sm._collect("p1")
+second = here.with_name("SMACLE_1_00001_ (2).png")
+check(here.read_bytes() == b"IMG" * 100 and second.is_file() and second.read_bytes() == b"NEW" * 100
+      and sm._gen["results"][-1]["path"].endswith("(2).png") and not (VAST / "output" / "SMACLE_1_00001_.png").exists(),
+      "Generate, via the instance: another picture with the same name and size gets a free name, then goes there")
+
+# 1.1.4 (review item A5): "deleted" is said only after a look that nothing is left
+real_run = sm.run_remote
+
+
+def delete_said(run):
+    sm.run_remote = run
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(log):
+            return sm.ui_delete_outputs("v"), None, log.getvalue()
+    except sm.UiError as err:
+        return None, str(err), log.getvalue()
+    finally:
+        sm.run_remote = real_run
+
+
+(VAST / "output" / "x.png").write_bytes(b"X")
+done, error, log = delete_said(lambda iid, cmd, timeout=None: (255, "ssh: connect to host h port 2: Connection refused"))
+check(done is None and "not known" in error and "deleted on" not in log and (VAST / "output" / "x.png").exists(),
+      "no answer over SSH: not called deleted (%r, %r)" % (done or error, log))
+done, error, log = delete_said(lambda iid, cmd, timeout=None: real_run(iid, cmd.replace(" -delete", "")))
+check(done is None and "1 generated file" in error and "deleted on" not in log, "a file that stays: said, with the number (%r)" % (done or error))
+done, error, log = delete_said(lambda iid, cmd, timeout=None: (lambda r: (r[0], r[1] + "Have fun!\n"))(real_run(iid, cmd)))
+check(done and "have been deleted" in done and "deleted on" in log and not (VAST / "output" / "x.png").exists(),
+      "really gone: said so, also with a welcome text after the answer (%r)" % (done or error))
 
 # 0.53.0: bringing home is not a setting any more; straight to this PC is the default; the folder is chosen in Generate
 check(sm.fetch_settings() is True and sm.GEN_DEFAULTS["ws_save"] is True,

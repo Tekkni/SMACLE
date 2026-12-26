@@ -169,6 +169,27 @@ time.sleep(0.5)
 check("SURVIVED" in new.stdout and d.poll() is not None, "new pattern: shell survives, download stopped")
 act = sm.instance_activity("1")
 check(act == (False, False), "idle after the download stopped: %r" % (act,))
+# 1.1.4: an installation SMACLE runs on the instance counts too. The real prepare script, held up in its `git fetch`
+slow = WORK / "slow-git"
+slow.mkdir()
+(slow / "git").write_text("#!/bin/sh\n[ \"$1\" = init ] || sleep 60\n")
+(slow / "git").chmod(0o755)
+(WORK / "template.conf").write_text("")
+sm.set_settings(res4lyf=True)
+script = (sm.vast_prepare_script().replace("/etc/supervisor/conf.d/comfyui.conf", str(WORK / "template.conf"))
+          .replace(sm.COMFY_DIR, str(WORK / "prepare")).replace("/workspace/", str(WORK) + "/"))
+sm.set_settings(res4lyf=False)
+p = subprocess.Popen(["bash", "-c", script], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env=dict(os.environ, PATH=str(slow) + os.pathsep + os.environ["PATH"]))
+time.sleep(0.5)
+act = sm.instance_activity("1")
+check(sm.vast_prepare_script().find(getattr(sm, "PREPARE_MARK", "?")) in range(1, 300),
+      "the word the look goes by stands at the start of the script")
+check(p.poll() is None and act == (True, False), "a node pack being installed counts as activity: %r" % (act,))
+os.killpg(p.pid, 9)
+p.wait()
+act = sm.instance_activity("1")
+check(act == (False, False), "idle once it is over (the look does not find itself): %r" % (act,))
 sm._dl["jobs"]["q"] = {"id": "q", "instance": "1", "status": "queued", "done": 0}
 check(sm.instance_activity("1") == (True, False), "a queued download in SMACLE counts as activity")
 sm._dl["jobs"].clear()
@@ -264,6 +285,15 @@ stops, log, states = auto_stop_run(5, lambda m: BUSY, 60)
 check(stops == [], "a generation running all the time: never stopped (%r)" % stops)
 stops, log, states = auto_stop_run(5, lambda m: NO_SSH, 60)
 check(stops == [], "nothing could be checked over SSH: never stopped (%r)" % stops)
+
+# 1.1.4: an installation with an empty queue is not idle; one that hangs does not keep the instance alive for ever
+stops, log, states = auto_stop_run(5, lambda m: IDLE + ("\nSMACLE_PREP 4711 " if 3 <= m <= 20 else ""), 30)
+check(stops[:1] == [26], "an installation from minute 3 to 20: the 5 idle minutes start after it (%r)" % stops)
+stops, log, states = auto_stop_run(5, lambda m: IDLE + ("\nSMACLE_PREP 4711 " if m >= 3 else ""), 39)
+check(stops == [38] and log.count("may be stuck") == 1,
+      "one that never ends counts for 30 minutes, then this is logged once and the idle time starts (%r, %r)" % (stops, log[:300]))
+stops, log, states = auto_stop_run(5, lambda m: IDLE + "\nSMACLE_PREP 4711" + (" 4800" if m >= 30 else ""), 50)
+check(stops == [], "a new installation next to a stuck one counts by itself (%r)" % stops)
 
 # a restart gets the patience again, however it was restarted
 ONCE = lambda m: IDLE if m < 3 else NOTHING    # noqa: E731  answered before the restart, never after it
@@ -402,6 +432,140 @@ sm._remove_token_headers()
 rms3 = [i for i, c in remote_log if "civitai.hdr" in c and c.startswith("rm")]
 check(rms3 == ["1"] and not sm._hdr["on"], "after a token upload that failed, the clean-up still removes the files: %r" % rms3)
 
+# --- 1.1.4: token files left on the instance are removed on connecting, before Stop and when SMACLE closes ---
+there = WORK / "root-smacle"
+there.mkdir()
+hdrs = [there / "civitai.hdr", there / "hf.hdr"]
+kept = {n: getattr(sm, n) for n in ("run_remote", "remote_cmd", "call", "_token", "start_comfy", "_download_one",
+                                    "_watch_comfy_start", "_settle_attention_for_tunnel", "_close_tunnels_of")}
+order, ssh_works = [], [True]
+
+
+def moved(cmd):
+    return cmd.replace("/root/.smacle", str(there))
+
+
+def there_run(iid, cmd, timeout=None):
+    order.append("rm" if cmd.startswith("rm -f /root/.smacle") else "other")
+    return local(iid, moved(cmd)) if ssh_works[0] else (255, "ssh: connect to host h port 2: Connection refused")
+
+
+def leave_files():
+    for f in hdrs:
+        f.write_text("placeholder\n")
+
+
+def files_there():
+    return [f.name for f in hdrs if f.exists()]
+
+
+sm.run_remote, sm.remote_cmd = there_run, lambda iid, script: ["bash", "-c", moved(script)]
+sm._token = lambda kind: "test-not-a-token"
+sm.call = lambda method, *a, **k: (order.append(a[-1] if isinstance(a[-1], dict) else method), {"success": True})[1]
+sm.start_comfy = lambda iid: "already"
+sm._watch_comfy_start = sm._settle_attention_for_tunnel = lambda iid: None
+sm._close_tunnels_of = lambda iid: None
+new_api = hasattr(sm, "_clear_token_files")
+
+leave_files()                                    # an earlier SMACLE was closed in the middle of a download
+sm._start_comfy_for_tunnel("1")
+check(files_there() == [], "opening the tunnel removes token files an earlier SMACLE left: %r" % files_there())
+leave_files()
+order.clear()
+sm.ui_set_state("1", "stopped")
+check(files_there() == [] and order[-2:] == ["rm", {"state": "stopped"}], "Stop: removed first, then stopped: %r" % order)
+sm.ui_set_state("1", "running")
+
+# a download of this SMACLE that still needs them is left alone on connecting; Stop and closing do not wait for it
+release = threading.Event()
+
+
+def one_waiting(job, m):
+    with sm._hdr["lock"]:
+        if job["instance"] not in sm._hdr["on"]:
+            sm._upload_token_headers(job["instance"])
+    release.wait(20)
+    job["status"] = "done"
+
+
+sm._download_one = one_waiting
+sm._dl["jobs"].clear()
+sm.ui_models_download({"ids": ["a"]})
+time.sleep(0.5)
+sm._start_comfy_for_tunnel("1")
+check(files_there() == ["civitai.hdr", "hf.hdr"], "connecting during a download of this SMACLE leaves its files: %r" % files_there())
+sm.ui_set_state("1", "stopped")
+check(files_there() == [], "Stop in the middle of a download removes them: %r" % files_there())
+try:
+    with sm._hdr["lock"]:
+        sm._upload_token_headers("1")
+    put = True
+except sm.NoAnswer:
+    put = False
+check(not put and files_there() == [], "and the download queue does not put them back while the instance stops: %r" % files_there())
+sm.ui_set_state("1", "running")
+with sm._hdr["lock"]:
+    sm._upload_token_headers("1")
+check(len(files_there()) == 2, "after Start they can be placed again")
+
+
+class Server:
+    """The screen's server, closed at once with Ctrl+C."""
+    def __init__(self, *a):
+        pass
+
+    def serve_forever(self):
+        raise KeyboardInterrupt
+
+    def server_close(self):
+        pass
+
+
+screen = {"_ExclusiveServer": Server, "auto_stop_loop": lambda: None, "auto_fetch_loop": lambda: None,
+          "_drop_twins": lambda: None, "autostart_page": lambda url: url}
+kept.update({n: getattr(sm, n) for n in screen})
+for n, fake in screen.items():
+    setattr(sm, n, fake)
+real_open = sm.webbrowser.open
+sm.webbrowser.open = lambda *a, **k: True
+sm.cmd_ui()
+time.sleep(0.7)                                   # its timer opens the "browser"
+sm.webbrowser.open = real_open
+check(files_there() == [], "closing SMACLE in the middle of a download removes them: %r" % files_there())
+if new_api:
+    sm._hdr["closing"] = False
+release.set()
+while sm._dl["thread"] is not None:
+    time.sleep(0.05)
+time.sleep(0.3)
+
+# a clean-up that got no answer is tried again, and said
+leave_files()
+sm._hdr["placed"].add("1")
+ssh_works[0] = False
+sm._remove_token_headers()
+log = io.StringIO()
+with contextlib.redirect_stdout(log):
+    sm.ui_set_state("1", "stopped")
+check(len(files_there()) == 2 and "1" in sm._hdr["placed"] and "token files" in log.getvalue() and order[-1] == {"state": "stopped"},
+      "no answer: remembered and logged, and the instance is stopped all the same: %r" % log.getvalue())
+ssh_works[0] = True
+sm._remove_token_headers()
+check(files_there() == [] and not sm._hdr["placed"], "the next clean-up takes them after all")
+sm.ui_set_state("1", "running")
+
+# another SMACLE window (package mode) connected and removed them: the next download puts them back before it starts
+sm.set_settings(models=[])
+sm._hdr["on"].add("1")
+started = sm._start_download({"id": "tok", "instance": "1"},
+                             {"id": "tok", "source": "civitai", "url": "http://127.0.0.1:9/x", "filename": "tok.safetensors",
+                              "category": "Lora", "sha256": None})
+check(started[0] == "STARTED" and len(files_there()) == 2, "token files gone meanwhile: placed again for the next download (%r, %r)"
+      % (started, files_there()))
+sm._remove_token_headers()
+for n, real in kept.items():
+    setattr(sm, n, real)
+
 # --- terminal.txt: the home folder is shown as ~ ---
 buf, scr = io.StringIO(), io.StringIO()
 tee = sm._Tee(scr, buf)
@@ -476,7 +640,7 @@ server.shutdown()
 # the site for a fresh storage link, as the parts do: a signed link from the start may have expired by then. The token
 # still goes only to the site, never to the storage host it redirects to.
 class Signed(http.server.BaseHTTPRequestHandler):
-    issued, expired, storage_auth, site_auth = [0], set(), [], []
+    issued, expired, storage_auth, site_auth, site_before = [0], set(), [], [], [0]
 
     def log_message(self, *a):
         pass
@@ -491,6 +655,9 @@ class Signed(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         Signed.storage_auth.append(self.headers.get("Authorization"))
+        if hdr.exists():                # 1.1.4: the token file is taken away while the download runs
+            Signed.site_before[0] = len(Signed.site_auth)
+            hdr.unlink(missing_ok=True)
         sig = int(self.path.rsplit("=", 1)[1])
         if sig in Signed.expired:
             self.send_response(403)
@@ -530,6 +697,9 @@ check(Signed.site_auth and all(a == "Bearer SECRET-T" for a in Signed.site_auth)
       and not any(Signed.storage_auth),
       "the token goes to the site each time, never to the storage host (site %d, storage %d requests)"
       % (len(Signed.site_auth), len(Signed.storage_auth)))
+check(not hdr.exists() and len(Signed.site_auth) > Signed.site_before[0],
+      "the token file was removed during the download, and later requests to the site still carried the token (%d before, "
+      "%d in all)" % (Signed.site_before[0], len(Signed.site_auth)))
 signed.shutdown()
 
 shutil.rmtree(HOME, ignore_errors=True)

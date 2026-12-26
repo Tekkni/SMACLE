@@ -87,6 +87,37 @@ ws("execution_interrupted", "p4")
 ws("executing", "p4", node=None)
 check(deleted("p4"), "a job that was stopped is removed from the history too")
 
+# 4b. 1.1.4 (review item A4): Stop interrupts only Generate's own running job, never one from another program
+real_fake, running = fake_comfy, []
+
+
+def with_queue(path, payload=None, timeout=15, raw=False):
+    answer = real_fake(path, payload, timeout, raw)
+    return {"queue_running": [[n, pid, {}, {}, []] for n, pid in enumerate(running)], "queue_pending": []} \
+        if path == "/queue" and payload is None else answer
+
+
+def interrupts():
+    return [pl for p, pl in calls if p == "/interrupt"]
+
+
+sm.comfy_request = with_queue
+calls.clear()
+running[:] = ["inference-job"]
+ours("w1")
+sm.ui_gen_stop()
+check(interrupts() == [] and ("/queue", {"delete": ["w1"]}) in calls and not sm._gen["ours"],
+      "a job from Inference runs, Generate's waits: only the waiting one is taken away (%r)" % interrupts())
+calls.clear()
+sm.ui_gen_stop()
+check(interrupts() == [], "Stop with nothing of Generate's own interrupts nothing (%r)" % interrupts())
+calls.clear()
+running[:] = ["inference-job", "w2"]
+ours("w2")
+sm.ui_gen_stop()
+check(interrupts() == [{"prompt_id": "w2"}], "Generate's own running job is interrupted, by its number (%r)" % interrupts())
+sm.comfy_request = real_fake
+
 # 5. someone else's job (another program on the same ComfyUI) is left alone
 calls.clear()
 history["other"] = {"outputs": {}}

@@ -255,6 +255,44 @@ check(brought == ["clip.mp4", "img.png", "workflow.json"] and left == ["a.png.ln
       % (brought, left))
 
 
+# 1.1.4 (review item A3): a name and a size that match do not make it the same picture. The file on the instance goes only
+# when a copy with exactly its content is on this PC; another picture is kept under a free name; and when the removal
+# there fails, the next rounds make no new copies.
+_out, _pc = VAST / "output", HOME / "pictures" / "Text2Img"
+
+
+def _make_there(name, data):
+    (_out / name).write_bytes(data)
+    os.utime(_out / name, (1, 1))
+
+
+def _bring(rm_works=True):
+    return sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd if rm_works or not cmd.startswith("xargs")
+                                                          else "cat > /dev/null; exit 1"])
+
+
+(_pc / "same.png").write_bytes(b"A" * 500)
+_make_there("same.png", b"B" * 500)
+count, size, problems = _bring()
+check((_pc / "same.png").read_bytes() == b"A" * 500 and (_pc / "same (2).png").is_file()
+      and (_pc / "same (2).png").read_bytes() == b"B" * 500 and not (_out / "same.png").exists() and (count, problems) == (1, 0),
+      "another picture with the same name and size is saved under a free name before it is removed there: %r"
+      % sorted(p.name for p in _pc.iterdir()))
+_make_there("same.png", b"A" * 500)
+count, size, problems = _bring()
+check((count, size) == (1, 0) and not (_out / "same.png").exists() and not (_pc / "same (3).png").exists(),
+      "the very same picture is already home: removed there, no second copy")
+_make_there("same.png", b"C" * 500)
+for _round in range(3):
+    _bring(rm_works=False)
+_names = sorted(p.name for p in _pc.iterdir() if p.name.startswith("same"))
+check(_names == ["same (2).png", "same (3).png", "same.png"] and (_out / "same.png").exists(),
+      "the removal there fails three times: one copy, not one per round: %r" % _names)
+_bring()
+check(not (_out / "same.png").exists() and sorted(p.name for p in _pc.iterdir() if p.name.startswith("same")) == _names,
+      "and once it works, it is removed there, found in the numbered copy")
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # The SSH address comes from Vast.ai's API; a host name that is not a plain name or address is not used (0.68.1)
 good = {"public_ipaddr": "203.0.113.7", "ports": {"22/tcp": [{"HostPort": "40022"}]}}

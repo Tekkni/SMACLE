@@ -101,7 +101,8 @@ sm.cost_ticker = lambda iid: None                            # checked on its ow
 real_preview = sm.vast_package_preview
 sm.vast_package_preview = lambda iid, method, **kw: "already"     # checked on its own below (9)
 real_remote = sm.run_remote
-sm.run_remote = lambda iid, cmd, timeout=None: (0, "ENV_OK\n")      # RES4LYF / attention step: checked below (11)
+asked_there = []
+sm.run_remote = lambda iid, cmd, timeout=None: (asked_there.append(cmd), (0, "ENV_OK\n"))[1]      # RES4LYF / attention step: checked below (11)
 # the "tunnel": ComfyUI's answer on the launcher's port
 server = ("import http.server\nclass H(http.server.BaseHTTPRequestHandler):\n"
           "    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
@@ -137,6 +138,8 @@ while time.time() < deadline and "PRIVATE-WORKFLOW-TEXT" not in console.getvalue
     time.sleep(0.2)
 text = console.getvalue()
 check(ready in text.splitlines(), "the ready line is printed once ComfyUI answers through the tunnel")
+check(asked_there.count("rm -f /root/.smacle/civitai.hdr /root/.smacle/hf.hdr") == 1,
+      "package mode removes token files an earlier SMACLE left on the instance (1.1.4)")
 check(text.count("To see the GUI go to") == 1, "ComfyUI's own ready line does not reach the launcher")
 # 0.77.1 (seen by the author on a real launch, 29 November 2026: only the first line had its mark): the console is
 # marked from SMACLE's first line on, not only once ComfyUI's log follows

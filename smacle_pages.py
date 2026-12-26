@@ -2620,8 +2620,8 @@ UI_PAGE = r"""<!doctype html>
       <span class="grow"></span>
       <button onclick="saveAutoStop()">Save</button>
     </div>
-    <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue, or a model
-      download. Checked every minute, only while this SMACLE window is open. Stopping ends GPU costs; storage keeps
+    <p class="muted" style="margin:8px 0 0">Activity = a generation running or waiting in ComfyUI's queue, a model
+      download, or SMACLE installing something on the instance, such as a node pack (for at most 30 minutes). Checked every minute, only while this SMACLE window is open. Stopping ends GPU costs; storage keeps
       costing until the instance is deleted. Anything else you do on the instance counts as idle.
       An instance where ComfyUI has not answered yet gets at least 30 minutes, because starting can be slow.
       <b>Note:</b> while an instance is stopped, someone else may rent its GPU. Starting it again

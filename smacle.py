@@ -71,6 +71,7 @@ import time
 import builtins
 import contextlib
 import datetime
+import hashlib
 import http.server
 import secrets
 import re
@@ -85,7 +86,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.3"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.1.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -260,8 +261,17 @@ def cmd_status():
 
 def set_state(instance_id, state):
     forget_instances()
-    result = call("PUT", "/v0/instances/%s/" % instance_id, {"state": state})
+    if state == "stopped":
+        _token_files_before_stop(instance_id)     # 1.1.4: a stopped instance keeps its disk
+    else:
+        _hdr["stopping"].discard(str(instance_id))
+    try:
+        result = call("PUT", "/v0/instances/%s/" % instance_id, {"state": state})
+    except BaseException:
+        _hdr["stopping"].discard(str(instance_id))          # it keeps running: downloads may go on
+        raise
     if result.get("success") is False:
+        _hdr["stopping"].discard(str(instance_id))
         if result.get("error") == "resources_unavailable":
             # Seen on 7 Nov 2026: someone else rented the GPU while the instance was stopped.
             # Calm first line on purpose: people panic first and read afterwards.
@@ -577,6 +587,10 @@ def _not_self(pattern):
 
 REMOTE_TIMEOUT = 120          # seconds; longer jobs (installs, cache clean) pass their own limit
 SLOW_REMOTE_TIMEOUT = 1800
+# 1.1.4: a word (it does nothing) near the start of every script that installs something on the instance, so the
+# automatic stop can see it in the list of processes there. Near the start: some versions of pgrep read only the first part of
+# a command line.
+PREPARE_MARK = "SMACLE_PREPARING"
 
 
 def _last_line(out, accept):
@@ -1351,7 +1365,7 @@ def vast_prepare_script():
     utils/environment.sh, 99db19e). A flag whose package cannot be imported is left out (NOATTN)."""
     flag, module = ATTENTIONS.get(attention_choice(), ("", "", ""))[1:3]
     c, py = COMFY_DIR, COMFY_PYTHON
-    lines = [TEMPLATE_CHECK, "R4L=%d" % (1 if res4lyf_wanted() else 0), "R4L_SHA=%s" % res4lyf_commit(), "ATTN=%s" % shlex.quote(flag),
+    lines = [TEMPLATE_CHECK, ": " + PREPARE_MARK, "R4L=%d" % (1 if res4lyf_wanted() else 0), "R4L_SHA=%s" % res4lyf_commit(), "ATTN=%s" % shlex.quote(flag),
              "ATTN_MOD=%s" % shlex.quote(module), "R4L_NEW=0", "C=%s; P=%s" % (shlex.quote(c), shlex.quote(py)),
              'if [ "$R4L" = 1 ] && [ ! -d "$C/custom_nodes/RES4LYF" ]; then',
              '  if %s >> %s 2>&1 && /usr/local/bin/uv pip install -q --python "$P" -r "$C/custom_nodes/RES4LYF/requirements.txt" >> %s 2>&1; then'
@@ -1705,7 +1719,7 @@ def ui_install_sage():
     if not iid:
         raise UiError("Start an instance first.")
     py = shlex.quote(COMFY_PYTHON)
-    code, out = guarded(run_remote, iid, "%s -c 'import sageattention' 2>/dev/null || /usr/local/bin/uv pip install -q "
+    code, out = guarded(run_remote, iid, ": " + PREPARE_MARK + "; %s -c 'import sageattention' 2>/dev/null || /usr/local/bin/uv pip install -q "
                         "--python %s sageattention==1.0.6 2>&1; %s -c 'import sageattention' && echo SAGEOK" % (py, py, py),
                         SLOW_REMOTE_TIMEOUT)
     if "SAGEOK" not in out:
@@ -1770,6 +1784,8 @@ def _watch_comfy_start(instance_id):
 
 def _start_comfy_for_tunnel(instance_id):
     try:
+        _hdr["stopping"].discard(str(instance_id))           # running again, however it was started
+        _clear_token_files(instance_id)                      # 1.1.4: left by a SMACLE closed in the middle of a download
         _tunnel["comfy"] = start_comfy(instance_id)
         # Vast.ai's image on its first start: it installs and downloads first; ComfyUI starts after that.
         for _ in range(80):                                  # up to 20 minutes
@@ -2055,7 +2071,14 @@ def ui_outputs_info(instance_id):
 
 
 def ui_delete_outputs(instance_id):
-    guarded(run_remote, instance_id, _outputs_delete_cmd())
+    code, out = guarded(run_remote, instance_id, _outputs_delete_cmd() + '; echo "LEFT $(%s)"' % _outputs_count_cmd())
+    left = _last_line(out, lambda l: re.fullmatch(r"LEFT \d+ \d+", l) is not None).split()
+    if not left:                              # 1.1.4: "deleted" is said only after a look that nothing is left
+        raise UiError("The instance did not answer, so it is not known whether the generated images there were deleted. "
+                      "Check that the instance is running, then try again.")
+    if left[1] != "0":
+        raise UiError("%s generated file(s) are still on the instance. ComfyUI may be making images right now: wait until "
+                      "it is done, then try again. Files on this PC are untouched." % left[1])
     print("Generated images deleted on instance %s." % instance_id)
     return "The generated images on the instance have been deleted. Files on this PC are untouched."
 
@@ -2108,12 +2131,37 @@ def _rooted_path(rel):
 
 def _free_name(path):
     """path, or 'name (2).png', 'name (3).png' ... if a different file already has that name."""
+    return next(p for p in _numbered(path) if not p.exists())
+
+
+def _numbered(path):
+    """path, then 'name (2).png', 'name (3).png' ... without end."""
+    yield path
     n = 2
-    candidate = path
-    while candidate.exists():
-        candidate = path.with_name("%s (%d)%s" % (path.stem, n, path.suffix))
+    while True:
+        yield path.with_name("%s (%d)%s" % (path.stem, n, path.suffix))
         n += 1
-    return candidate
+
+
+def _is_copy(path, size, digest):
+    """True when this file on this PC has exactly this content (size and SHA256, read from the disk)."""
+    if not path.is_file() or path.stat().st_size != size:
+        return False
+    found = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            found.update(chunk)
+    return found.hexdigest() == digest
+
+
+def _copy_at_home(path, size, digest):
+    """1.1.4: the file with exactly this content among path, 'name (2).png', 'name (3).png' ..., else None. A name and
+    a size that match are not enough to call an image home: ComfyUI starts counting again in an emptied folder."""
+    for candidate in _numbered(path):
+        if not candidate.exists():
+            return None
+        if _is_copy(candidate, size, digest):
+            return candidate
 
 
 def fetch_outputs(instance_id, command_for=None):
@@ -2179,21 +2227,23 @@ def fetch_outputs(instance_id, command_for=None):
                         continue                              # never asked for: not written here
                     part = None
                     try:
-                        if local.exists() and local.stat().st_size == member.size:
-                            verified.append(remote)           # already home (an earlier run)
-                            continue
                         local.parent.mkdir(parents=True, exist_ok=True)
-                        local = _free_name(local)
                         part = local.with_name(local.name + ".part")
-                        source = archive.extractfile(member)
+                        source, digest = archive.extractfile(member), hashlib.sha256()
                         with open(part, "wb") as out:
-                            shutil.copyfileobj(source, out, 1024 * 1024)
-                        if part.stat().st_size == member.size:
-                            part.replace(local)
+                            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                                digest.update(chunk)
+                                out.write(chunk)
+                        digest = digest.hexdigest()
+                        if not _is_copy(part, member.size, digest):
+                            part.unlink(missing_ok=True)
+                        elif _copy_at_home(local, member.size, digest):
+                            part.unlink(missing_ok=True)      # already home (an earlier run)
+                            verified.append(remote)
+                        else:
+                            part.replace(_free_name(local))
                             verified.append(remote)
                             total += member.size
-                        else:
-                            part.unlink(missing_ok=True)
                     except OSError:                           # a name this PC cannot hold: it stays there
                         if part is not None:
                             try:
@@ -2325,6 +2375,7 @@ def ui_destroy(instance_id, confirmation):
     _close_tunnels_of(instance_id)
     guarded(call, "DELETE", "/v0/instances/%s/" % instance_id)
     _forget_activity(instance_id)
+    _hdr["placed"].discard(str(instance_id))         # its disk is gone, token files included
     print("Instance %s deleted." % instance_id)
     return "Instance %s has been deleted." % instance_id
 
@@ -2382,8 +2433,26 @@ COMFY_START_MINUTES = 30
 _comfy_answered = set()   # instance ids on which ComfyUI has answered since they last started
 
 
+_preparing = {}           # 1.1.4: instance id -> {process number of an installation there: when it was first seen}
+
+
+def _installing(instance_id, pids):
+    """True while an installation that SMACLE runs on the instance counts as activity: for as long as SMACLE itself
+    waits for one (SLOW_REMOTE_TIMEOUT), counted from when the automatic stop first saw it. A longer one has probably
+    hung; it is logged once and no longer keeps the instance running."""
+    before, now = _preparing.get(instance_id, {}), time.time()
+    seen = _preparing[instance_id] = {pid: before.get(pid, now) for pid in pids}
+    for pid, since in seen.items():
+        if since is not None and now - since >= SLOW_REMOTE_TIMEOUT:
+            seen[pid] = None                  # said
+            print("[%s] Auto-stop: an installation on instance %s has been running for %d minutes and may be stuck; it no "
+                  "longer counts as activity, so the instance can be stopped." % (clock(), instance_id, SLOW_REMOTE_TIMEOUT // 60))
+    return any(since is not None for since in seen.values())
+
+
 def _forget_activity(instance_id):
     """After a start, stop or delete: nothing the automatic stop knew about this instance holds any more."""
+    _preparing.pop(str(instance_id), None)
     _idle.pop(str(instance_id), None)
     _comfy_answered.discard(str(instance_id))
 
@@ -2394,8 +2463,8 @@ def auto_stop_limit(instance_id, minutes):
 
 
 def instance_activity(instance_id):
-    """True = a generation is running or queued, or a model is downloading; False = idle (queue
-    empty or ComfyUI not running); None = could not check (e.g. SSH not reachable yet)."""
+    """True = a generation is running or queued, a model is downloading, or SMACLE installs something there (1.1.4);
+    False = idle (queue empty or ComfyUI not running); None = could not check (e.g. SSH not reachable yet)."""
     with _dl_lock:
         queued_here = any(j.get("instance") == instance_id and j["status"] in ("queued", "downloading")
                           for j in _dl["jobs"].values())
@@ -2403,15 +2472,18 @@ def instance_activity(instance_id):
         code, out = run_remote(instance_id,
             "curl -s -m 5 http://127.0.0.1:%d/queue || echo NOCOMFY; "
             # also downloads started before SMACLE was restarted
-            "pgrep -f %s >/dev/null 2>&1 && echo SMACLE_DL_BUSY; true"
-            % (COMFY_REMOTE_PORT, _not_self(DL_DIR + "/fetch.py")))
+            "pgrep -f %s >/dev/null 2>&1 && echo SMACLE_DL_BUSY; "
+            "P=$(pgrep -f %s 2>/dev/null) && echo SMACLE_PREP $P; true"
+            % (COMFY_REMOTE_PORT, _not_self(DL_DIR + "/fetch.py"), _not_self(PREPARE_MARK)))
     except SystemExit:
         return None, False
     if code != 0:
         return None, False
     # read line by line: text around the answer (a welcome text, a warning) must not hide it
     lines = [line.strip() for line in out.splitlines()]
-    downloading = queued_here or "SMACLE_DL_BUSY" in lines
+    installs = [pid for line in lines if line.startswith("SMACLE_PREP ") for pid in line.split()[1:]]
+    installing = _installing(instance_id, installs)
+    downloading = queued_here or "SMACLE_DL_BUSY" in lines or installing
     out = next((line for line in lines if line.startswith("{")), "")
     if not out:
         return downloading, False
@@ -2460,8 +2532,8 @@ def auto_stop_loop():
                     if time.time() - entry["since"] >= limit * 60:
                         why = "." if iid in _comfy_answered else \
                             "; ComfyUI never answered (the instance may be very slow or broken)."
+                        guarded(set_state, iid, "stopped")      # first: it takes the token files off (1.1.4)
                         _close_tunnels_of(iid)
-                        guarded(set_state, iid, "stopped")
                         _forget_activity(iid)
                         print("[%s] Auto-stop: instance %s stopped after %d minutes without activity%s"
                               % (clock(), iid, limit, why))
@@ -3885,14 +3957,19 @@ def ui_gen_compare_estimate():
 
 
 def ui_gen_stop():
+    """Stop Generate's own jobs, and only those (1.1.4): the same ComfyUI may be running a job from Stability Matrix's
+    Inference. ComfyUI before 0.3.57 ignores the prompt_id and stops whatever runs, so the queue is read first."""
     with _gen_lock:
         pending = list(_gen["ours"])
-    if pending:
-        try:
-            comfy_request("/queue", {"delete": pending})     # waiting jobs: remove
-        except UiError:
-            pass
-    comfy_request("/interrupt", {})                         # the running one: stop
+    if not pending:
+        return "SMACLE Generate has nothing to stop."
+    try:
+        comfy_request("/queue", {"delete": pending})         # waiting jobs: remove
+    except UiError:
+        pass
+    running = [job[1] for job in comfy_request("/queue").get("queue_running") or []]
+    for pid in [p for p in pending if p in running]:         # the running one: stop
+        comfy_request("/interrupt", {"prompt_id": pid})
     with _gen_lock:
         _gen["ours"].clear()
         _gen.update(value=0, max=0)
@@ -4077,10 +4154,12 @@ def _collect(pid):
                 if root.resolve() not in local.parents:
                     continue
                 local.parent.mkdir(parents=True, exist_ok=True)
-                if not (local.exists() and local.stat().st_size == len(data)):
-                    local = _free_name(local)
+                digest = hashlib.sha256(data).hexdigest()
+                home = _copy_at_home(local, len(data), digest)        # 1.1.4: by content, not by name and size
+                local = home or _free_name(local)
+                if home is None:
                     local.write_bytes(data)
-                if local.is_file() and local.stat().st_size == len(data):
+                if home or _is_copy(local, len(data), digest):
                     on_pc.append((img.get("subfolder") or "", img["filename"]))
                 with _gen_lock:
                     _gen["results"].append({"path": local.relative_to(root.resolve()).as_posix(),
@@ -6326,12 +6405,16 @@ def ui_models_state():
 # "on": instances whose token files are current (a Download click takes its instance out, so the next download that needs
 # them puts the current tokens up). "placed": 1.0.3, instances where token files may be, whatever the clicks did since;
 # only the clean-up empties it, so it never skips an instance that got them (A1 of the read-through of 20 Dec)
-_hdr = {"lock": threading.Lock(), "on": set(), "placed": set()}
+# 1.1.4: "stopping": instances being stopped, "closing": SMACLE itself; no token files are put up then
+_hdr = {"lock": threading.Lock(), "on": set(), "placed": set(), "stopping": set(), "closing": False}
+_TOKEN_FILES_RM = "rm -f /root/.smacle/civitai.hdr /root/.smacle/hf.hdr"
 
 
 def _upload_token_headers(iid):
     """Put the tokens on the instance as header files (readable by root only), sent over SSH's
     input, so they never appear on a command line or in a log."""
+    if _hdr["closing"] or iid in _hdr["stopping"]:
+        raise NoAnswer("The instance is being stopped, or SMACLE is closing.")
     script, payload = "umask 077; mkdir -p /root/.smacle; ", b""
     for kind in ("civitai", "hf"):
         tok = _token(kind)
@@ -6361,13 +6444,54 @@ def _remove_token_headers():
             if _dl["queue"] or _dl["thread"] is not None:
                 return                        # new downloads came in meanwhile; they need the tokens
             instances = sorted(_hdr["on"] | _hdr["placed"])
-            _hdr["on"].clear()
-            _hdr["placed"].clear()
         for iid in instances:
-            try:
-                run_remote(iid, "rm -f /root/.smacle/civitai.hdr /root/.smacle/hf.hdr", timeout=60)
-            except (Exception, SystemExit):   # stopped or deleted meanwhile
-                pass
+            _rm_token_files(iid, 60)
+
+
+def _rm_token_files(iid, limit):
+    """With _hdr's lock held. True when they are gone; an instance that did not answer stays in "placed" (1.1.4), so the
+    next clean-up tries it again."""
+    _hdr["on"].discard(iid)
+    try:
+        code, _out = run_remote(iid, _TOKEN_FILES_RM, timeout=limit)
+    except (Exception, SystemExit):           # stopped or deleted meanwhile
+        code = 255
+    if code == 0:
+        _hdr["placed"].discard(iid)
+    return code == 0
+
+
+def _clear_token_files(iid, limit=60, force=False):
+    """1.1.4: remove token files from the instance, also ones an earlier SMACLE left (it was closed in the middle of a
+    download). A download that already runs there keeps going: fetch.py reads its file once, when it starts. Without
+    `force`, files that this SMACLE's own downloads still need are left; the end of the queue removes those."""
+    iid = str(iid)
+    if not _hdr["lock"].acquire(timeout=limit):
+        return False
+    try:
+        with _dl_lock:
+            if not force and _dl["thread"] is not None and iid in _hdr["on"] | _hdr["placed"]:
+                return True
+        return _rm_token_files(iid, limit)
+    finally:
+        _hdr["lock"].release()
+
+
+def _token_files_before_stop(iid):
+    """Just before an instance is stopped. A slow instance does not hold up the stop for long: it costs money."""
+    _hdr["stopping"].add(str(iid))
+    if not _clear_token_files(iid, 20, force=True):
+        print("Instance %s did not answer, so SMACLE could not make sure that no token files are left on it before it "
+              "stops. It tries again when you open the tunnel to it." % iid)
+
+
+def _token_files_before_closing():
+    """When SMACLE closes: only the instances where this SMACLE may have put token files."""
+    _hdr["closing"] = True
+    for iid in sorted(_hdr["on"] | _hdr["placed"]):
+        if not _clear_token_files(iid, 10, force=True):
+            print("Instance %s did not answer, so SMACLE could not make sure that no token files are left on it. It tries "
+                  "again when you open the tunnel to it." % iid)
 
 
 # A small downloader that runs on the instance: one file over several connections at once
@@ -6672,7 +6796,13 @@ def _start_download(job, m):
     job.setdefault("starting", time.time())
     print("Models: asking instance %s to start %s." % (iid, m["filename"]), flush=True)
     job["maybe_started"] = True                   # until the instance answers: it may have started without telling
-    code, out = _remote_try(iid, start, timeout=120)
+    # 1.1.4: another SMACLE window that connected may have taken the token files away; then put them up once more
+    check = "[ -s %s ] || { echo NOTOKENFILE; exit 0; }; " % hdr if hdr and _token(m["source"]) else ""
+    code, out = _remote_try(iid, check + start, timeout=120)
+    if "NOTOKENFILE" in out:
+        with _hdr["lock"]:
+            _upload_token_headers(iid)
+        code, out = _remote_try(iid, start, timeout=120)
     job["maybe_started"] = False
     if "ALREADY" in out:
         return "ALREADY", target
@@ -6997,6 +7127,7 @@ def ui_models_download(body):
         raise UiError("Tick the models you want first.")
     wanted.sort(key=lambda m: (not m.get("size"), m.get("size") or 0))   # smallest first; unknown sizes last
     with _hdr["lock"]:              # so the clean-up after the last download cannot remove them in between
+        _hdr["stopping"].discard(iid)          # running again, however it was started
         _hdr["on"].discard(iid)     # the first download that needs them puts the current tokens up (no SSH here)
         with _dl_lock:
             for m in wanted:
@@ -7253,8 +7384,9 @@ def ui_shutdown():
     ui_close_tunnel()
     if _kobold:
         _kobold.close_tunnel()
-    close_lasting()
-    if _server["obj"] is not None:
+    if _server["obj"] is None:
+        close_lasting()
+    else:                                     # cmd_ui closes the rest, after the token files (1.1.4)
         threading.Thread(target=_server["obj"].shutdown, daemon=True).start()
     return "stopping"
 
@@ -7499,6 +7631,7 @@ def cmd_ui(extra_page=""):
         ui_close_tunnel()
         if _kobold:
             _kobold.close_tunnel()
+        _token_files_before_closing()
         close_lasting()
         server.server_close()
         if _read_lock().get("token") == UI_TOKEN:   # only remove our own lock
@@ -8138,6 +8271,7 @@ def _run_package(argv):
             sys.exit(NOT_TEMPLATE)
         if code in (124, 255):
             raise SystemExit("%s%s" % (out.strip()[-200:] or "no answer", ssh_key_hint(out)))
+        _clear_token_files(iid)               # 1.1.4: left by a SMACLE closed in the middle of a download
         _vast_prepare_report(iid, out)
         vast_package_preview(iid, launch_option(argv, "--preview-method"), restart_anyway=changed_packs(out))
         state = start_comfy(iid)
