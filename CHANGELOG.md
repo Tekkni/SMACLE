@@ -57,6 +57,14 @@ Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).
 - Seen, 26 December, by the author (his screenshot; the image was made with 1.1.3 or 1.1.4, whose metadata code is the
   same): Civitai's upload page listed a SMACLE Generate image's MOSS checkpoint under Resources by itself, with the
   prompt, guidance, steps, sampler and seed. Not seen: an image with a LoRA.
+- Seen, 26 December, by the assistant with the author's permission (SMACLE 1.2.0, which holds these fixes; RTX 5080,
+  Windows): the content check. Three test pictures were saved through ComfyUI itself; the third had the same name and
+  the same size (377 bytes) as the first and other content. SMACLE brought it home as `ComfyUI_00001_ (3).png`,
+  removed it from the instance, and the file read back from the PC had its SHA256. Not seen: a copy that fails the
+  check.
+- Seen, the same day, the same way: "Delete images on instance" (19 temporary files, then 0 by SMACLE's own count,
+  the "deleted" message and the log line). The click was made by a script on the page. Not seen: the message for
+  files that are still there.
 
 ## 1.1.3 - 25 December 2026
 Eight small fixes, most of them from the read-through of 20 December.

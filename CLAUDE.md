@@ -356,14 +356,19 @@ second saved entry, downloaded, KoboldCpp ready and stopped.
 from SMACLE Generate with a MOSS checkpoint, Civitai listed the checkpoint under Resources by itself, with the prompt,
 guidance, steps, sampler and seed (the author confirmed both). No LoRA in that list. Read by the assistant in
 `terminal.txt` the same day: SMACLE 1.1.4 up with the released files and Generate jobs running; none of its five fixes
-was tried.
+was tried then.
 
 26 Dec, later, by the author with 1.2.0 on an RTX 5080, Windows (his screenshot; the assistant read `terminal.txt`):
 started with `smacle-tnet.bat`, the "is up:" line with the released files; a Discord post with the prompt ticked,
 pasted into the real Discord, showed the checkpoint and its link, the settings, text encoder, VAE and the prompt. The
 Tweakers post of the same image, posted on the forum, showed as meant (bold, link, list, quote).
 
-**Not yet seen on a real instance:** of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (its five fixes); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+26 Dec, later still, by the assistant with the author's permission (SMACLE 1.2.0 on an RTX 5080, Windows), two of 1.1.4's
+fixes: a test picture with the same name and size as one already on the PC and other content came home as "(3)" and was
+removed from the instance only then; "Delete images on instance" took 19 temporary files to 0 and said "deleted"
+(click made by a script on the page).
+
+**Not yet seen on a real instance:** of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop for its own job only, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
