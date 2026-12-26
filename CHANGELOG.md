@@ -28,8 +28,10 @@ A ready-made text about an image, to copy into a Discord or Tweakers message (th
 - Seen later on 26 December, by the author on Windows with a real instance (RTX 5080; the assistant read
   `terminal.txt` and his screenshot): 1.2.0 started with `smacle-tnet.bat`, the released files in the "is up:" line;
   a **Discord post** with the prompt ticked, pasted into the real Discord, showed the checkpoint with its link, seed,
-  steps, CFG, sampler, size, text encoder, VAE and the prompt as a code block; he added the image himself. Not seen:
-  the Tweakers post, LoRAs or the other extras in a post, a post in parts, the blind-comparison refusal.
+  steps, CFG, sampler, size, text encoder, VAE and the prompt as a code block; he added the image himself. Then the
+  **Tweakers post** of the same image, posted on the Gathering of Tweakers (his screenshot): the bold "Model:", the
+  checkpoint as a link under its name, the list and the prompt in a quote showed as meant. Not seen: LoRAs or the
+  other extras in a post, a post in parts, the blind-comparison refusal.
 
 ## 1.1.4 - 26 December 2026
 Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).

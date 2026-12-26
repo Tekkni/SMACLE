@@ -238,7 +238,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   sends nothing; the user copies the text and adds the image. The prompt only with the tick (rule 5's exception).
   Names and links come from the model list and what this PC already identified, never from an online lookup; a link is
   rebuilt by `post_link`, only a Civitai model page or a Hugging Face repository, never a stored address (rule 1).
-  Settings come from the job in memory (last 200), else from the workflow inside the PNG. The Discord post is seen (below).
+  Settings come from the job in memory (last 200), else from the workflow inside the PNG. Both posts are seen (below).
 - **Compare** (in Generate, results on `/compare`). Text encoders (up to 6), checkpoints (up to 12) or both crossed
   (up to 4 x 4, "C2" = checkpoint C with encoder 2); up to 6 prompts (the screen's, ten shipped test prompts in
   `COMPARE_TESTS`, own ones), up to 4 seeds, at most 64 images. Blind by default; a pick per row, tallied (per
@@ -360,9 +360,10 @@ was tried.
 
 26 Dec, later, by the author with 1.2.0 on an RTX 5080, Windows (his screenshot; the assistant read `terminal.txt`):
 started with `smacle-tnet.bat`, the "is up:" line with the released files; a Discord post with the prompt ticked,
-pasted into the real Discord, showed the checkpoint and its link, the settings, text encoder, VAE and the prompt.
+pasted into the real Discord, showed the checkpoint and its link, the settings, text encoder, VAE and the prompt. The
+Tweakers post of the same image, posted on the forum, showed as meant (bold, link, list, quote).
 
-**Not yet seen on a real instance:** of 1.2.0 the Tweakers post, a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (its five fixes); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+**Not yet seen on a real instance:** of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (its five fixes); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
