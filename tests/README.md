@@ -26,6 +26,7 @@ python tests/test_preview.py
 python tests/test_checkpoint_settings.py
 python tests/test_kobold.py
 python tests/test_updates.py
+python tests/test_posts.py
 python tests/test_docs.py
 ```
 
@@ -53,6 +54,11 @@ is never run by the tests.
 `test_updates.py` (1.1.0) covers Replace and the Type filter's server side against a simulated instance (a local bash) and a
 stand-in for Civitai: what the dialog shows, sets and names, every case in which the old file is deleted or kept, and
 Skip this version and Skip all.
+
+`test_posts.py` (1.2.0) covers the text of "Discord post" and "Tweakers post": what is in it, no typed prompt without the tick
+(rule 5), no stored address or token (rule 1), names and prompts that try to format, notify or break out, Discord's 2000
+characters, and `smacle-tnet.bat`. With Playwright and Chromium installed it also opens the box in a headless browser; without
+them that part is skipped and said. How Discord and Tweakers show the text is not tested.
 
 `test_docs.py` checks the documents mechanically: versions against the changelogs and CLAUDE.md, SOURCE_REFERENCES
 row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's

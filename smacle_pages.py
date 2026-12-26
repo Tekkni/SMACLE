@@ -883,6 +883,10 @@ GEN_PAGE = r"""<!doctype html>
   @keyframes smacle-fade { from { opacity:0; } to { opacity:1; } }
   @media (prefers-reduced-motion: reduce) { .stage img.fade { animation:none; } }
   .saveway { margin-top:2px; }
+  #post-box { width:min(720px, calc(100vw - 32px)); max-height:calc(100vh - 40px); overflow-y:auto; background:var(--card);
+              color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  #post-box::backdrop { background:rgba(0,0,0,.45); }
+  #post-box textarea { font:12px ui-monospace, Consolas, monospace; }
   /* 0.96.0: the frame a test prompt was written for, next to its name */
   .tagframe { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px;
               white-space:nowrap; }
@@ -1135,6 +1139,7 @@ GEN_PAGE = r"""<!doctype html>
             before sharing images: then they carry only the picture.</span></label>
           <div class="muted" style="font-size:12px">Images made another way on the instance (for example in ComfyUI's own
             screen) are brought here too while the tunnel is open, and removed there.</div>
+          <div class="muted" style="font-size:12px; margin-top:6px">SMACLE aims to leave none of your prompts, stories or generated images on the rented machine (only the models and programs stay there).</div>
         </div>
       </section>
       <section class="card" id="getmodels">
@@ -1205,6 +1210,8 @@ GEN_PAGE = r"""<!doctype html>
               <option value="calm">calm</option><option value="fast">fast</option><option value="off">off</option>
             </select></label>
           <button onclick="reuseSeed()" id="reuse" disabled>Use this seed</button>
+          <button onclick="postOpen('discord')" id="post-discord" disabled title="Makes a text about this image for you to copy and paste into Discord. SMACLE sends nothing.">Discord post</button>
+          <button onclick="postOpen('tweakers')" id="post-tweakers" disabled style="display:none" title="Makes a text about this image for you to copy and paste into a Tweakers forum message. SMACLE sends nothing.">Tweakers post</button>
           <button onclick="act('open-outputs-folder')">Open folder</button>
         </div>
         <div id="ticker" class="ticker"></div>
@@ -1223,6 +1230,17 @@ GEN_PAGE = r"""<!doctype html>
   </div></section>
   <footer>__DISCLAIMER__ __KOFI__</footer>
 </main>
+<dialog id="post-box" aria-labelledby="post-title" onclose="postClear()">
+  <h2 id="post-title"></h2>
+  <div class="muted" id="post-image"></div>
+  <p style="margin:8px 0; font-size:13px">SMACLE sends nothing: copy the text, paste it into your own message, and add the
+    image yourself ("Open folder" shows where it is).</p>
+  <label style="display:flex; gap:6px; align-items:center; margin:8px 0"><input type="checkbox" id="post-prompt" autocomplete="off"
+    onchange="postLoad()"> Include the prompt</label>
+  <div id="post-parts"></div>
+  <div class="muted" id="post-notes"></div>
+  <div style="text-align:right; margin-top:10px"><button onclick="document.getElementById('post-box').close()">Close</button></div>
+</dialog>
 <div id="logdrawer"><div class="row" style="padding:6px 14px; margin:0; border-bottom:1px solid var(--line)">
   <b class="grow">ComfyUI log on the instance (live)</b>
   <label class="row muted" style="gap:4px"><input type="checkbox" id="log-follow" checked> follow</label>
@@ -2316,7 +2334,57 @@ function show(r) {
     '" title="Click to see it full size">';
   document.getElementById("info").textContent = r.path + (r.seed !== null && r.seed !== undefined ? "  ·  seed " + r.seed : "");
   document.getElementById("reuse").disabled = r.seed === null || r.seed === undefined;
+  ["post-discord", "post-tweakers"].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = false; });
   document.querySelectorAll("#thumbs img").forEach(i => i.classList.toggle("sel", i.dataset.path === r.path));
+}
+// A post about the shown image (1.2.0): the text is made on this PC and only shown here; the user copies and pastes it.
+// The box keeps the image it was opened for, also when a new one is finished meanwhile. "Include the prompt" is off each
+// time it opens (rule 5), and closing it takes the text off the page. Outside text only as .value / textContent (rule 11).
+let postFor = null, postAsk = 0;
+function postOpen(format) {
+  if (!selected) return;
+  postClear();
+  postFor = { path: selected.path, format: format };
+  document.getElementById("post-title").textContent = format === "discord" ? "Discord post" : "Tweakers post";
+  document.getElementById("post-image").textContent = "About: " + selected.path;
+  document.getElementById("post-box").showModal();
+  postLoad();
+}
+function postClear() {
+  postFor = null; postAsk++;
+  document.getElementById("post-prompt").checked = false;
+  document.getElementById("post-parts").replaceChildren();
+  document.getElementById("post-notes").textContent = "";
+}
+async function postLoad() {
+  if (!postFor) return;
+  const ask = ++postAsk, box = document.getElementById("post-parts"), notes = document.getElementById("post-notes");
+  let made = null, wrong = "";
+  try { made = await act("gen-post", { path: postFor.path, format: postFor.format, prompt: document.getElementById("post-prompt").checked }); }
+  catch (e) { wrong = e.message; }
+  if (ask !== postAsk) return;                    // closed, or the tick was changed meanwhile: a newer answer is on its way
+  box.replaceChildren();
+  notes.textContent = made ? made.notes.join(" ") : "";
+  if (!made) { const p = document.createElement("p"); p.className = "warn"; p.textContent = wrong; box.appendChild(p); return; }
+  if (made.parts.length > 1) notes.textContent = ("Discord takes at most " + made.limit + " characters per message, so this is " +
+    made.parts.length + " messages: post them one after the other. " + notes.textContent).trim();
+  made.parts.forEach((text, i) => {
+    const area = document.createElement("textarea"), row = document.createElement("div"), count = document.createElement("span"),
+          copy = document.createElement("button");
+    area.readOnly = true; area.rows = made.parts.length > 1 ? 8 : 14; area.value = text;
+    area.setAttribute("aria-label", "Text of the post" + (made.parts.length > 1 ? ", part " + (i + 1) : ""));
+    row.className = "row"; row.style.marginTop = "4px";
+    count.className = "muted grow";
+    count.textContent = (made.parts.length > 1 ? "Part " + (i + 1) + " of " + made.parts.length + " · " : "") + text.length +
+      (made.limit ? " of " + made.limit : "") + " characters";
+    copy.className = "primary"; copy.textContent = "Copy";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(area.value); copy.textContent = "Copied"; }
+      catch (e) { area.focus(); area.select(); copy.textContent = "Now press Ctrl+C"; }
+      setTimeout(() => copy.textContent = "Copy", 2500);
+    };
+    row.append(count, copy); box.append(area, row);
+  });
 }
 function reuseSeed() { if (selected && selected.seed !== null) document.getElementById("seed").value = selected.seed; }
 async function poll() {
@@ -2353,6 +2421,8 @@ async function poll() {
     if (st.results.length && noticesSeen.indexOf("unwanted") < 0) showUnwanted();
     seenResults = resultCount;
   }
+  const tweakers = document.getElementById("post-tweakers");
+  if (tweakers) tweakers.style.display = st.tnet ? "" : "none";     // only when started with smacle-tnet.bat
   renderCompare(st);
   const pct = st.max ? Math.round(100 * st.value / st.max) : 0;
   document.getElementById("bar").style.width = (st.running ? pct : 0) + "%";

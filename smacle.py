@@ -86,7 +86,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.4"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.2.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2603,7 +2603,10 @@ _gen = {"cid": secrets.token_hex(8), "ours": [], "done": set(), "value": 0, "max
         "ws_saves": {},        # prompt id -> {"node", "prefix", "graph", "n"} for images sent over the websocket
         "finished": set(),     # jobs ComfyUI has finished and put in its history (see _forget_job)
         "settled": set(),      # jobs SMACLE is done with: images home, or failed / stopped
-        "cmp": {}}             # 0.87.0: prompt id -> {"run", "seed", "letter"} for a comparison's jobs
+        "cmp": {},             # 0.87.0: prompt id -> {"run", "seed", "letter"} for a comparison's jobs
+        "jobs": {},            # 1.2.0: prompt id -> what a post about its images needs (_post_job); memory only
+        "paths": {},           # 1.2.0: result path -> prompt id
+        "embeddings": []}      # 1.2.0: the embeddings ComfyUI listed last (ui_gen_options)
 _gen_lock = threading.Lock()
 
 
@@ -2656,6 +2659,7 @@ def ui_gen_options():
         embeddings = comfy_request("/embeddings")
     except UiError:
         embeddings = []
+    _gen["embeddings"] = [e for e in embeddings if isinstance(e, str)] if isinstance(embeddings, list) else []
     settings = dict(GEN_DEFAULTS)
     settings.update(load_settings().get("generate", {}))
     return {"checkpoints": _choices(info, "CheckpointLoaderSimple", "ckpt_name"),
@@ -3474,6 +3478,9 @@ def _queue_job(o, seed, n, cmp=None):
         spec[pid] = _speed_spec(o)
         while len(spec) > 200:
             del spec[next(iter(spec))]
+        _gen["jobs"][pid] = _post_job(o, graph)
+        while len(_gen["jobs"]) > POST_JOBS_KEPT:
+            del _gen["jobs"][next(iter(_gen["jobs"]))]
         if not o.get("keep_meta", True):
             _gen["plain"].add(pid)                     # save this job's images without settings and prompt
         if o.get("ws_save"):
@@ -4093,6 +4100,7 @@ def ui_gen_status():
                 "results": _gen["results"][-60:], "tunnel_ready": ready, "instance": _tunnel["instance"],
                 # 0.82.1: how many in all; the row shows the last 60, and the screen redraws it when this grows
                 "result_count": len(_gen["results"]),
+                "tnet": _tnet["on"],               # 1.2.0: show the button "Tweakers post"
                 "rate": round(rate, 2) if rate else None, "eta": eta,
                 "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
@@ -4162,6 +4170,7 @@ def _collect(pid):
                 if home or _is_copy(local, len(data), digest):
                     on_pc.append((img.get("subfolder") or "", img["filename"]))
                 with _gen_lock:
+                    _remember_result(local.relative_to(root.resolve()).as_posix(), pid)
                     _gen["results"].append({"path": local.relative_to(root.resolve()).as_posix(),
                                             "seed": _gen["seeds"].get(pid), "cmp": _gen["cmp"].get(pid)})
     except Exception as err:
@@ -4386,6 +4395,7 @@ def _save_ws_image(pid, job, image):
             items.append(("parameters", params))
         local.write_bytes(_png_text(image, items) if job.get("meta", True) else image)
         with _gen_lock:
+            _remember_result(local.relative_to(root).as_posix(), pid)
             _gen["results"].append({"path": local.relative_to(root).as_posix(), "seed": _gen["seeds"].get(pid),
                                     "cmp": _gen["cmp"].get(pid)})
     except Exception as err:
@@ -5023,6 +5033,314 @@ def ui_gen_import(body):
         raise
     except Exception:                       # never an exception text here: it could quote the image's prompt
         raise UiError("SMACLE could not read the settings in this image.")
+
+
+# A post about an image (1.2.0; the author, 26 December 2026): the button "Discord post" under the shown image, and
+# "Tweakers post" when SMACLE was started with smacle-tnet.bat, show a ready-made text to copy. SMACLE sends nothing
+# anywhere and asks nothing online: the user pastes the text and adds the image.
+# Rule 5, the author's exception for these buttons only: the typed prompts are in the answer only with the user's own
+# tick, off each time the box opens; without it nothing the user typed is in it. Nothing of it is printed, logged or kept.
+# Rule 1: a stored download link can carry a token, so no stored or pasted address is ever put in a post. post_link
+# builds a new one, from numbers and names it has checked, and only to a model page.
+POST_JOBS_KEPT = 200           # the screen shows the last 60 images
+DISCORD_LIMIT = 2000           # characters in one Discord message without Nitro
+_tnet = {"on": False}          # "Tweakers post" on the screen (smacle-tnet.bat, or ui_tnet_on)
+
+
+def ui_tnet_on():
+    """Asked by smacle-tnet.bat when this SMACLE was already running."""
+    _tnet["on"] = True
+    print("The button \"Tweakers post\" is switched on in SMACLE Generate.")
+    return "on"
+
+
+def _post_job(o, graph):
+    """What a post needs of a job, kept in memory only: its workflow, plus what the workflow does not say exactly."""
+    return {"graph": graph, "instance": _tunnel["instance"], "scale": float(o.get("scale") or 1),
+            "typed": (int(o["width"]), int(o["height"])), "hires": hires_passes(o), "model": o.get("model"),
+            "loras": [{"name": x["name"], "weight": float(x.get("weight", 1.0))} for x in o.get("loras") or []]}
+
+
+def _remember_result(path, pid):
+    """Which job an image came from. Called with _gen_lock held."""
+    _gen["paths"][path] = pid
+    while len(_gen["paths"]) > 2000:
+        del _gen["paths"][next(iter(_gen["paths"]))]
+
+
+def post_link(url):
+    """The address of a model page, built anew, or "": https://<Civitai site>/models/<digits>[?modelVersionId=<digits>] or
+    https://huggingface.co/<owner>/<repository>. Everything else of the address given (sign-in part, port, other
+    parameters, a download path) is never taken over."""
+    try:
+        parsed = urllib.parse.urlparse(str(url or ""))
+        host = (parsed.hostname or "").lower()
+        query = urllib.parse.parse_qs(parsed.query)
+    except ValueError:
+        return ""
+    if parsed.scheme != "https":
+        return ""
+    site = next((x for x in CIVITAI_SITES if host == x or host.endswith("." + x)), None)
+    if site:
+        found = re.fullmatch(r"/models/([0-9]{1,12})(?:/[^/]*)?", parsed.path)
+        if not found:
+            return ""
+        version = (query.get("modelVersionId") or [""])[0]
+        return "https://%s/models/%s%s" % (site, found.group(1), "?modelVersionId=" + version
+                                           if re.fullmatch(r"[0-9]{1,12}", version) else "")
+    if host == "huggingface.co":
+        parts = parsed.path.strip("/").split("/")
+        at = next((i for i, part in enumerate(parts) if part in ("resolve", "blob")), 0)
+        # owner/repository, or an old repository without an owner; not datasets/... or spaces/...
+        if at in (1, 2) and all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", part) for part in parts[:at]):
+            return "https://huggingface.co/" + "/".join(parts[:at])
+    return ""
+
+
+_POST_KINDS = {"model": (("checkpoints", "diffusion_models"), ("StableDiffusion", "DiffusionModels"), "model_info"),
+               "lora": (("loras",), ("Lora", "LyCORIS"), "lora_lookup")}
+
+
+def _post_known(name, kind, instance):
+    """(name to show, link) of a checkpoint or LoRA from what this PC already knows; (file name, "") without a page.
+    A fingerprint SMACLE read on the job's instance counts before the file name: another file may carry that name."""
+    folders, categories, lookup = _POST_KINDS[kind]
+    name = str(name).replace("\\", "/")
+    base = name.rsplit("/", 1)[-1]
+    prints = _fingerprints(instance) if instance else {}
+    record = next((prints[p] for p in ("%s/%s/%s" % (MODELS_ROOT, f, name) for f in folders) if prints.get(p)), None)
+    digest = str(record[0] or "").lower() if record else ""
+    listed = [m for m in _models() if m.get("category") in categories]
+    entry = next((m for m in listed if digest and str(m.get("sha256") or "").lower() == digest), None)
+    if entry is None:
+        entry = (next((m for m in listed if m.get("filename") == name), None)
+                 or next((m for m in listed if str(m.get("filename") or "").rsplit("/", 1)[-1] == base), None))
+        if entry and digest and entry.get("sha256"):
+            entry = None                                  # the same name, but this is another file
+    if entry:
+        page = model_page(entry) if entry.get("url") else ""
+        link = post_link(page) or post_link(entry.get("link"))
+        if link:
+            return str(entry.get("name") or base), link
+    looked = load_settings().get(lookup, {})
+    looked = looked.get(name) or looked.get(base) or {}
+    link = post_link(looked.get("page"))
+    return (str(looked.get("name") or base), link) if link else (base, "")
+
+
+def _post_embeddings(texts):
+    """The embeddings a prompt uses, by the names SMACLE knows (ComfyUI's list, your model list): a name is looked for in
+    the prompt, never taken from it, so nothing typed gets into a post this way (rule 5)."""
+    names = {re.sub(r"\.(safetensors|pt|bin)$", "", n.replace("\\", "/")) for n in _gen["embeddings"]
+             + [str(m.get("filename") or "") for m in _models() if m.get("category") == "Embeddings"]}
+    text = "\n".join(texts).replace("\\", "/")
+    return [n for n in sorted(names) if n and re.search(
+        r"(?<!\w)embedding:%s(?:\.(?:safetensors|pt|bin))?(?![\w/-]|\.\w)" % re.escape(n), text)]
+
+
+def _post_settings(path):
+    """The settings of an image on this PC: from its job when SMACLE still has it in memory, else from the workflow inside
+    the PNG; None when there is neither. "final" is the size of the PNG itself."""
+    rel = path.relative_to(outputs_folder().resolve()).as_posix()
+    data = path.read_bytes()
+    with _gen_lock:
+        job = _gen["jobs"].get(_gen["paths"].get(rel))
+    if job:
+        s = dict(_graph_settings(job["graph"]) or {}, **{k: v for k, v in job.items() if k != "graph"})
+    else:
+        s = _graph_settings(json.loads(png_texts(data).get("prompt") or "null"))
+        if not s:
+            return None
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
+        s["final"] = (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"))
+    return s
+
+
+def _post_lines(s):
+    """The lines of a post without its layout, the model first. A line is a list of pieces: plain text is SMACLE's own;
+    ("name", text, link) and ("file", text) come from outside, and each format makes them harmless in its own way. No ")" after a number: "8)" is a smiley on many forums."""
+    lines = []
+    if s.get("model"):
+        name, link = _post_known(s["model"], "model", s.get("instance"))
+        lines.append([("name", name, link) if link else ("file", name)])
+    else:
+        lines.append(["not known"])
+    if _is_num(s.get("seed")):
+        lines.append(["Seed: %d" % s["seed"]])
+    how = [[text] for text in ("%d steps" % s["steps"] if _is_num(s.get("steps")) else "",
+                               "CFG %g" % s["cfg"] if _is_num(s.get("cfg")) else "") if text]
+    ways = "/".join(x for x in (s.get("sampler"), s.get("scheduler")) if x)
+    if ways:
+        how.append([("name", ways, "")])
+    size = (s.get("width"), s.get("height"))
+    if all(size):
+        how.append(["%dx%d" % size + (", Scale x%g of %dx%d" % ((s["scale"],) + tuple(s["typed"]))
+                                      if s.get("scale", 1) > 1 else "")])
+    if how:
+        lines.append([piece for i, part in enumerate(how) for piece in ([", "] if i else []) + part])
+    if s.get("clip_skip", 1) > 1:
+        lines.append(["CLIP skip %d" % s["clip_skip"]])
+    for lora in s.get("loras") or []:
+        name, link = _post_known(lora["name"], "lora", s.get("instance"))
+        lines.append(["LoRA, weight %g: " % lora["weight"], ("name", name, link) if link else ("file", name)])
+    for name in _post_embeddings([s.get("positive") or "", s.get("negative") or ""]):
+        lines.append(["Embedding: ", ("file", name.rsplit("/", 1)[-1])])
+    passes = s.get("hires") or []
+    for i, hp in enumerate(passes):
+        text = "Hires fix%s: x%g, denoise %g" % (", pass %d" % (i + 1) if len(passes) > 1 else "", hp["factor"], hp["denoise"])
+        if _is_num(hp.get("steps")) and hp["steps"] != s.get("steps"):
+            text += ", %d steps" % hp["steps"]
+        if _is_num(hp.get("cfg")) and hp["cfg"] != s.get("cfg"):
+            text += ", CFG %g" % hp["cfg"]
+        lines.append([text] + ([", with ", ("file", hp["upscaler"])] if hp.get("upscaler") else []))
+    if s.get("upscaler"):
+        lines.append(["Upscaled with: ", ("file", s["upscaler"])])
+    if (passes or s.get("upscaler")) and s.get("final") and s["final"] != size:
+        lines.append(["Final size: %dx%d" % s["final"]])
+    for key, label in (("text_encoder", "Text encoder"), ("vae", "VAE")):
+        if s.get(key):
+            lines.append([label + ": ", ("file", s[key])])
+    return lines
+
+
+def _post_name(text, is_file=False):
+    """A name from outside on one line: no control or invisible characters, no start of a web address, at most 160
+    characters; of a file only its own name, without folders."""
+    text = "".join(ch for ch in str(text) if not _invisible(ch))
+    if is_file:
+        text = re.split(r"[\\/]", text)[-1]
+    text = " ".join("".join(ch if ch >= " " and ch != "\x7f" else " " for ch in text).split())
+    text = re.sub(r"(?i)[a-z][a-z0-9+.-]*://", "", text)
+    return text if len(text) <= 160 else text[:159] + "\u2026"
+
+
+def _discord_units(text):
+    """The length as the screen counts it (UTF-16: an emoji is 2), never less than the number of characters."""
+    return sum(2 if ord(ch) > 0xFFFF else 1 for ch in text)
+
+
+def _discord_piece(piece):
+    """An "@" becomes the full-width one, which cannot notify anyone; Discord's layout characters get a backslash, and a
+    file name stands in `...`, where none of them count."""
+    if isinstance(piece, str):
+        return piece
+    text = _post_name(piece[1], piece[0] == "file").replace("@", "\uff20")
+    if piece[0] == "file":
+        return "`%s`" % (text.replace("`", "'") or "?")
+    return re.sub(r"([\\*_~`|\[\]<>:])", r"\\\1", text) + (" <%s>" % piece[2] if piece[2] else "")
+
+
+def _discord_prompt(text):
+    """A prompt that cannot close its ``` block or notify anyone; for the rest as it was typed."""
+    text = re.sub(r"`{3,}", lambda m: "'" * len(m.group(0)), text)
+    return re.sub(r"@(?=everyone|here)|(?<=<)@", "\uff20", text)
+
+
+def _discord_cut(text, room):
+    """How much of the text goes in this part: all of it, or up to a space or new line near the end of the room."""
+    if _discord_units(text) <= room:
+        return len(text)
+    end = used = 0
+    for ch in text:
+        used += _discord_units(ch)
+        if used > room:
+            break
+        end += 1
+    space = max(text.rfind("\n", 0, end), text.rfind(" ", 0, end)) + 1
+    return space if space > end * 2 // 3 else max(end, 1)
+
+
+def discord_post(lines, prompts, limit=DISCORD_LIMIT):
+    """The parts of a Discord post, each at most `limit` long and with every ``` block closed."""
+    lines = ["".join(_discord_piece(x) for x in line) for line in lines]
+    parts, now = [], ""
+    for line in ["**Model:** " + lines[0]] + ["- " + line for line in lines[1:]]:
+        if now and _discord_units(now) + 1 + _discord_units(line) > limit:
+            parts.append(now)
+            now = ""
+        now += ("\n" if now else "") + line
+    for label, text in prompts:
+        text, more = _discord_prompt(text), ""
+        while text:
+            head, tail = "%s**%s%s:**\n```\n" % ("\n" if now else "", label, more), "\n```"
+            room = limit - _discord_units(now + head + tail)
+            whole = limit - _discord_units(head + tail)
+            if now and _discord_units(text) > room and (_discord_units(text) <= whole or room < 200):
+                parts.append(now)                     # it fits in a part of its own, or hardly any room is left here
+                now = ""
+                continue
+            cut = _discord_cut(text, room)
+            now += head + text[:cut] + tail
+            text, more = text[cut:], " (continued)"
+    return parts + [now]
+
+
+def _tweakers_piece(piece):
+    """Square brackets become round ones and a backslash a slash, so a name can hold no tag, mention or escape; a name
+    that could hold a smiley is put in [nosmilies]."""
+    if isinstance(piece, str):
+        return piece
+    text = _post_name(piece[1], piece[0] == "file").translate(str.maketrans("[]\\", "()/")) or "?"
+    shown = '[url="%s"]%s[/url]' % (piece[2], text) if len(piece) > 2 and piece[2] else text
+    return "[nosmilies]%s[/nosmilies]" % shown if re.search(r"[:;=^]|[8xX][()]", text) else shown
+
+
+def _tweakers_prompt(text):
+    """A prompt that cannot end [norml] early: every "[/", and "[norml" or "[plain", starts with a round bracket instead.
+    A backslash at the end would switch off the closing tag after it, so a space comes in between."""
+    text = re.sub(r"(?i)\[(?=\s*/|\s*(?:norml|plain)\b)", "(", text)
+    return text + " " if text.endswith("\\") else text
+
+
+def tweakers_post(lines, prompts):
+    """The post for Gathering of Tweakers, in the forum's own codes (its help page: /forum/faq/ubb)."""
+    lines = ["".join(_tweakers_piece(x) for x in line) for line in lines]
+    out = ["[b]Model:[/b] " + lines[0]]
+    if len(lines) > 1:
+        out += ["[list]"] + ["[li]%s[/li]" % line for line in lines[1:]] + ["[/list]"]
+    for label, text in prompts:
+        out += ["[b]%s:[/b]" % label, "[quote][nosmilies][norml]%s[/norml][/nosmilies][/quote]" % _tweakers_prompt(text)]
+    return ["\n".join(out)]
+
+
+def ui_gen_post(body):
+    """The text for a post about one image of SMACLE Generate: {"parts", "limit", "notes"}."""
+    path, kind = body.get("path"), body.get("format")
+    if kind not in ("discord", "tweakers"):
+        raise UiError("Unknown kind of post.")
+    if kind == "tweakers" and not _tnet["on"]:
+        raise UiError("The Tweakers post is only there when SMACLE was started with smacle-tnet.bat.")
+    found = gen_image_file(path) if isinstance(path, str) else None
+    if found is None:
+        raise UiError("This image is not in your images folder on this PC (any more), so there is nothing to describe.")
+    with _gen_lock:
+        rel = found.relative_to(outputs_folder().resolve()).as_posix()
+        mine = _gen["cmp"].get(_gen["paths"].get(rel)) or {}
+        hidden = bool(_compare) and mine.get("run") == _compare["run"] and _compare["blind"] and not _compare["revealed"]
+    if hidden:
+        raise UiError("This image belongs to a blind comparison, and a post would give away which model made it. "
+                      "Click \"Show which is which\" in the comparison first.")
+    try:
+        s = _post_settings(found)
+        if s is None:
+            raise UiError("SMACLE has no settings for this image: it was saved without them inside, and SMACLE no longer "
+                          "has the job in memory (it was restarted, or made many images since). So there is no text to make.")
+        lines, prompts, notes = _post_lines(s), [], []
+        if body.get("prompt") is True:
+            prompts = [(label, s[key].replace("\r\n", "\n").strip()) for key, label in
+                       (("positive", "Prompt"), ("negative", "Negative prompt")) if (s.get(key) or "").strip()]
+            if not prompts:
+                notes.append("This image has no prompt to include.")
+            change = _discord_prompt if kind == "discord" else _tweakers_prompt
+            if any(change(text).strip() != text for _label, text in prompts):
+                notes.append("A few characters in the prompt were changed in this text, because they would break the "
+                             "post's layout or notify people.")
+        parts = discord_post(lines, prompts) if kind == "discord" else tweakers_post(lines, prompts)
+    except UiError:
+        raise
+    except Exception:                       # never an exception text here: it could quote the image's prompt
+        raise UiError("SMACLE could not read the settings of this image.")
+    return {"parts": parts, "limit": DISCORD_LIMIT if kind == "discord" else None, "notes": notes}
 
 
 # A minimal WebSocket client (standard library only), just enough to listen to ComfyUI.
@@ -7323,6 +7641,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "preset-save": ui_preset_save,
     "preset-forget": ui_preset_forget,
     "gen-import": lambda b: ui_gen_import(b),
+    "gen-post": lambda b: ui_gen_post(b),
+    "tnet-on": lambda b: ui_tnet_on(),
     "models-seen": lambda b: ui_models_seen(b),
     "models-set-save": lambda b: ui_models_set_save(b),
     "models-set-apply": lambda b: ui_models_set_apply(b),
@@ -7421,7 +7741,12 @@ def _bind_with_wait(seconds, message):
 
 
 def _ask_old_smacle_to_stop(lock):
-    req = urllib.request.Request("http://127.0.0.1:%d/api/shutdown" % UI_PORT, data=b"{}", method="POST")
+    return _ask_running_smacle(lock, "shutdown")
+
+
+def _ask_running_smacle(lock, action):
+    """A button press on the SMACLE that already runs, with the token from its lock file. True when it did it."""
+    req = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (UI_PORT, action), data=b"{}", method="POST")
     req.add_header("X-Smacle-Token", lock.get("token", ""))
     req.add_header("Content-Type", "application/json")
     try:
@@ -7570,6 +7895,17 @@ class _ExclusiveServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+def _tnet_in_running_smacle(lock):
+    """1.2.0: smacle-tnet.bat while SMACLE already runs: ask that SMACLE to show "Tweakers post" too, so the button is
+    never missing without a word. Nothing else of it changes (its tunnel stays open). True: there was something to read."""
+    if _ask_running_smacle(lock, "tnet-on"):
+        print("The button \"Tweakers post\" is now on in the SMACLE that was already running.")
+    else:
+        print("The button \"Tweakers post\" could NOT be switched on in the SMACLE that is already running.")
+        print("To get it: close SMACLE's window, then start smacle-tnet.bat again.")
+    return True
+
+
 def cmd_ui(extra_page=""):
     """SMACLE's screen. extra_page: a page opened next to it (the easter egg, `smacle.bat -tekk`)."""
     url = "http://127.0.0.1:%d" % UI_PORT
@@ -7597,14 +7933,17 @@ def cmd_ui(extra_page=""):
             else:
                 print("Another SMACLE is already running and could not be replaced automatically.")
                 print("Close all SMACLE windows, then start again.")
+            told = _tnet["on"] and _tnet_in_running_smacle(lock)
             webbrowser.open(url + extra_page)
-            time.sleep(3)
+            time.sleep(8 if told else 3)
             return
     _server["obj"] = server
     try:
         write_private(LOCK_FILE, json.dumps({"version": VERSION, "token": UI_TOKEN, "pid": os.getpid()}))
     except OSError:
         pass
+    if _tnet["on"]:
+        print("Started with smacle-tnet.bat: SMACLE Generate also has the button \"Tweakers post\".")
     threading.Thread(target=auto_stop_loop, daemon=True).start()
     threading.Thread(target=auto_fetch_loop, daemon=True).start()
     print("SMACLE is running. Its screen is open in your browser: %s" % url)
@@ -8341,6 +8680,9 @@ def _run_package(argv):
 def main(argv):
     if KEY_FILE.parent.is_dir():
         private_folder()                      # 0.81.1: also for installations made before
+    if len(argv) > 1 and argv[1].lower() in ("-tnet", "--tnet"):
+        _tnet["on"] = True                    # 1.2.0: smacle-tnet.bat; whatever follows works as without it
+        argv = [argv[0]] + list(argv[2:])
     if len(argv) < 2 or argv[1] == "ui":
         cmd_ui()   # double-clicking smacle.bat opens the screen
         return
