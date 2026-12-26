@@ -65,6 +65,10 @@ Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).
 - Seen, the same day, the same way: "Delete images on instance" (19 temporary files, then 0 by SMACLE's own count,
   the "deleted" message and the log line). The click was made by a script on the page. Not seen: the message for
   files that are still there.
+- Seen, the same day, the same way: Stop in Generate, both ways round, against a job sent straight to ComfyUI (not
+  through Generate). That job kept running while Stop removed Generate's waiting one; and Stop interrupted Generate's
+  running job (at step 8 of 30) while the other, waiting behind it, started next. The instance's ComfyUI was newer than
+  0.3.57; the clicks were made by a script on the page. Not tried with a job from Inference itself.
 
 ## 1.1.3 - 25 December 2026
 Eight small fixes, most of them from the read-through of 20 December.
