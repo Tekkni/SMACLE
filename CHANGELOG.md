@@ -25,6 +25,11 @@ A ready-made text about an image, to copy into a Discord or Tweakers message (th
 - Tested: 47 new checks (`tests/test_posts.py`), 973 checks in the whole suite; the box and its Copy button in a
   headless browser with made-up data. **Never pasted into the real Discord or Tweakers, not run on a real instance or
   on Windows** (`smacle-tnet.bat` included).
+- Seen later on 26 December, by the author on Windows with a real instance (RTX 5080; the assistant read
+  `terminal.txt` and his screenshot): 1.2.0 started with `smacle-tnet.bat`, the released files in the "is up:" line;
+  a **Discord post** with the prompt ticked, pasted into the real Discord, showed the checkpoint with its link, seed,
+  steps, CFG, sampler, size, text encoder, VAE and the prompt as a code block; he added the image himself. Not seen:
+  the Tweakers post, LoRAs or the other extras in a post, a post in parts, the blind-comparison refusal.
 
 ## 1.1.4 - 26 December 2026
 Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).
