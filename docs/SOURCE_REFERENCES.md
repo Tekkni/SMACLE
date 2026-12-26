@@ -385,6 +385,13 @@ GitHub's scan may run another version.
 | --- | --- | --- |
 | 115 | The download link on a model file's page is the file's `/resolve/` address with `?download=true` after it. | huggingface.co, one file page (`hvgfgh/PromptGacha`, the Q8_0 `.gguf`); not the site's code |
 
+## ComfyUI's interrupt (public repository comfyanonymous/ComfyUI; read by the coding assistant 26 December 2026, not run)
+
+| # | Finding | File and line |
+|---|---|---|
+| 116 | `POST /interrupt` accepts a `prompt_id` since commit `464ba1d6140eda6a0173703ac00c69f7fddab6ba` (#9607), first tag v0.3.57 (`b0338e9`); it then interrupts only when that job is running. Without an id, and in v0.3.56 (`4449e14`) with any body, it stops whatever runs. Same contract at `42fcf29`. | `server.py` 730 (v0.3.57), 730-733 (v0.3.56), 1274-1302 (`42fcf29`) |
+| 117 | In a `GET /queue` item, element `[1]` is the prompt_id. | `server.py` 1168-1174 and the `/interrupt` handler (`42fcf29`) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

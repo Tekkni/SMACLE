@@ -7,6 +7,26 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.1.4 - 26 December 2026
+Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).
+- Fixed, images: an image on the instance is removed only when this PC holds the same content (SHA256). Before, a file
+  with the same name and size counted as already home and was removed without being copied. This could happen to images
+  from ComfyUI's own screen or from Inference, rarely with PNG; SMACLE Generate's names carry the date and time. The
+  hash is of what arrived on this PC, not compared with one made on the instance.
+- Fixed, token files: `civitai.hdr` and `hf.hdr` are now also removed when the tunnel opens (and at a package-mode
+  start), just before an instance is stopped, and when SMACLE closes during a download. A download already running keeps
+  going (the downloader reads the file once, at its start). A removal that gets no answer is tried again at a later one.
+  On an instance that does not answer, Stop can take about 20 s longer, sometimes more. **Still open:** closing SMACLE's
+  window with the X on Windows probably leaves the files until the next tunnel, package-mode start or Stop (not tried);
+  the same after a crash.
+- Fixed: "Delete images on instance" says "deleted" only after counting that nothing is left.
+- Fixed, automatic stop: an installation SMACLE runs on the instance (node packs, SageAttention) counts as activity, for
+  at most 30 minutes; after that one line in the log says it may be stuck.
+- Fixed: Stop in Generate interrupts only Generate's own job, not one from Inference or ComfyUI's own screen
+  (SOURCE_REFERENCES 116 and 117). With ComfyUI older than 0.3.57 a very small gap remains.
+- Tested: 29 new checks (21 of them failed on 1.1.3), 926 checks in the whole suite. Everything simulated. **Not tried
+  on a real instance, on Windows or with a real ComfyUI.**
+
 ## 1.1.3 - 25 December 2026
 Eight small fixes, most of them from the read-through of 20 December.
 - Fixed, KoboldCpp story file: after a start that failed or was cancelled, the file and its mark are removed from the
