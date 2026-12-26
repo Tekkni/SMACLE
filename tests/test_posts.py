@@ -389,5 +389,4 @@ if sync_playwright:
         check(tweakers.startswith("[b]Model:[/b] [url=") and not errors and all("127.0.0.1" in u for u in sent),
               "browser: the Tweakers post opens; no script errors, nothing sent elsewhere: %r" % errors)
 ui.shutdown()
-print("     (the examples for the report)\n%s\n\n%s" % (ask(path, "discord", True)["parts"][0], ask(path, "tweakers", True)["parts"][0]))
 finish()
