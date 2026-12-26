@@ -26,6 +26,11 @@ Five fixes from the review of 1.1.3 by Stability Matrix's side (26 December).
   (SOURCE_REFERENCES 116 and 117). With ComfyUI older than 0.3.57 a very small gap remains.
 - Tested: 29 new checks (21 of them failed on 1.1.3), 926 checks in the whole suite. Everything simulated. **Not tried
   on a real instance, on Windows or with a real ComfyUI.**
+- Seen, 26 December, by the assistant in `terminal.txt` on the author's PC: 1.1.4 up with the released files (20087138,
+  pages 9addb34f, kobold f1368be2) on an RTX 5080, Generate jobs running. None of the five fixes was tried.
+- Seen, 26 December, by the author (his screenshot; the image was made with 1.1.3 or 1.1.4, whose metadata code is the
+  same): Civitai's upload page listed a SMACLE Generate image's MOSS checkpoint under Resources by itself, with the
+  prompt, guidance, steps, sampler and seed. Not seen: an image with a LoRA.
 
 ## 1.1.3 - 25 December 2026
 Eight small fixes, most of them from the read-through of 20 December.

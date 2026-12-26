@@ -342,7 +342,13 @@ column beside Generate with that text in it: the author, his own browser, wide w
 this model." goes away at a change of checkpoint; a PromptGacha link ending in `?download=true` accepted without a
 second saved entry, downloaded, KoboldCpp ready and stopped.
 
-**Not yet seen on a real instance:** 1.1.4 (all of it); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+26 Dec, by the author (his screenshot of Civitai's upload page; SMACLE 1.1.3 or 1.1.4, not recorded which): for an image
+from SMACLE Generate with a MOSS checkpoint, Civitai listed the checkpoint under Resources by itself, with the prompt,
+guidance, steps, sampler and seed (the author confirmed both). No LoRA in that list. Read by the assistant in
+`terminal.txt` the same day: SMACLE 1.1.4 up with the released files and Generate jobs running; none of its five fixes
+was tried.
+
+**Not yet seen on a real instance:** 1.1.4 (its five fixes); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -481,12 +487,11 @@ Nothing here is decided unless it says so; the author picks what comes next.
   good quality (the median, not the newest extreme), then a switch between text to image and text to video (image to
   video later), then a ready-made "download these for a good start" list.
 - Parked deep: a language model that reads web pages for recommendations or trends; it would never see a prompt.
-- UX/UI: Civitai does not show the resources of a SMACLE image (25 December, the author: "park"; seen by him, not
-  reproduced by the assistant). Read in `a1111_parameters`, not run: the "parameters" text names the checkpoint by file
-  name only, with no model hash, no list of the LoRAs from the LoRAs card and no "Civitai resources". The missing model
-  hash is deliberate (Inference does not fall back to the name when it cannot find a hash, see the comment above
-  `SM_SAMPLER_NAMES`), so adding one needs that checked too. Suspicion, not checked: this is why Civitai finds nothing.
-  First step: look up what Civitai reads on upload. Nothing built.
+- UX/UI: Civitai and the resources of a SMACLE image (parked 25 December, when it showed none). Checkpoint: seen working
+  on 26 December (see "Seen on a real instance"). The metadata code did not change in between (git history), so why it
+  was not found before is not established. Still open: LoRAs. Read in `a1111_parameters`, not run: the "parameters" text
+  names the checkpoint by file name, with no model hash (deliberate, see the comment above `SM_SAMPLER_NAMES`) and no
+  list of the LoRAs from the LoRAs card. Not tried: what Civitai shows for an image made with a LoRA.
 - Left over after Replace and the Type filter (1.1.0, built 25 December): "Add newer version" on an entry that is an extra
   file (a VAE, say) still adds the checkpoint under that type; after Replace without the tick the old file has no list entry,
   so no "Delete on instance" button; "the newest version" is the first in Civitai's list, the maker's order, not surely the
