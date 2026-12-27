@@ -820,6 +820,16 @@ included; none needs picking up at once.
   author's screenshot: MOSS-FET's card said "Nothing saved for this model or its type yet" with "Saved for this
   model." under it). Read in the code: `cpRender` does not clear `cp-msg`. Better: clear it when the checkpoint changes.
   Fixed in 1.1.3, seen on 25 Dec by the assistant on the author's screen.
+- Easy to read past (the author, 27 December): small grey hints get missed, for example the line that a picture can be
+  dropped on the comparison page. His idea: frame such a line once in a bright colour that stands out in dark and light.
+  The assistant's suggestion, not decided: only the few hints that cost something when missed, blue (amber, red and
+  green already mean warning, error and done), once, with "Got it", remembered on this PC, calm; and a clear drop zone.
+- The comparison page's settings per type (the author, 27 December, not decided): sampler, scheduler, steps, CFG and the
+  optional CFG in steps inside each type's group instead of under "3. Settings", which might then hold LoRA/LyCORIS
+  settings. The assistant's sketch: boxes filled in beforehand (what is shown is what is sent), "Save for this type"
+  there, one button for Generate's settings in every type instead of "Same for all"; LoRAs per type as well (today
+  Generate's LoRAs go to every checkpoint, read in `_compare_job`, not tried). Catch: CFG values per type no longer line
+  up in one row, and a value under a blind picture would give its type away.
 
 ## Tests
 
