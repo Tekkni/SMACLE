@@ -56,8 +56,8 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    line after it (a box that holds your own text is left alone unless you also tick "Put them before my own text"; the
    message under the boxes says what happened). When you change to a model that advises nothing, SMACLE only takes out the block
    it put there itself; your own text always stays. You can always edit it, and the line under the ticks says where it comes from.
-4. Which text encoder suits your model best, or which checkpoint? Press the **Compare** button (under Seed and batch);
-   the comparison page opens. Under **1. What to compare** choose checkpoints, text encoders, or both crossed, and tick
+4. Which text encoder suits your model best, or which checkpoint? In the card **Compare checkpoints, text encoders or CFG values** press **Open the
+   comparison page**. Under **1. What to compare** choose checkpoints, text encoders, or both crossed, and tick
    two or more (take the one a model was made with along, as a reference). Checkpoints are listed by type; open a type to
    choose its text encoder and VAE. Under **2. Prompts** use yours, SMACLE's **test prompts** (each testing one thing
    such as colours or counting) or your own, one per line. Under **3. Settings** choose **Each at its best** or **Same
