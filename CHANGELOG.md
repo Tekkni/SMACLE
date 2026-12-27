@@ -7,6 +7,31 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.5.0 - 27 December 2026
+The comparison page's settings stand with their type, where you choose the type's text encoder.
+- Changed: each type's block has its own **Sampler, Scheduler, Steps, CFG and CLIP skip**, filled in beforehand (what you
+  saved for the type, else SMACLE's starting settings, else Generate's), with a line saying where they come from. What
+  stands there is what is sent. A box you changed stays; **Back to the starting values** undoes it.
+- Changed: the choice "Each with its own settings / Same for all" is gone. One button, **Give every type Generate's
+  settings** (or "the picture's" after a drop), fills every block.
+- New: **Save for this type** keeps the five in the same place as Generate's custom checkpoint settings, on your click.
+- New: ticks in a block for checkpoints with their own saved settings (on), SMACLE's turbo starting settings for turbo
+  files, and the size saved for the type; each shown only where it applies.
+- Changed: **CFG in steps** is chosen per type. Rows are "CFG step 1", "CFG step 2"; while the names are hidden no value
+  is shown, and after "Show which is which" each image has its CFG under it. A type with fewer steps leaves places empty.
+- Changed: a dropped picture still fills prompts, seed, LoRAs, size, hires fix and upscaler; it changes a type's boxes
+  only when you press the button.
+- New: a clearly framed **drop zone** that lights up while a file is over the page, and two hints framed in blue until you
+  press **Got it** (remembered in this browser).
+- New: a warning when the LoRAs would also go to checkpoints of another type.
+- Changed: while the names are hidden the ticker shows the GPU, a percentage and the attention only.
+- Known: when the types do not have the same number of CFG steps, the empty places show which letters belong together, so
+  that comparison is not fully blind (the page says so before Start). Older and unchanged: SMACLE Generate's own screen
+  shows the step number, the image files carry their settings, and arrival speed can be timed by eye.
+- Tested: `tests/test_xyz.py` (164 checks), 1143 checks in the whole suite; against a made-up instance in a headless
+  browser.
+- **Not yet seen on a real instance.**
+
 ## 1.4.0 - 27 December 2026
 The comparison page is easier to read and judge (round 2 of the XYZ plan).
 - New: **Side by side** or **Below each other** above the grid, for the blocks of a crossed comparison, or for the
