@@ -200,7 +200,7 @@ sm.ui_gen_compare_hide()
 st = sm.ui_gen_status()["compare"]
 check(st["names"] is None and st["peeked"] and not pick_refused({"row": rows[0], "letter": "A"}),
       "Hide the names again: blind again, picks can change, and the screen knows the names were seen once")
-check('id="steps"' in C and "rv.disabled = picking && left > 0" in C and "pick \" + left + \" more first" in C
+check('id="steps"' in C and "rv.disabled = picking && left > 0" in C and "Show which is which (\" + rowsLeft + \")" in C
       and 'if (document.getElementById("reveal").disabled) return;' in C,
       "0.88.4: the steps in order, and Show which is which stays grey until every row has a pick")
 check('id="hide"' in C and '"gen-compare-hide"' in C and "confirm(" in C and "no longer fully blind" in C
@@ -375,8 +375,8 @@ st = sm.ui_gen_status()["compare"]
 sm.ui_gen_compare_flaw({"row": st["rows"][0]["key"], "letter": "A", "x": 0.1, "y": 0.9})
 check(sm.ui_gen_status()["compare"]["flaws"] == {st["rows"][0]["key"] + "|A": [[0.1, 0.9]]}, "in a comparison that is not blind, crosses work too")
 check("gen-compare-flaw" in sm.UI_ACTIONS and "function lbKey" in C and "ArrowRight" in C and "shiftKey" in C
-      and "ctrlKey" in C and '"x"' in C and "Flaws" in C and "function lbClickImage" in C and "contentRect" in C
-      and "saveGrid(true)" in C and "Without a mark" in C and ">Save with my picks and marks<" in C and 'id="lbword"' in C
+      and "ctrlKey" in C and '"x"' in C and "Your marks" in C and "function lbClickImage" in C and "contentRect" in C
+      and "saveGrid(true)" in C and "Images without a mark" in C and ">Save with my picks and marks<" in C and 'id="lbword"' in C
       and 'id="lbdel"' in C and "function lbSelected" in C and '"Delete"' in C and "notesOf" in C and "g.arc(" in C
       and "lbKey(e2, true)" in C,
       "the screen: keys in the full-size view, numbered marks with a word, Delete, X for the last one, a tally, the judged sheet")

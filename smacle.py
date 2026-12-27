@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.3.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.4.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -3489,7 +3489,7 @@ def _queue_job(o, seed, n, cmp=None):
             _gen["cmp"][pid] = cmp
         # 0.91.0 (the author: "nowhere is it kept which instance was fastest"): what the speed line in the log names
         spec = _gen.setdefault("spec", {})
-        spec[pid] = _speed_spec(o)
+        spec[pid] = dict(_speed_spec(o), samplers={k for k, n in graph.items() if n["class_type"] == "KSampler"})
         _drop_old_jobs(spec, 200)
         _gen["jobs"][pid] = _post_job(o, graph)
         while len(_gen["jobs"]) > POST_JOBS_KEPT:
@@ -4237,8 +4237,14 @@ def ui_gen_compare_import(body):
     return {"blind": True, "loras": fields.pop("loras", None) or [], "fields": fields, "filled": [], "kept": [], "notes": []}
 
 
+COMPARE_MAX_JUDGE = 60          # 1.4.0: "You judge on", a few words of the user's own, shown with the picks
+
+
 def ui_gen_compare(body):
     plan = _compare_plan(body)
+    judge = " ".join(str(body.get("judge") or "").split())
+    if len(judge) > COMPARE_MAX_JUDGE:
+        raise UiError("Keep what you judge on short (at most %d characters)." % COMPARE_MAX_JUDGE)
     o, what, prompts, count, cfgs, total = (plan[k] for k in ("o", "what", "prompts", "count", "cfgs", "total"))
     columns, own_frame = plan["columns"], plan["own_frame"]
     if total > COMPARE_ASK_IMAGES and body.get("confirmed") != total:
@@ -4298,7 +4304,7 @@ def ui_gen_compare(body):
         _gen.update(error=None, value=0, max=0)
         _compare.clear()
         _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=[row for _at, row in rows],
-                        picks={}, what=what, names=names, axes=axes, flaws={}, mode=plan["mode"], cfg=cfgs, failed=[],
+                        picks={}, what=what, names=names, axes=axes, flaws={}, mode=plan["mode"], cfg=cfgs, failed=[], judge=judge,
                         # a checkpoint that is not made has no images, so its name and the reason give nothing away
                         na=[{"name": c["name"], "reason": c["na"]} for c in plan["na"]], to_send=total, stop=False,
                         shared={row["key"]: _compare_shared(plan, at) for at, row in rows},     # in memory only, as "sent"
@@ -4674,7 +4680,7 @@ def _compare_public():
             "axes": dict(c["axes"]) if c["revealed"] and c.get("axes") else None,
             # 1.3.0: how many images are in, "best" or "same", whether CFG is stepped, what was not made and why
             "made": sum(1 for r in _gen["results"] if (r.get("cmp") or {}).get("run") == run),
-            "mode": c.get("mode"), "cfg": bool(c.get("cfg")), "na": [dict(x) for x in c.get("na") or []],
+            "judge": c.get("judge") or "", "mode": c.get("mode"), "cfg": bool(c.get("cfg")), "na": [dict(x) for x in c.get("na") or []],
             "failed": list(c.get("failed") or [])}
 
 
@@ -4694,6 +4700,9 @@ def ui_gen_status():
     attention = _attention() if ready else None
     with _gen_lock:
         sp = _gen.get("speed") or {}
+        # 1.4.0: only of the image that is being made, not of the last one while the next is still loading
+        if sp.get("pid") not in _gen["ours"] or sp.get("pid") in _gen["done"]:
+            sp = {}
         rate = sp.get("rate") if _gen["ours"] else None
         eta = round((_gen["max"] - _gen["value"]) / rate) if rate and _gen["max"] else None
         return {"running": bool(_gen["ours"]), "jobs": len(_gen["ours"]), "value": _gen["value"],
@@ -4808,7 +4817,12 @@ def _on_ws_text(msg):
         now, value = time.time(), data.get("value", 0)
         with _gen_lock:
             speed = _gen.setdefault("speed", {})
-            if value <= 1 or speed.get("pid") != pid or value < speed.get("last_value", 0):
+            # 1.4.0: ComfyUI sends the same message for the tiles of an upscale model or a tiled VAE decode, with their
+            # node (main.py 513, comfy_extras/nodes_upscale_model.py 93-94 at 42fcf29): those are no sampling steps
+            samplers = ((_gen.get("spec") or {}).get(pid) or {}).get("samplers")
+            if samplers and data.get("node") is not None and str(data["node"]) not in samplers:
+                speed["rate"] = None
+            elif value <= 1 or speed.get("pid") != pid or value < speed.get("last_value", 0):
                 if speed.get("pid") != pid:
                     speed.update(job_start=now, passes=[])
                 elif speed.get("last_value", 0) > 1:      # a new sampling pass of the same job (hires fix)

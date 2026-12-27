@@ -181,4 +181,58 @@ _sizes = [sm._speed_spec({"width": 832, "height": 1216, "scale": sc})["size"] fo
 _made = ["%dx%d" % sm.gen_size({"width": 832, "height": 1216, "scale": sc}) for sc in (1.15, 1.1, 1)]
 check(_sizes == _made == ["960x1392", "912x1344", "832x1216"],
       "the speed line names the size really made: %s (made: %s)" % (_sizes, _made))
+
+# 27 Dec 2026 (seen on a real instance: "hires pass 1: 6 steps" for a job with one KSampler and an upscale model). ComfyUI sends the
+# same "progress" message for the tiles of an upscale model (and of a tiled VAE decode) as for sampling steps, with the node's
+# id. At 832x1216 that is 2 x 3 tiles: the 6 "steps".
+def job_line(o, seed, messages, end=True):
+    """The speed line of a job whose nodes send these (node, steps, seconds per step)."""
+    said.clear()
+    builtins.print = lambda *a, **k: said.append(" ".join(str(x) for x in a))
+    try:
+        pid = sm._queue_job(o, seed, seed)
+        sent.append(pid)
+        for node, steps, pause in messages:
+            for step in range(1, steps + 1):
+                sm._on_ws_text({"type": "progress", "data": {"value": step, "max": steps, "prompt_id": pid, "node": node}})
+                clock[0] += pause
+        if end:
+            sm._on_ws_text({"type": "execution_success", "data": {"prompt_id": pid}})
+            stop = real_time.time() + 1
+            while real_time.time() < stop and not any("speed:" in s for s in said):
+                real_time.sleep(0.02)
+    finally:
+        builtins.print = builtins_print
+    return next((s for s in said if "speed:" in s), ""), pid
+
+
+UP = dict(O, upscaler="4x_foolhardy_Remacri.pth")
+line, _pid = job_line(UP, 11, [("6", 30, 0.4), ("10", 6, 0.2)])
+check("30 steps at 2.50 it/s; 13.2 s in all" in line and "hires" not in line, "an upscale model's tiles are no sampling pass (%r)" % line)
+HIRES = dict(O, hires_passes=1, hires=[{"upscaler": "4x.pth", "factor": 1.5, "denoise": 0.35, "steps": "15", "cfg": ""}])
+line, _pid = job_line(HIRES, 12, [("6", 30, 0.4), ("101", 9, 0.2), ("103", 6, 0.2), ("106", 15, 0.8), ("7", 9, 0.2)])
+check("30 steps at 2.50 it/s, hires pass 1: 15 steps at 1.25 it/s;" in line and "pass 2" not in line,
+      "a real hires pass keeps its number, whatever the upscaler and a VAE in tiles send (%r)" % line)
+line, _pid = job_line(dict(UP, seed=1), 13, [("10", 6, 0.2)])
+check(not line, "ComfyUI still had the sampled image, so only the upscaler ran: no speed line (%r)" % line)
+
+# 27 Dec 2026: at the start of a comparison the ticker showed the last image's "elapsed", 1m 43s, until the first step
+sm._tunnel["ready"], sm._attention, sm._gpu_info = True, lambda: None, lambda: None
+_line, old = job_line(O, 14, [("6", 30, 0.4)])
+clock[0] += 91
+st = sm.ui_gen_status()
+check(old in sm._gen["ours"] and st["elapsed"] is None and st["rate"] is None, "an image that is done has no time running (%r)" % st["elapsed"])
+sm._gen["ours"].clear()
+_line, now = job_line(O, 15, [], end=False)
+st = sm.ui_gen_status()
+check(st["running"] and st["elapsed"] is None and st["rate"] is None and st["eta"] is None,
+      "a new job has no elapsed time or speed of the one before it (%r s, %r it/s)" % (st["elapsed"], st["rate"]))
+for step in (1, 2, 3):
+    sm._on_ws_text({"type": "progress", "data": {"value": step, "max": 30, "prompt_id": now, "node": "6"}})
+    clock[0] += 0.5
+st = sm.ui_gen_status()
+check((st["elapsed"], st["rate"], st["value"]) == (2, 2.0, 3), "from its own first step it counts (%r)" % ((st["elapsed"], st["rate"], st["value"]),))
+sm._on_ws_text({"type": "progress", "data": {"value": 1, "max": 6, "prompt_id": now, "node": "10"}})
+st = sm.ui_gen_status()
+check((st["value"], st["max"], st["eta"]) == (1, 6, None), "the upscaler's tiles still move the bar, without an ETA made from sampling steps")
 finish()

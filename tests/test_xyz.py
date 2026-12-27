@@ -1,6 +1,6 @@
 """The comparison over all checkpoints (1.3.0): types with their own text encoder and VAE, "Each with its own settings" and
 "Same for all", CFG in steps, quality tags per type (rule 5), blind, the number of images, Stop, a picture dropped on the
-page, the ticker. ComfyUI is a fake here; no instance,
+page, the ticker, and the view of the result (1.4.0). ComfyUI is a fake here; no instance,
 no internet. With Playwright and Chromium installed the page is also opened in a headless browser."""
 import base64
 import builtins
@@ -338,10 +338,10 @@ def dropped(data, name="gen-compare-import", size=None):
                   "samplers": SAMPLERS, "schedulers": SCHEDULERS, "upscalers": []}})
 
 
-def deliver():
-    """The fake instance makes every waiting image."""
+def deliver(most=None):
+    """The fake instance makes every waiting image, or the first few."""
     (OUT / "Text2Img").mkdir(exist_ok=True)
-    for i, (pid, g) in enumerate(sent):
+    for i, (pid, g) in enumerate(sent[:most]):
         name = g["8"]["inputs"].get("filename_prefix", "SMACLE") + "_%s.png" % pid
         size = g["5"]["inputs"]
         (OUT / "Text2Img" / name).write_bytes(sm._png_text(png(size["width"], size["height"], 40 + i * 37 % 200), [("prompt", json.dumps(g))]))
@@ -514,7 +514,7 @@ def drop_steps(page, gen, seen, root):
     page.on("request", lambda r: polls.append(r.url) if r.url.endswith("/api/gen/status") else None)
     sm._gpu_info, sm._attention = lambda: {"name": "RTX <b>", "total": 24 << 30, "free": 12 << 30}, lambda: "sage"
     with sm._gen_lock:
-        sm._gen.update(ours=["x"], value=11, max=44, speed={"rate": 3.0, "start": sm.time.time()})
+        sm._gen.update(ours=["x"], value=11, max=44, speed={"pid": "x", "rate": 3.0, "start": sm.time.time()})
     page.wait_for_function("byId('ticker').textContent.includes('step 11/44')")
     seen["busy"] = page.inner_text("#ticker")
     page.click("#hide")
@@ -531,6 +531,179 @@ def drop_steps(page, gen, seen, root):
     with sm._gen_lock:
         sm._gen.update(ours=[], value=0, max=0, speed=None)
     page.wait_for_function("!byId('ticker').textContent.includes('ETA')")
+
+
+# 13. The view of the result (1.4.0) ----------------------------------------------------------------------------------------------------------
+def judged_on(text):
+    answer = run(checkpoints=ANIMA[:2], judge=text)[1]
+    return answer if isinstance(answer, str) else sm._compare.get("judge")
+
+
+said.clear()
+check(judged_on("  looks \n best ") == "looks best" and (sm.ui_gen_status()["compare"] or {}).get("judge") == "looks best" and judged_on(None) == "",
+      "what you judge on goes along with the comparison, and nothing is required")
+check("at most 60" in str(judged_on("x" * 61)) and not sent, "too long: refused, nothing sent")
+judged_on("private judge words")
+check(not any("private judge" in x for x in said) and "private judge" not in json.dumps(sm.load_settings()), "it is not logged and not kept on disk")
+grid = C[C.index("// ---- The result"):C.index("// 0.92.0 (the author): the full-size view")]
+check("innerHTML" not in grid.replace('document.getElementById("legend").innerHTML', ""), "rule 11: names reach the grid and the tally as text only")
+check(all(x in C for x in ('try { kept = localStorage.getItem(key); } catch (e) {}', 'try { localStorage.setItem(key, view); } catch (e) {}')) and C.count("localStorage") == 2,
+      "only the choice of view is remembered, and a browser that refuses that is no problem")
+
+WIDTHS = """() => [...document.querySelectorAll('#grid img')].map(i => { const b = i.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; })"""
+FITS = """() => { const head = document.querySelector('#grid tr').getBoundingClientRect().height;
+  return [...document.querySelectorAll('#grid tr')].slice(1).every(t => t.getBoundingClientRect().height + head <= innerHeight); }"""
+# the white stretches between the pictures of a saved sheet, on a line through its first row: their widths
+GAPS = """async data => { const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob()), cv = new OffscreenCanvas(im.width, im.height), g = cv.getContext('2d');
+  g.drawImage(im, 0, 0); const line = (across, at) => { const d = across ? g.getImageData(0, at, im.width, 1).data : g.getImageData(at, 0, 1, im.height).data, out = []; let from = -1, seen = false;
+    for (let i = 0; i < d.length; i += 4) { const white = d[i] > 250 && d[i + 1] > 250 && d[i + 2] > 250; if (white && seen && from < 0) from = i / 4;
+      if (!white) { if (from >= 0) out.push(i / 4 - from); from = -1; seen = true; } } return out; };
+  return [line(true, 400), line(false, im.width - 60), im.width, im.height]; }"""
+
+
+def view_steps(context, root, seen):
+    """In the browser: the result of a comparison on a very wide and on a small window."""
+    page = context.new_page()
+    page.set_viewport_size({"width": 2400, "height": 1200})
+    shot = lambda name: page.screenshot(path=os.path.join(SHOTS, name)) if SHOTS else None
+    wait_images = lambda n: page.wait_for_function("document.querySelectorAll('#grid img').length === %d" % n, timeout=9000)
+    html = lambda: page.evaluate("[...document.querySelectorAll('#grid-card, #tally, #steps, #progress, #key, #reveal, .lightbox')].map(x => x.outerHTML).join('')")
+
+    def step(name, fn):
+        try:
+            seen[name] = fn()
+        except Exception as err:
+            seen[name] = "stopped: " + str(err).split("\n")[0]
+
+    def fresh(n, most=None, **body):
+        run(**body)
+        sm._gen["results"].clear()
+        deliver(most)
+        page.goto(root + "/compare")
+        wait_images(n)
+        page.wait_for_timeout(300)
+
+    def sheet(button="#save"):
+        with page.expect_download() as dl:
+            page.click(button)
+        return page.evaluate(GAPS, base64.b64encode(open(dl.value.path(), "rb").read()).decode())
+
+    big = dict(cross, checkpoints=ANIMA[:3], seeds=2, judge="looks <b>best</b>")
+    step("start", lambda: fresh(12, **big))
+    step("side", lambda: page.evaluate(WIDTHS))
+    step("fits side", lambda: page.evaluate(FITS))
+    shot("crossed_side_2400.png")
+    step("sheet side", sheet)
+    step("button", lambda: page.inner_text("#reveal") + "|" + page.inner_text("#steps"))
+    step("below", lambda: (page.click("#view-below", timeout=2000), page.wait_for_timeout(200), page.evaluate(WIDTHS))[-1])
+    step("fits below", lambda: page.evaluate(FITS))
+    shot("crossed_below_2400.png")
+    step("sheet below", sheet)
+    step("kept", lambda: (page.reload(), wait_images(12), page.get_attribute("#view-below", "aria-pressed"))[-1])
+    step("side again", lambda: page.click("#view-side", timeout=2000))
+    # the full-size view beside the grid
+    page.evaluate("byId('setup').open = true")
+    step("open", lambda: page.click("#grid tr:nth-child(3) .full >> nth=4", timeout=2000))
+    page.wait_for_timeout(400)
+    BOXES = "() => { const p = document.querySelector('.lightbox .panel').getBoundingClientRect(), g = byId('grid').getBoundingClientRect(); return [p.left - g.right, p.top, innerHeight - p.bottom, innerWidth - p.right]; }"
+    step("beside", lambda: page.evaluate(BOXES))
+    cap = lambda: page.inner_text(".lightbox .cap")
+    step("cap", cap)
+    step("map", lambda: page.evaluate("() => { const i = [...document.querySelectorAll('.map i:not(.sep)')]; return [i.length, i.findIndex(x => x.className === 'now')]; }"))
+    step("here", lambda: page.evaluate("[...document.querySelectorAll('#grid .here')].map(x => x.dataset.at)"))
+    step("blind", html)
+    shot("fullsize_beside_2400.png")
+    page.keyboard.press("ArrowLeft")
+    step("left", cap)
+    page.keyboard.press("Shift+ArrowLeft")
+    step("block", cap)
+    page.keyboard.press("ArrowUp")
+    step("up", cap)
+    page.focus("#cmp-own")
+    page.keyboard.type("fx")
+    step("typed", lambda: [page.input_value("#cmp-own"), dict(sm._compare["picks"])])
+    page.evaluate("document.activeElement.blur(); byId('setup').open = false")
+    page.keyboard.press("f")
+    page.wait_for_function("document.querySelector('#grid .picked')")
+    step("one pick", lambda: page.inner_text("#reveal") + "|" + page.inner_text("#tally"))
+    step("map click", lambda: (page.click(".map i:not(.sep) >> nth=11", timeout=2000), cap())[-1])
+    step("mark", lambda: (page.click(".lightbox .stage img", position={"x": 200, "y": 300}), page.wait_for_selector("#grid .spot"), page.keyboard.type("hand"),
+                          page.keyboard.press("Enter"), page.wait_for_function("document.querySelector('.lightbox .notes').textContent.includes('hand')"),
+                          len(sm._compare["flaws"]))[-1])
+    # a small window: over the page, as before
+    page.set_viewport_size({"width": 900, "height": 900})
+    page.wait_for_timeout(600)
+    step("over", lambda: page.evaluate("() => { const b = document.querySelector('.lightbox').getBoundingClientRect(), p = document.querySelector('.lightbox .panel').getBoundingClientRect(); return [b.width, b.height, p.top, p.bottom]; }"))
+    shot("fullsize_over_900.png")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    step("small", lambda: [page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), page.evaluate(FITS), page.query_selector(".lightbox") is None])
+    step("small widths", lambda: page.evaluate(WIDTHS))
+    shot("crossed_900.png")
+    page.set_viewport_size({"width": 2400, "height": 1200})
+    # the tally, after a second pick
+    second = sm._compare["rows"][1]["key"]
+    letter = next(iter(sm._compare["picks"].values()))
+    sm.ui_gen_compare_pick({"row": second, "letter": letter})
+    page.wait_for_function("!byId('reveal').disabled", timeout=6000)
+    page.once("dialog", lambda d: d.accept())
+    page.click("#reveal")
+    page.wait_for_selector("text=What was sent")
+    step("tally", lambda: page.inner_text("#tally"))
+    seen["names"] = dict(sm._compare["axes"])
+    seen["picked"], seen["marked"] = letter, next(iter(sm._compare["flaws"])).split("|")[1]
+    shot("tally_2400.png")
+    step("judged sheet", lambda: sheet("#savejudged")[2:])
+    if SHOTS:
+        with page.expect_download() as dl:
+            page.click("#savejudged")
+        dl.value.save_as(os.path.join(SHOTS, "sheet_judged_crossed.png"))
+    step("fits names", lambda: page.evaluate(FITS))
+    # stopped halfway: two of three columns, and the third not at all
+    run(checkpoints=ANIMA[:3], seeds=2)
+    sm._gen["results"].clear()
+    deliver(5)
+    action("gen-compare-stop")
+    page.goto(root + "/compare")
+    wait_images(5)
+    step("stopped", lambda: page.eval_on_selector_all("#grid .wait", "els => els.map(e => e.textContent)"))
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, "stopped_2400.png"), full_page=True)
+    for row in sm._compare["rows"]:
+        sm.ui_gen_compare_pick({"row": row["key"], "letter": "A"})
+    step("stopped reveal", lambda: (page.wait_for_function("!byId('reveal').disabled", timeout=5000), True)[-1])
+    run(checkpoints=ANIMA[:3], seeds=3)
+    sm._gen["results"].clear()
+    deliver(4)                                    # column A whole, one of B: only that row has something to choose from
+    action("gen-compare-stop")
+    page.goto(root + "/compare")
+    wait_images(4)
+    step("little left", lambda: page.inner_text("#reveal"))
+    # CFG in steps: the seeds are groups of rows
+    step("cfg start", lambda: fresh(12, checkpoints=ANIMA[:2], seeds=2, cfg={"from": 3, "to": 5, "step": 1}))
+    step("cfg below", lambda: [len(page.query_selector_all("#grid table")), page.inner_text("#view")])
+    step("cfg fits", lambda: page.evaluate(FITS))
+    shot("cfg_below_2400.png")
+    step("cfg side", lambda: (page.click("#view-side", timeout=2000), page.wait_for_timeout(200),
+                              page.eval_on_selector_all("#grid table", "els => els.map(e => [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().top)])"))[-1])
+    shot("cfg_side_2400.png")
+    step("cfg one", lambda: (fresh(2, checkpoints=ANIMA[:2]), page.is_visible("#view"))[-1])
+    # lying and standing rows together
+    step("three", lambda: (fresh(3, checkpoints=ANIMA[:3]), max(h for _x, _y, _w, h in page.evaluate(WIDTHS)))[-1])
+    shot("three_columns_2400.png")
+    step("frames", lambda: (fresh(4, settings=dict(O, width=1216, height=832), checkpoints=ANIMA[:2], tests=["Full body"], own_frame=True), page.evaluate(FITS), page.evaluate(WIDTHS))[1:])
+    shot("frames_2400.png")
+    # the list of a type's checkpoints
+    page.evaluate("byId('setup').open = true")
+    page.click(".grp > summary >> nth=0")
+    page.wait_for_timeout(200)
+    step("columns", lambda: len(set(page.eval_on_selector_all(".grp >> nth=0 >> input[data-kind]", "els => els.map(e => Math.round(e.getBoundingClientRect().left))"))))
+    shot("setup_2400.png")
+    page.set_viewport_size({"width": 900, "height": 900})
+    page.wait_for_timeout(300)
+    step("columns small", lambda: page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"))
+    shot("setup_900.png")
+    page.close()
 
 
 if sync_playwright and script:
@@ -611,6 +784,11 @@ if sync_playwright and script:
                 drop_steps(page, gen, seen, root)
             except Exception as err:
                 seen["stopped"] = str(err).split("\n")[0]
+            view = {}
+            try:
+                view_steps(context, root, view)
+            except Exception as err:
+                view["stopped early"] = str(err).split("\n")[0]
             browser.close()
     server.shutdown()
     if browser is None:
@@ -657,4 +835,47 @@ if sync_playwright and script:
         check("25%" in got("busy blind", "") and "44" not in got("busy blind", "44"), "browser: blind, the number of steps is left out: it could give a column away")
         check(2 <= got("polls", 0) <= 5, "browser: one loop, also after changes of the window's size: %r polls in 3 s" % got("polls"))
         check(urls and all(u.startswith((root, "blob:")) and "typed" not in u and "remembered" not in u for u in urls), "browser: nothing goes elsewhere, no prompt in an address")
+        got = view.get
+        flat = lambda key: got(key) if isinstance(got(key), list) else []
+        same = lambda key: len({w for _x, _y, w, _h in flat(key)}) == 1
+        check("stopped early" not in view, "browser, the result's view: it ran to its end: %s" % got("stopped early"))
+        check(same("side") and same("below") and same("small widths"), "browser: every image of a crossed comparison is as wide as the others, also the first of a block: %r"
+              % (sorted({w for _x, _y, w, _h in flat("side")}),))
+        check(all(got(k) is True for k in ("fits side", "fits below", "fits names", "cfg fits")), "browser: a whole row with its letters fits in the window: %r"
+              % ([got(k) for k in ("fits side", "fits below", "fits names", "cfg fits")],))
+        check(isinstance(got("three"), int) and 700 < got("three") <= 0.78 * 1200, "browser: with three columns an image takes at most about three quarters of the window's height: %r of 1200" % got("three"))
+        frames = got("frames") if isinstance(got("frames"), tuple) else (False, [])
+        check(frames[0] is True and any(w > h for _x, _y, w, h in frames[1]) and any(h > w for _x, _y, w, h in frames[1]), "browser: also with standing and lying rows together, each in its own shape: %r" % (frames,))
+        tops = sorted({y for _x, y, _w, _h in flat("below")})
+        check(len({y for _x, y, _w, _h in flat("side")}) == 2 and len(tops) == 4 and max([w for _x, _y, w, _h in flat("below")] or [0]) > max([w for _x, _y, w, _h in flat("side")] or [0]) and got("kept") == "true",
+              "browser: the blocks below each other make the images larger, and the choice is kept")
+        side, below = got("sheet side"), got("sheet below")
+        check(isinstance(side, list) and len(side[0]) == 5 and side[0][2] > 2.5 * max(side[0][:2] + side[0][3:]), "browser: a gap between the blocks in the saved sheet: %r" % (side,))
+        check(isinstance(below, list) and len(below[0]) == 2 and len(below[1]) == 3 and below[1][1] > 1.5 * max(below[1][0], below[1][2]) and below[3] > side[3], "browser: and as they are on the screen, below each other: %r" % (below,))
+        near, corner = got("beside"), [str(got(k)) for k in ("cap", "left", "block", "up", "map click")]
+        check(isinstance(near, list) and near[0] >= 0 and min(near[1:]) >= 0, "browser: on a wide window the full-size view stands beside the grid, inside the window: %r" % (near,))
+        check("column 2 of 3, row 2 of 2, block 2 of 2" in corner[0] and "checkpoint B with text encoder 2" in corner[0] and "column 1 of 3, row 2 of 2, block 2 of 2" in corner[1]
+              and "column 1 of 3, row 2 of 2, block 1 of 2" in corner[2] and "column 1 of 3, row 1 of 2, block 1 of 2" in corner[3] and got("map") == [12, 10] and str(got("here")).endswith("|B2']"),
+              "browser: it says where the image is, on the map too, and the keys go on: %r" % (corner,))
+        check("column 3 of 3, row 2 of 2, block 2 of 2" in corner[4], "browser: a click on the map goes there")
+        check(got("blind") and not any(x in got("blind") for x in [n[:-12] for n in ANIMA[:3]] + ["qwen"]), "browser: while blind, the grid, the view and the map hold no name")
+        check(got("typed") == ["fx", {}], "browser: typing on the page beside the view picks nothing: %r" % (got("typed"),))
+        check("2 rows still to pick" in str(got("button")) and "not one per block" in str(got("button")) and "best of all its 6 images" in str(got("button")) and "You judge on: looks <b>best</b>." in str(got("button")),
+              "browser: a pick is per row, in plain words, with what you judge on: %r" % got("button"))
+        check("1 row still to pick" in str(got("one pick")) and "Your picks so far: 1 of 2 rows, judged on: looks <b>best</b> \u00b7 A1 1" in str(got("one pick")) and "Per " not in str(got("one pick")) and got("mark") == 1, "browser: and it counts along: %r" % got("one pick"))
+        over = got("over")
+        check(isinstance(over, list) and over[:2] == [900, 900] and over[2] >= 0 and over[3] <= 900 and got("small") == [0, True, True], "browser: on a small window it stands over the page, whole: %r, %r" % (over, got("small")))
+        tally, axes, letter, marked = str(got("tally")), got("names", {}), got("picked", "  "), got("marked", "  ")
+        check(axes and all(tally.count(name) == (1 if key in letter + marked else 0) for key, name in axes.items() if "qwen" not in name) and tally.count("Per checkpoint") == 1
+              and tally.index("Per checkpoint") < tally.index("Per text encoder") < tally.index("Per pair") and len(tally) < 420 and "judged on" in tally,
+              "browser: the tally is short: only what got picks or marks, each name once: %r" % tally)
+        plain, judged = got("sheet side"), got("judged sheet")
+        check(isinstance(judged, list) and judged[0] == plain[2] and judged[1] > plain[3], "browser: the sheet with picks and marks has room for the reasons, and the same gap: %r" % (judged,))
+        check(got("stopped") == ["not made"], "browser: after Stop a place without an image says \"not made\": %r" % (got("stopped"),))
+        check(got("stopped reveal") is True and got("little left") == "Show which is which (1 row still to pick)", "browser: a row that Stop left without a choice needs no pick: %r, %r" % (got("stopped reveal"), got("little left")))
+        beside = flat("cfg side")
+        check(isinstance(got("cfg below"), list) and got("cfg below")[0] == 1 and "The seeds:" in got("cfg below")[1] and len(beside) == 2 and beside[0][1] == beside[1][1] and beside[0][0] < beside[1][0]
+              and got("cfg one") is False, "browser: with CFG in steps the seeds can stand side by side; with one group there is nothing to choose: %r" % (got("cfg below"),))
+        check(isinstance(got("columns"), int) and got("columns") >= 2 and got("columns small") == 0, "browser: a type's list uses more columns when there is room: %r" % got("columns"))
+        check(not errors, "browser: no script errors in any of it: %r" % errors)
 finish()
