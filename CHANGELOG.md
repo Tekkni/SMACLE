@@ -43,7 +43,23 @@ The comparison has a page of its own, "XYZ" (the author's wish: one prompt throu
   the parts of its group (the Illustrious one its checkpoint's own encoder and VAE); `terminal.txt` showed no errors
   and not the prompt. **The Illustrious image was a flat grey.** It was made with settings picked for Anima
   (gradient_estimation, bong_tangent); that this is the cause is not established.
-  **Not seen:** CFG in steps, Stop, "Each with its own settings", the text encoder comparisons, the drop, the ticker.
+  **Not seen then:** CFG in steps, Stop, "Each with its own settings", the text encoder comparisons, the drop, the ticker.
+- Seen on 27 December with the final build of 1.3.0, on the same kind of instance, by the assistant in the desktop
+  app's browser pane with the author's permission:
+  - The drop, with a picture the author had made with SMACLE. The drop was made by a script on the page, with a file
+    holding only the picture's workflow text, not dragged from Explorer. Both prompts arrived exactly as in the picture
+    (compared by SHA256), with its sampler, scheduler, steps, CFG, seed, size and upscaler. "Take Generate's prompts
+    and settings again" switched back.
+  - A blind "Same for all" comparison of 2 checkpoints with those settings: both images came in, upscaled.
+  - 3 checkpoints at CFG 4, 4.5 and 5, "Each with its own settings": each group showed the settings it would use (saved
+    type settings for Anima, SMACLE's starting settings for Illustrious). **Stop this comparison** at 7 of 9 removed the
+    other 2 jobs. The ticker followed the steps. The Illustrious image was a normal picture this time.
+  - `terminal.txt`: no errors and no prompt.
+- Known, seen then: the speed line in `terminal.txt` names a "hires pass" of 6 steps where there was only an upscale
+  model (the workflow that was sent has one sampler; suspicion: the upscaler's tiles are counted). After Stop, the cells that were not made still show "…". At the start of a
+  comparison the ticker showed an old "elapsed" time for a few seconds (seen once).
+  **Still not seen:** the text encoder comparisons, a file dragged in from Explorer, a dropped picture of a blind
+  comparison, the ticker's percentage during a blind "Each with its own settings" run.
 
 ## 1.2.0 - 26 December 2026
 A ready-made text about an image, to copy into a Discord or Tweakers message (the author's wish).
