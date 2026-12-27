@@ -273,7 +273,7 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   ticked checkpoints (else those on the instance), by default the screen's model, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
   the chosen model's prefix or left off (`COMPARE_TEST_PREFIX`, `COMPARE_TIPS`), and Generate's starting settings
   have entries for the same six; each says what is from the model's card and what is the community's. Seen in part on 13 Dec (see below).
-  **Since 1.5.0** (simulated, not yet seen; the author's idea of 27 Dec) each type block holds sampler, scheduler, steps,
+  **Since 1.5.0** (seen in part on 27 Dec, see below; the author's idea of 27 Dec) each type block holds sampler, scheduler, steps,
   CFG, CLIP skip and its own CFG in steps; this takes the place of the two modes and of the one CFG range above for
   checkpoint comparisons (text encoders and crossed keep one range). What the boxes show is what is sent
   (`_group_settings`); only two things go before them, each with a tick: a checkpoint's own saved settings and SMACLE's
@@ -415,7 +415,12 @@ Stop at 7 of 9 (2 jobs removed); the ticker; the Illustrious image normal with i
 side and below, the full-size view beside the grid with keys, "You judge on", the tally, no "hires pass" in the speed
 lines, a fresh ticker at the start, "not made" after Stop.
 
-**Not yet seen on a real instance:** 1.5.0 (all of it); of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
+27 Dec, later, with 1.5.0, the same way (the author gave the picture used as subject): a scripted drop, the settings per
+type in a blind run of Anima and Illustrious checkpoints, CFG in steps for Anima only (blind, and with names shown), and
+the negative prompt switched off for one type ("What was sent" agrees).
+
+**Not yet seen on a real instance:** of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
+warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
 of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
 dropped picture of a blind comparison, the ticker's percentage during a blind "Each with its own settings" run; of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
@@ -834,11 +839,11 @@ included; none needs picking up at once.
   author's screenshot: MOSS-FET's card said "Nothing saved for this model or its type yet" with "Saved for this
   model." under it). Read in the code: `cpRender` does not clear `cp-msg`. Better: clear it when the checkpoint changes.
   Fixed in 1.1.3, seen on 25 Dec by the assistant on the author's screen.
-- Built in 1.5.0 for the drop zone and the "settings are per type" hint (simulated; other hints only when asked): easy to read past (the author, 27 December): small grey hints get missed, for example the line that a picture can be
+- Built in 1.5.0 for the drop zone and the "settings are per type" hint (seen in part 27 Dec; other hints only when asked): easy to read past (the author, 27 December): small grey hints get missed, for example the line that a picture can be
   dropped on the comparison page. His idea: frame such a line once in a bright colour that stands out in dark and light.
   The assistant's suggestion, not decided: only the few hints that cost something when missed, blue (amber, red and
   green already mean warning, error and done), once, with "Got it", remembered on this PC, calm; and a clear drop zone.
-- Built in 1.5.0 except LoRAs per type (simulated): the comparison page's settings per type (the author, 27 December): sampler, scheduler, steps, CFG and the
+- Built in 1.5.0 except LoRAs per type (seen in part 27 Dec): the comparison page's settings per type (the author, 27 December): sampler, scheduler, steps, CFG and the
   optional CFG in steps inside each type's group instead of under "3. Settings", which might then hold LoRA/LyCORIS
   settings. The assistant's sketch: boxes filled in beforehand (what is shown is what is sent), "Save for this type"
   there, one button for Generate's settings in every type instead of "Same for all"; LoRAs per type as well (today

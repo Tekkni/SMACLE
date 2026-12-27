@@ -34,7 +34,16 @@ The comparison page's settings stand with their type, where you choose the type'
   shows the step number, the image files carry their settings, and arrival speed can be timed by eye.
 - Tested: `tests/test_xyz.py` (179 checks), 1159 checks in the whole suite; against a made-up instance in a headless
   browser.
-- **Not yet seen on a real instance.**
+- **Seen on 27 December 2026** (RTX 3080 Ti, Windows; by the assistant with the author's permission, with a picture the
+  author gave as the subject): a drop made by a script with the picture's metadata filled prompts, seed, size, hires fix
+  and upscaler and left the type boxes; **Give every type the picture's settings** and **Back to the starting values**; a
+  blind run of 2 Anima and 1 Illustrious checkpoint, each type with its own settings and parts (the speed lines agree),
+  the ticker with a percentage only, a pick and the reveal; a blind run with CFG 3 and 4 for Anima ("CFG step 1 / 2", the
+  empty place and the warning before Start); a run with the names shown with CFG under each image, and **What was sent**
+  saying "not sent: switched off for this type" for Illustrious and "sent" for Anima. The second of these runs with an
+  unreleased fix for Generate's quality prompts in `smacle_pages.py`, which does not touch this page.
+- **Not yet seen:** **Save for this type**, a size saved for a type, the turbo tick at work, the CFG 1 note, the LoRA
+  warning, the drop zone lighting up, a picture dragged in from Explorer on this version.
 
 ## 1.4.0 - 27 December 2026
 The comparison page is easier to read and judge (round 2 of the XYZ plan).
