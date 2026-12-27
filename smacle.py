@@ -2687,7 +2687,7 @@ def ui_gen_options():
                                "images": COMPARE_MAX_IMAGES, "ask": COMPARE_ASK_IMAGES},
             # 0.99.0: the advice for the opt-in tick, the all-in-one pattern, and the shipped default prompts (a box
             # that still holds one of those counts as the user's own text being absent)
-            "quality_prompts": QUALITY_PROMPTS, "aio_pattern": AIO_PATTERN,
+            "quality_prompts": QUALITY_PROMPTS, "negative_says": NEGATIVE_SAYS, "aio_pattern": AIO_PATTERN,
             # custom checkpoint settings: each checkpoint's key (fingerprint or name) and what is kept
             "checkpoint_keys": {n: checkpoint_key(n, _tunnel["instance"])
                                 for n in _choices(info, "CheckpointLoaderSimple", "ckpt_name")},
@@ -3694,6 +3694,13 @@ QUALITY_PROMPTS = {
                    "positive_from": "the model card: no quality tags", "negative": "",
                    "negative_from": "the model card: empty by default"},
 }
+# 1.5.0: what a type's model card says about a negative prompt, next to "Send the negative prompt" on the comparison's page: no
+# stronger than the card is, and nothing for a type without such a statement (SOURCE_REFERENCES 67, 87 to 91, 96, 97).
+NEGATIVE_SAYS = {
+    "Illustrious": "Neither model card (v0.1, v1.0) gives one.", "Anima": "The model card recommends one.",
+    "Pony": "The model card: none needed in most cases.", "NoobAI": "The model card (1.0) gives one.",
+    "Krea 2": "The card of Krea 2 Turbo does not mention one.", "MOSS Image": "The model card (SFT): empty by default.",
+}
 # Starting settings per base model, for Generate's list and (1.3.0) for each type's boxes in the comparison. Where a model
 # card gives settings the text says so and links it (src); the others are plain starting points, not official advice.
 # r4l: needs RES4LYF. Moved here from the page's script in 1.3.0; smacle.py fills the page's __PRESETS_BY_BASE__ with it.
@@ -4151,8 +4158,11 @@ def _type_columns(body, o, names, cfgs):
         else:
             values, source, notes = {}, "the settings from %s, the same for all" % whose, []
         parts, missing = _type_parts(kind, part)
-        negative = [t for t in (_box(part, "negative").strip(), (o.get("negative") or "").strip()) if t]
+        # 1.5.0: "Send the negative prompt", per type; a request without it sends it, as before
+        no_negative = part.get("send_negative", True) is False
+        negative = [t for t in (_box(part, "negative").strip(), (o.get("negative") or "").strip()) if t and not no_negative]
         column = {"name": name, "type": kind["type"], "source": source, "notes": notes, "na": None, "before": _box(part, "before"), "cfgs": steps,
+                  "no_negative": no_negative,
                   "set": dict(values, **parts, model=name, negative="\n\n".join(negative))}
         if missing:
             column["na"] = "%s needs its own %s, and none was chosen" % (kind["type"], " and ".join(
@@ -4237,8 +4247,31 @@ def _compare_plan(body):
             "word": word, "cks": cks, "tes": tes}
 
 
-def _job_summary(jobs):
-    """What was (or will be) sent for one column, as [label, text] lines for the screen."""
+def _negative_unused(job):
+    """True when ComfyUI leaves the negative prompt out of this whole job: at CFG 1 it does not work it out at all
+    (comfy/samplers.py, sampling_function: cond_scale 1 without disable_cfg1_optimization; ComfyUI master, read on 27 December
+    2026). SMACLE's workflow sets no such option, but the samplers ending in cfg_pp do so themselves (comfy/k_diffusion/
+    sampling.py), and a hires pass can have a CFG of its own."""
+    return (not str(job.get("sampler") or "").endswith("cfg_pp")
+            and all(abs(cfg - 1) < 1e-6 for cfg in [float(job["cfg"])] + [p["cfg"] for p in hires_passes(job)]))
+
+
+def _negative_state(jobs, off):
+    """For a checkpoint: (whether ComfyUI uses the negative prompt: "" = yes, "all" = in none of its images, "some" = not in
+    some, a few words for its line, the text for "What was sent")."""
+    unused = [_negative_unused(j) for j in jobs]
+    cfg1 = "all" if all(unused) else "some" if any(unused) else ""
+    if off:
+        return cfg1, "no negative prompt", "not sent: switched off for this type"
+    if not (jobs[0].get("negative") or "").strip():
+        return cfg1, "", "empty"
+    where = {"all": "at CFG 1", "some": "where the CFG is 1"}.get(cfg1)
+    return cfg1, "negative prompt not used %s" % where if where else "", "sent, but ComfyUI does not use it %s" % where if where else "sent"
+
+
+def _job_summary(jobs, no_negative=None):
+    """What was (or will be) sent for one column, as [label, text] lines for the screen. no_negative: whether its type's
+    negative prompt was switched off; None (text encoders, crossed) says nothing about it."""
     first, unique = jobs[0], lambda texts: ", ".join(dict.fromkeys(texts))
     te = first.get("text_encoder")
     lines = [["Checkpoint", str(first.get("model"))],
@@ -4256,6 +4289,8 @@ def _job_summary(jobs):
                       ", CFG %g" % hp["cfg"] if hp["cfg"] != float(first["cfg"]) else "")])
     if first.get("upscaler"):
         lines.append(["Upscaled with", str(first["upscaler"])])
+    if no_negative is not None:
+        lines.append(["Negative prompt", _negative_state(jobs, no_negative)[2]])
     return lines
 
 
@@ -4289,7 +4324,9 @@ def ui_gen_compare_plan(body):
             if not c["na"]:
                 jobs = [_compare_job(o, dict(c, prompts=c.get("prompts") or [("", "")]), row, bool(body.get("own_frame")))
                         for row in rows or [{"prompt": 0, "step": i + 1} for i in range(max(1, len(c["cfgs"])))] if _compare_has(c, row)]
-                entry["lines"] = _job_summary(jobs)
+                entry["lines"] = _job_summary(jobs, c["no_negative"])
+                entry["cfg1"], entry["negative_note"], _text = _negative_state(jobs, c["no_negative"])
+                entry["no_negative"] = c["no_negative"]
                 if rows:
                     entry.update(prompts=[list(p) for p in c["prompts"]], negative=c["set"]["negative"])
             answer["columns"].append(entry)
@@ -4301,6 +4338,9 @@ def ui_gen_compare_plan(body):
                                           "The LoRA from %s goes" % _whose_settings(body) if loras == 1 else "The %d LoRAs from %s go" % (loras, _whose_settings(body)),
                                           " and ".join([", ".join(types[:-1]), types[-1]])))
         made = [c for c in columns if not c["na"]]
+        without = sorted({c["type"] for c in made if c["no_negative"]})
+        if without:
+            answer["notes"].append("Without a negative prompt: %s." % ", ".join(without))
         if body.get("blind", True) and len({max(1, len(c["cfgs"])) for c in made}) > 1:
             answer["warnings"].append("The types do not have the same number of CFG steps. The places that stay empty then show which "
                                       "letters have fewer steps, so this is not fully blind. The same number of steps for every type solves that.")
@@ -4439,6 +4479,7 @@ def ui_gen_compare(body):
                         shared={row["key"]: _compare_shared(plan, at) for at, row in rows},     # in memory only, as "sent"
                         # what was sent, for "What was sent" once the names are shown; in memory only (rule 5)
                         sent={c["code"]: [] for c in columns}, sources={c["code"]: [c["source"]] + c["notes"] for c in columns},
+                        no_negative={c["code"]: c.get("no_negative") for c in columns},
                         # the shipped test prompts used, to show under the grid; never a user's own prompt
                         legend={label: (tests[label][len(COMPARE_TEST_HEAD):] if plan["mode"] else text)
                                 for label, text in prompts if label in tests})
@@ -4509,10 +4550,11 @@ def ui_gen_compare_sent(body):
             raise UiError("This comparison is blind. Click \"Show which is which\" first.")
         letter = body.get("letter")
         jobs = list((_compare.get("sent") or {}).get(letter) or [])
+        off = (_compare.get("no_negative") or {}).get(letter)
         name, source = _compare["names"].get(letter), list((_compare.get("sources") or {}).get(letter) or [])
     if not jobs:
         raise UiError("Unknown letter." if name is None else "Nothing was sent for this one.")
-    return {"name": name, "source": source[0], "notes": source[1:], "lines": _job_summary(jobs),
+    return {"name": name, "source": source[0], "notes": source[1:], "lines": _job_summary(jobs, off), "no_negative": bool(off),
             "prompts": [list(p) for p in dict.fromkeys((j["label"], j.get("positive") or "") for j in jobs)],
             "negative": jobs[0].get("negative") or ""}
 

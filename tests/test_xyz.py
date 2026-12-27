@@ -658,6 +658,48 @@ check("at most 200" in str(plan["problem"]), "and refuse above 200")
 plan = plan_of(checkpoints=[ANIMA[1], ILL], groups=STEPS)
 check("not fully blind" in " ".join(plan.get("warnings", "?")) and not plan_of(checkpoints=[ANIMA[1], ILL], groups=STEPS, blind=False).get("warnings", "?")
       and not plan_of(checkpoints=ANIMA[1:3], groups=STEPS).get("warnings", "?"), "unequal numbers of steps in a blind comparison: it says that the empty places tell something")
+# Send the negative prompt, per type: on unless switched off, and what CFG 1 does to it
+negs = lambda G: {n: gs[0]["4"]["inputs"]["text"] for n, gs in G.items()}
+TAGS = {"negative": "worst quality"}
+G, a = run(checkpoints=[ANIMA[1], ILL], groups=typed(type_box(**TAGS)))
+check(negs(G) == {ANIMA[1]: "worst quality\n\n" + NEG, ILL: NEG}, "without that field in the request the negative prompt goes along as before")
+NO = typed(type_box(send_negative=False, **TAGS), type_box(send_negative=True))
+G, a = run(checkpoints=[ANIMA[0], ANIMA[1], ILL], groups=NO)
+check(negs(G) == {ANIMA[0]: "", ANIMA[1]: "", ILL: NEG}, "switched off for a type: neither yours nor the type's own tags, for that type only: %r" % (negs(G),))
+hidden = json.dumps([safe(sm.ui_compare_state), sm.ui_gen_status(), safe(lambda: sm.ui_compare_ticker())])
+check("negative" not in hidden, "blind: nothing tells that a type went without")
+deliver()
+back = [dropped((OUT / r["path"]).read_bytes()) for r in sm._gen["results"] if (r.get("cmp") or {}).get("run") == sm._compare["run"]]
+check(len(back) == 3 and all(b == back[0] and b["blind"] and b["fields"]["negative"] == NEG for b in back), "a picture of it dropped back in while blind gives the shared negative prompt, whichever type made it")
+sm.ui_gen_compare_reveal()
+facts = {n: action("gen-compare-sent", {"letter": l}) for l, n in sm._compare["names"].items()}
+line = lambda c: dict(c.get("lines") or []).get("Negative prompt")
+check(line(facts[ANIMA[1]]) == "not sent: switched off for this type" and facts[ANIMA[1]].get("no_negative") is True and facts[ANIMA[1]]["negative"] == "" and line(facts[ILL]) == "sent", "What was sent says so: %r" % ({n: line(c) for n, c in facts.items()},))
+sm._gen["results"].clear()
+plan = plan_of(checkpoints=[ANIMA[1], ILL], groups=NO)
+cols = {c["name"]: c for c in plan["columns"]}
+check(cols[ANIMA[1]].get("negative_note") == "no negative prompt" and cols[ANIMA[1]]["negative"] == "" and cols[ILL].get("negative_note") == "" and "Without a negative prompt: Anima." in plan["notes"], "and so do the lines before Start")
+
+
+def cfg1(name=ANIMA[1], settings=O, **box):
+    plan = plan_of(settings=settings, checkpoints=[ANIMA[1], "anima-turbo.safetensors", ILL], groups=typed(type_box(**box) if "values" not in box else type_box(box["values"])))
+    return next((c.get("cfg1"), c.get("negative_note")) for c in plan["columns"] if c["name"] == name)
+
+
+check(cfg1() == ("", "") and cfg1("anima-turbo.safetensors", turbo=True) == ("all", "negative prompt not used at CFG 1") and cfg1(turbo=True) == ("", ""), "CFG 1 is said per checkpoint: only the turbo file that gets it")
+check(cfg1(cfg={"from": 1, "to": 3, "step": 1}) == ("some", "negative prompt not used where the CFG is 1") and cfg1(ILL, cfg={"from": 1, "to": 3, "step": 1}) == ("", ""), "and for a CFG step of 1")
+ONE = ("euler", "normal", "8", "1", "1")
+check(cfg1(values=ONE)[0] == "all" and cfg1(settings=HIRES, values=ONE)[0] == "", "a hires pass with a CFG of its own does use it")
+SAMPLERS.append("euler_cfg_pp")
+sm._ksampler_lists["at"] = 0
+check(cfg1(values=("euler_cfg_pp",) + ONE[1:])[0] == "", "and so do the cfg_pp samplers, also at CFG 1")
+SAMPLERS.remove("euler_cfg_pp")
+sm._ksampler_lists["at"] = 0
+says = getattr(sm, "NEGATIVE_SAYS", {})
+check(set(says) == set(sm.QUALITY_PROMPTS) and "in most cases" in says["Pony"] and "empty by default" in says["MOSS Image"] and "not mention" in says["Krea 2"] and "Neither" in says["Illustrious"], "the page says what each card says, no stronger")
+run(what="encoders", encoders=["qwen.safetensors", "qwen-b.safetensors"], checkpoints=[], groups=None, blind=False)
+check(line(action("gen-compare-sent", {"letter": "A"})) is None and all(g["4"]["inputs"]["text"] == NEG for _p, g in sent), "text encoder comparisons are as they were")
+
 # LoRAs
 LORA = dict(O, loras=[{"name": "detail.safetensors", "weight": 1}])
 plan = plan_of(settings=LORA, checkpoints=[ANIMA[1], ILL], groups=typed())
@@ -913,6 +955,22 @@ def group_steps(browser, root, seen):
     step("still given", lambda: box("Anima"))
     [press(t, "Back to the starting values") for t in ("Anima", "Illustrious", "Unknown")]
     step("back", lambda: [box("Anima"), box("Illustrious"), box("Unknown"), ticked("Anima"), page.evaluate("boxes.groups.Anima.undo.style.display")])
+    # the negative prompt switched off for one type
+    page.evaluate("boxes.groups.Illustrious.neg.click()")
+    page.evaluate("byId('preview').open = true")
+    page.wait_for_function("plan && !plan.problem")
+    change("Anima", "cfg", "1")
+    page.wait_for_function("plan && !plan.problem && boxes.groups.Anima.negCfg.textContent")
+    NEGS = "() => [boxes.groups.Illustrious.box.textContent, boxes.groups.Illustrious.sum.textContent, boxes.lines['illustrious.safetensors'].textContent, byId('preview-text').textContent, byId('cmp-notes').textContent, boxes.groups.Anima.negCfg.textContent, boxes.groups.Anima.neg.checked, setupBody().groups.Illustrious.send_negative]"
+    step("negative off", lambda: page.evaluate(NEGS))
+    shot("negative_off.png")
+    page.evaluate("byId('preview').open = false")
+    page.click("#give-all")
+    step("negative given", lambda: page.evaluate("boxes.groups.Illustrious.neg.checked"))
+    page.evaluate("boxes.groups.Illustrious.neg.click()")
+    step("negative undo shown", lambda: page.evaluate("boxes.groups.Illustrious.undo.style.display"))
+    [press(t, "Back to the starting values") for t in ("Anima", "Illustrious", "Unknown")]
+    step("negative back", lambda: page.evaluate("[boxes.groups.Illustrious.neg.checked, boxes.groups.Illustrious.undo.style.display]"))
     # Save for this type, and Generate hears it; Forget there comes back here
     change("Illustrious", "steps", "27")
     press("Illustrious", "Save for this type")
@@ -1214,6 +1272,11 @@ if sync_playwright and script:
         kept_now = got("saved") if isinstance(got("saved"), list) else [0, "", "", {}, 0]
         check(kept_now[0] == ["euler_ancestral", "normal", "27", "5.5", "2"] and kept_now[1] == "From what you saved for Illustrious." and "27 steps" in kept_now[2]
               and kept_now[3] == dict(zip(KEYS, kept_now[0])) and kept_now[4] is True and got("forgotten") == ILLU, "browser: Save for this type keeps it, Generate knows it at once, and Forget there comes back here: %r" % (kept_now,))
+        off = got("negative off") if isinstance(got("negative off"), list) else [""] * 8
+        check("Send the negative prompt Neither model card (v0.1, v1.0) gives one." in off[0] and "no negative prompt" in off[1] and "no negative prompt" in off[2] and "(not sent: switched off for this type)" in off[3]
+              and "Without a negative prompt: Illustrious." in off[4] and off[7] is False, "browser: the negative prompt switched off for a type shows in its block, its lines and the exact text: %r" % (off[1:5],))
+        check(off[6] is True and "ComfyUI does not use the negative prompt at CFG 1" in off[5] and "ComfyUI does not use the negative prompt at CFG 1: anima-02.safetensors" in off[3], "browser: CFG 1 is said next to the tick, and with the exact text")
+        check(got("negative given") is True and got("negative undo shown") == "" and got("negative back") == [True, "none"], "browser: the button for every type and Back to the starting values switch it on again")
         check(got("tips") == ["types-tip", "drop-zone"] and got("tip read") == [["drop-zone"], True] and got("tip kept") == ["drop-zone"] and got("tip refused") == 0,
               "browser: two tips are framed until Got it, also after a reload; a browser that remembers nothing is no problem")
         check(got("lit") == [[True, "solid"], False], "browser: a file over the page lights the drop zone, and it goes out again: %r" % (got("lit"),))

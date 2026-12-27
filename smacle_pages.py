@@ -361,7 +361,7 @@ COMPARE_PAGE = r"""<!doctype html>
           Matrix, or one with A1111-style settings inside. Anywhere on this page works too. It is read on this PC only.</div>
         <label class="opt"><input type="checkbox" id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
         <textarea id="positive" rows="4" autocomplete="off" aria-label="Prompt" placeholder="Prompt" oninput="typed.positive = true; compareEstimate()"></textarea>
-        <label class="muted" for="negative">Negative prompt (goes with every prompt)</label>
+        <label class="muted" for="negative">Negative prompt (goes with every prompt<span id="neg-types">; you can switch it off per type</span>)</label>
         <textarea id="negative" rows="2" autocomplete="off" oninput="typed.negative = true; compareEstimate()"></textarea>
         <div class="row muted"><span class="grow" id="from-gen"></span>
           <button onclick="takePrompts()" id="take-gen"></button></div>
@@ -652,7 +652,7 @@ function select(list, value, first, onpick) {
 function groupState(type) {
   return groups[type] = groups[type] || { text_encoder: "", te_type: "", vae: "", before: "", negative: "", advised: false, open: false, touched: false,
     // 1.5.0: what you changed in its settings; given = by the button for every type; typed = by hand; own, turbo, size: its ticks (null = as they start)
-    edit: {}, given: "", typed: [], own: null, turbo: null, size: null, cfgOn: false, cfg: null, said: "", saidBad: false };
+    edit: {}, given: "", typed: [], own: null, turbo: null, size: null, sendNeg: true, cfgOn: false, cfg: null, said: "", saidBad: false };
 }
 // ---- 1.5.0: a type's own sampler, scheduler, steps, CFG and CLIP skip. A box you did not touch follows where it comes from (what you
 // saved for the type, else SMACLE's starting settings, else Generate or the picture); one you changed stays as you left it.
@@ -692,19 +692,20 @@ function refreshGroup(type) {
   b.sets.clip_skip.disabled = !!noClip; b.sets.clip_skip.title = noClip ? "Not used: CLIP skip does nothing with a text encoder of its own" : "";
   b.sets.cfg.disabled = g.cfgOn; b.sets.cfg.title = g.cfgOn ? "Not used now: CFG in steps takes its place" : "";
   b.cfgOn.checked = g.cfgOn; b.cfgRow.style.display = g.cfgOn ? "" : "none";
-  b.undo.style.display = g.given || g.typed.length || g.own !== null || g.turbo !== null || g.size !== null ? "" : "none";
+  b.neg.checked = g.sendNeg;
+  b.undo.style.display = !g.sendNeg || g.given || g.typed.length || g.own !== null || g.turbo !== null || g.size !== null ? "" : "none";
   b.said.textContent = g.said; b.said.className = g.saidBad ? "warn small" : "muted small";
-  b.sum.textContent = b.names.some(n => cmpTicks.checkpoints.has(n)) ? setText(Object.assign({}, now.values, g.cfgOn ? { cfg: g.cfg.from + " to " + g.cfg.to } : {})) : "";
+  b.sum.textContent = b.names.some(n => cmpTicks.checkpoints.has(n)) ? setText(Object.assign({}, now.values, g.cfgOn ? { cfg: g.cfg.from + " to " + g.cfg.to } : {})) + (g.sendNeg ? "" : " \u00b7 no negative prompt") : "";
 }
 function changed(type) { const g = groupState(type); g.said = ""; refreshGroup(type); compareEstimate(); }
 function giveAll() {
   if (!screenSet || compareWhat() !== "checkpoints") return;
   Object.keys(boxes.groups).forEach(type => { const g = groupState(type);
-    Object.assign(g, { edit: Object.fromEntries(SET_KEYS.map(k => [k, String(screenSet[k])])), given: fromImage ? "image" : "generate", typed: [], own: null, turbo: null, size: null, said: "" }); });
+    Object.assign(g, { edit: Object.fromEntries(SET_KEYS.map(k => [k, String(screenSet[k])])), given: fromImage ? "image" : "generate", typed: [], own: null, turbo: null, size: null, sendNeg: true, said: "" }); });
   byId("give-said").textContent = "Every type now has " + (fromImage ? "the picture's" : "Generate's") + " settings, also the checkpoints with saved settings of their own. \u201cBack to the starting values\u201d in a type undoes it.";
   refreshGroups(); compareEstimate();
 }
-function undoType(type) { Object.assign(groupState(type), { edit: {}, given: "", typed: [], own: null, turbo: null, size: null }); byId("give-said").textContent = ""; changed(type); }
+function undoType(type) { Object.assign(groupState(type), { edit: {}, given: "", typed: [], own: null, turbo: null, size: null, sendNeg: true }); byId("give-said").textContent = ""; changed(type); }
 // "Save for this type": the same place as Custom checkpoint settings in SMACLE Generate; a size saved there earlier stays
 async function saveType(type) {
   const g = groupState(type), now = typeNow(type), v = Object.assign({}, now.values), said = (text, bad) => { g.said = text; g.saidBad = !!bad; if (boxes.groups[type]) refreshGroup(type); };
@@ -781,6 +782,10 @@ function groupBlock(type, names) {
   b.source = el("div", { className: "muted small" });
   const choice = key => { const box = b[key] = el("input", { type: "checkbox" }), text = b[key + "Text"] = el("span"); box.onchange = () => { g[key] = box.checked; changed(type); }; return el("label", { className: "opt small" }, box, text); };
   const ticks = [choice("own"), choice("turbo"), choice("size")];
+  // the negative prompt, on unless you switch it off (some model cards need none); what the card says, and what CFG 1 does to it
+  b.neg = el("input", { type: "checkbox" }); b.neg.onchange = () => { g.sendNeg = b.neg.checked; changed(type); }; b.negCfg = el("span", { className: "warn" });
+  const says = (opts.negative_says || {})[type];
+  const negTick = el("label", { className: "opt small" }, b.neg, el("span", {}, el("b", {}, "Send the negative prompt"), says ? el("span", { className: "muted" }, " " + says) : "", b.negCfg));
   b.cfgOn = el("input", { type: "checkbox" }); b.cfgSaid = el("span", { className: "muted small" });
   const cfgBox = (key, word, least, by) => { const e = el("input", { type: "number", min: least, max: 30, step: by }); e.dataset.cfg = key; if (g.cfg) e.value = g.cfg[key];
     e.oninput = () => { g.cfg[key] = e.value; changed(type); }; b["cfg_" + key] = e; return el("label", {}, word + " ", e); };
@@ -805,11 +810,11 @@ function groupBlock(type, names) {
   const tick = el("input", { type: "checkbox", checked: g.advised, disabled: !a || (!a.positive && !a.negative) });
   tick.onchange = () => advise(type, tick.checked);
   const advice = !a ? "No advised quality tags for this type." : (a.positive ? "" : "None advised for the prompt (" + a.positive_from + "). ") +
-    (a.negative ? "" : a.negative === "" ? "The card advises an empty negative prompt; what you typed under Prompts still goes along." : "None advised for the negative prompt.");
+    (a.negative ? "" : "None advised for the negative prompt.");
   b.box = el("details", { className: "grp", open: g.open }, b.head,
     el("div", { className: "muted small" }, type === "Unknown" ? "SMACLE does not know the type of these, so it cannot tell whether they need a text encoder of " +
       "their own. \"Identify via Civitai\" in SMACLE Generate can find out." : needs ? "This type needs its own text encoder and VAE. They go to this type only." : ""),
-    b.parts, setRow, b.source, ...ticks, cfgTick, b.cfgRow, b.turboNote, el("div", { className: "row", style: "margin:6px 0" }, save, b.undo, b.said),
+    b.parts, setRow, b.source, ...ticks, negTick, cfgTick, b.cfgRow, b.turboNote, el("div", { className: "row", style: "margin:6px 0" }, save, b.undo, b.said),
     el("details", { className: "sub", open: !!(g.before || g.negative) }, el("summary", { className: "muted" }, "Quality tags for this type (optional)"),
       el("label", { className: "opt" }, tick, el("span", {}, "Fill in the advised quality tags ", el("span", { className: "muted small" }, advice))),
       area("before", 2, "Goes before your prompt, with an empty line after it"), area("negative", 2, "Goes before your negative prompt")),
@@ -845,6 +850,7 @@ function compareOpen() {
   else list.replaceChildren(head("Checkpoints: A, B, C, D"), ...plain("checkpoints"), head("Text encoders: 1, 2, 3, 4"), ...plain("encoders"));
   byId("cmp-all-row").style.display = what === "checkpoints" ? "" : "none";
   byId("types-tip").style.display = byId("give-row").style.display = what === "checkpoints" ? "" : "none";
+  byId("neg-types").style.display = what === "checkpoints" ? "" : "none";
   byId("plain-cfg").style.display = what === "checkpoints" ? "none" : "";
   drawTests(); ticksChanged();
   showScreen();
@@ -952,7 +958,7 @@ function setupBody() {
     own_frame: byId("cmp-own-frame").checked, from_image: !!fromImage, base: cmpBase(), judge: byId("cmp-judge").value }, comparePrompts());
   if (what === "checkpoints") { body.mode = "best"; body.groups = {};
     Object.keys(boxes.groups).forEach(t => { const g = groupState(t), now = typeNow(t);       // exactly what stands in its block
-      body.groups[t] = { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae, before: g.before, negative: g.negative,
+      body.groups[t] = { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae, before: g.before, negative: g.negative, send_negative: g.sendNeg,
         settings: now.values, from: now.from, edited: g.typed, own: now.own, turbo: now.turbo, size: now.size, cfg: g.cfgOn ? g.cfg : null }; }); }
   else if (byId("cfg-on").checked) body.cfg = { from: byId("cfg-from").value, to: byId("cfg-to").value, step: byId("cfg-step").value };
   return body;
@@ -983,11 +989,13 @@ function drawPlan() {
   columns.forEach(c => { const l = boxes.lines[c.name]; if (!l) return;
     const line = Object.fromEntries(c.lines || []);
     l.textContent = c.na ? "Not made (N/A): " + c.na + "." : [line["Sampler and scheduler"], line["Steps"] + " steps", "CFG " + line["CFG"],
-      line["CLIP skip"] > 1 ? "CLIP skip " + line["CLIP skip"] : "", line["Size"]].filter(Boolean).join(" \u00b7 ") + " \u2014 " + c.source + "." + (c.notes.length ? " " + c.notes.join(" ") : "");
+      line["CLIP skip"] > 1 ? "CLIP skip " + line["CLIP skip"] : "", line["Size"], c.negative_note].filter(Boolean).join(" \u00b7 ") + " \u2014 " + c.source + "." + (c.notes.length ? " " + c.notes.join(" ") : "");
     if (c.na) l.className = "warn small"; });
   Object.entries(boxes.groups).forEach(([t, b]) => { const na = columns.filter(c => c.type === t && c.na), had = b.warn.textContent;
     const steps = (columns.find(c => c.type === t && !c.na && c.cfgs.length) || { cfgs: [] }).cfgs;
     b.cfgSaid.textContent = steps.length ? steps.length + (steps.length === 1 ? " value: " : " values: ") + steps.join(", ") : "";
+    const cfg1 = columns.filter(c => c.type === t && !c.na).map(c => c.cfg1);
+    b.negCfg.textContent = !cfg1.some(x => x) ? "" : " ComfyUI does not use the negative prompt at CFG 1" + (cfg1.every(x => x === "all") ? ", so on or off makes no difference now." : ": that goes for some of these images (see the lines below).");
     b.turboNote.style.display = steps.length && b.names.some(x => cmpTicks.checkpoints.has(x) && infoOf(x).turbo) ? "" : "none";
     b.warn.textContent = na.length ? "\u26a0 " + na.length + " not made: " + [...new Set(na.map(c => c.na))].join("; ") : "";
     if (na.length && !had) b.box.open = true; });
@@ -1012,12 +1020,15 @@ function drawPreview() {
   if (!byId("preview").open || !plan) return;
   if (compareWhat() !== "checkpoints") { box.append(el("div", { className: "muted" }, "Your prompts exactly as they stand above; every text encoder or checkpoint gets the same.")); return; }
   const seen = new Set();
-  plan.columns.filter(c => c.prompts).forEach(c => { if (seen.has(c.type)) return; seen.add(c.type); box.append(el("div", { className: "listhead" }, c.type), ...sentTexts(c)); });
+  plan.columns.filter(c => c.prompts).forEach(c => { if (seen.has(c.type)) return; seen.add(c.type); box.append(el("div", { className: "listhead" }, c.type), ...sentTexts(c));
+    for (const [state, words] of [["all", "at CFG 1"], ["some", "where the CFG is 1"]]) {
+      const names = c.no_negative || !c.negative ? [] : plan.columns.filter(x => x.type === c.type && x.prompts && x.cfg1 === state).map(x => x.name);
+      if (names.length) box.append(el("div", { className: "warn small", style: "margin:-4px 0 8px" }, "ComfyUI does not use the negative prompt " + words + ": " + names.join(", ") + ".")); } });
   if (!seen.size) box.append(el("div", { className: "muted" }, "Tick at least two checkpoints and a prompt first."));
 }
 function sentTexts(c) {
   return c.prompts.map(([label, text]) => el("div", {}, el("b", { className: "small" }, label), el("pre", {}, text)))
-    .concat([el("div", {}, el("b", { className: "small" }, "Negative prompt"), el("pre", {}, c.negative || "(empty)"))]);
+    .concat([el("div", {}, el("b", { className: "small" }, "Negative prompt"), el("pre", {}, c.no_negative ? "(not sent: switched off for this type)" : c.negative || "(empty)"))]);
 }
 function drawGo() {
   const busy = state && state.running, ready = state && state.tunnel_ready;
