@@ -167,10 +167,10 @@ COMPARE_PAGE = r"""<!doctype html>
 <title>SMACLE comparison</title>
 <style>
   :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
-          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; }
+          --accent:#5b4bdb; --ok:#1f8a4c; --warn:#b45309; --bad:#b42318; --tip:#1d5fd1; --tipbg:#e9f1ff; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#151514; --card:#1f1f1d; --ink:#ededea; --muted:#a3a39c; --line:#33332f;
-            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+            --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --tip:#4aa3ff; --tipbg:#14263d; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
   main { margin:0 auto; padding:14px clamp(14px, 1.6vw, 40px) 48px; }   /* 1.3.0: the whole width of the window */
@@ -183,6 +183,17 @@ COMPARE_PAGE = r"""<!doctype html>
   .small { font-size:12px; }
   .warn { color:var(--warn); } .bad { color:var(--bad); }
   .warnbox { border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:8px 0; font-size:13px; }
+  /* 1.5.0 (the author: "you read past it easily"): a hint that costs something when it is missed is framed in bright blue until
+     "Got it" (tipOnce); after that it stands there in its quiet style. Amber, red and green have their own meaning already. */
+  .hint { color:var(--muted); font-size:13px; margin:8px 0; }
+  .hint.tip { color:var(--ink); border:2px solid var(--tip); background:var(--tipbg); border-radius:8px; padding:8px 10px; }
+  .hint .gotit { border-color:var(--tip); color:var(--tip); font-weight:600; margin-top:6px; display:block; }
+  #drop-zone, #drop-zone.tip { border:2px dashed var(--muted); border-radius:10px; padding:12px 14px; text-align:center; }
+  #drop-zone b { color:var(--ink); font-size:14px; } #drop-zone .gotit { margin:6px auto 0; }
+  #drop-zone.tip { border-color:var(--tip); }
+  .dragging #drop-zone { border-style:solid; border-color:var(--tip); background:var(--tipbg); color:var(--ink); }
+  .sets label { white-space:nowrap; } .sets input[type=number] { width:64px; }
+  .sets :disabled { opacity:.5; }
   textarea { font:inherit; font-size:13px; width:100%; display:block; border:1px solid var(--line); border-radius:7px; padding:6px 8px;
              background:var(--bg); color:var(--ink); resize:vertical; margin:2px 0 6px; }
   select, input[type=number], input[type=text] { font:inherit; font-size:13px; border:1px solid var(--line); border-radius:7px; padding:3px 6px; background:var(--bg);
@@ -300,6 +311,8 @@ COMPARE_PAGE = r"""<!doctype html>
   button:disabled { opacity:.5; cursor:not-allowed; }
   .wait { border:1px dashed var(--line); border-radius:6px; display:flex; align-items:center; justify-content:center;
           color:var(--muted); font-size:13px; aspect-ratio:var(--ratio, 2 / 3); }
+  .wait.none { border:1px dashed var(--muted); text-align:center; padding:0 10px; }
+  #grid .cfgval { text-align:center; font-size:12px; color:var(--muted); }
   .ticker { font:12px ui-monospace, Consolas, monospace; color:var(--muted); margin:0 2px; overflow-wrap:anywhere; }
   .ticker b { color:var(--ink); font-weight:600; }
   footer { color:var(--muted); font-size:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
@@ -324,6 +337,19 @@ COMPARE_PAGE = r"""<!doctype html>
           <span class="grow"></span>
           <button onclick="reloadOptions()" title="Ask the instance again which checkpoints, text encoders and VAEs it has">Reload the lists</button></div>
         <div class="muted" id="cmp-intro" style="margin:6px 0"></div>
+        <div class="hint" id="types-tip"><b>Settings are per type here.</b> Each type below has its own sampler, scheduler, steps, CFG and CLIP skip in
+          its own block, and what you see there is what is sent. The seed, LoRAs, upscaler, hires fix and size (unless you saved one) come from
+          <span class="whose">Generate</span> and go to every type.</div>
+        <div class="muted" id="gen-line" style="margin:8px 0"></div>
+        <div class="row" id="give-row"><button id="give-all" onclick="giveAll()"></button><span class="muted small grow" id="give-said" role="status"></span></div>
+        <div id="plain-cfg" style="display:none">
+          <label class="opt" style="margin-top:8px"><input type="checkbox" id="cfg-on" onchange="cfgTick()"> <span><b>CFG in steps</b>: each
+            prompt and seed again for every value</span></label>
+          <div class="row" id="cfg-row" style="display:none"><label>from <input type="number" id="cfg-from" value="3" min="0.1" max="30" step="0.1" oninput="compareEstimate()"></label>
+            <label>to <input type="number" id="cfg-to" value="6" min="0.1" max="30" step="0.1" oninput="compareEstimate()"></label>
+            <label>step <input type="number" id="cfg-step" value="1" min="0.05" max="30" step="0.05" oninput="compareEstimate()"></label></div>
+          <div class="muted" id="turbo-note" style="display:none; margin:4px 0">Turbo or distilled checkpoints are ticked. They are
+            mostly made for a CFG of about 1, so a higher or stepped CFG usually looks bad for them. That is normal; it says little about the checkpoint.</div></div>
         <label class="opt" id="cmp-all-row" style="margin:6px 0"><input type="checkbox" id="cmp-all" onchange="tickAll(this.checked)">
           <b>All checkpoints</b> <span class="muted" id="cmp-all-count"></span></label>
         <div id="cmp-list"></div>
@@ -331,13 +357,14 @@ COMPARE_PAGE = r"""<!doctype html>
       </section>
       <section>
         <h2>2. Prompts <span class="muted" style="font-weight:normal">each prompt makes its own rows; up to 6</span></h2>
+        <div class="hint" id="drop-zone"><b>Drop a picture here to use its prompt and settings</b><br>A PNG made by SMACLE, ComfyUI or Stability
+          Matrix, or one with A1111-style settings inside. Anywhere on this page works too. It is read on this PC only.</div>
         <label class="opt"><input type="checkbox" id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
         <textarea id="positive" rows="4" autocomplete="off" aria-label="Prompt" placeholder="Prompt" oninput="typed.positive = true; compareEstimate()"></textarea>
         <label class="muted" for="negative">Negative prompt (goes with every prompt)</label>
         <textarea id="negative" rows="2" autocomplete="off" oninput="typed.negative = true; compareEstimate()"></textarea>
         <div class="row muted"><span class="grow" id="from-gen"></span>
           <button onclick="takePrompts()" id="take-gen"></button></div>
-        <div class="muted small">Drop a picture (PNG) anywhere on this page to use its prompt and settings instead.</div>
         <div class="warnbox" id="own-head" style="display:none"></div>
         <details id="cmp-tests-box" style="margin:8px 0"><summary class="muted">Test prompts from SMACLE: each tests one thing</summary>
           <div class="muted" id="cmp-heads" style="margin:4px 0"></div>
@@ -354,20 +381,6 @@ COMPARE_PAGE = r"""<!doctype html>
       </section>
       <section>
         <h2>3. Settings</h2>
-        <div id="mode-box">
-          <label class="opt"><input type="radio" name="cmp-mode" id="mode-best" value="best" checked onchange="compareEstimate()">
-            <span><b>Each with its own settings.</b> Your saved ones first (for the checkpoint, then for its type), otherwise SMACLE's
-            starting settings for that type (mostly from the model maker), otherwise those of <span class="whose">Generate</span>.</span></label>
-          <label class="opt"><input type="radio" name="cmp-mode" id="mode-same" value="same" onchange="compareEstimate()">
-            <span><b>Same for all.</b> Every checkpoint with the settings of <span class="whose">Generate</span>.</span></label></div>
-        <div class="muted" id="gen-line" style="margin:8px 0"></div>
-        <label class="opt" style="margin-top:8px"><input type="checkbox" id="cfg-on" onchange="cfgTick()"> <span><b>CFG in steps</b>: each
-          prompt and seed again for every value (this replaces the CFG in both ways above)</span></label>
-        <div class="row" id="cfg-row" style="display:none"><label>from <input type="number" id="cfg-from" value="3" min="0.1" max="30" step="0.1" oninput="compareEstimate()"></label>
-          <label>to <input type="number" id="cfg-to" value="6" min="0.1" max="30" step="0.1" oninput="compareEstimate()"></label>
-          <label>step <input type="number" id="cfg-step" value="1" min="0.05" max="30" step="0.05" oninput="compareEstimate()"></label></div>
-        <div class="muted" id="turbo-note" style="display:none; margin:4px 0">Turbo or distilled checkpoints are ticked. They are
-          mostly made for a CFG of about 1, so a higher or stepped CFG usually looks bad for them. That is normal; it says little about the checkpoint.</div>
         <div class="row" style="margin-top:8px"><label>Seeds <select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
           <option>2</option><option>3</option><option selected>4</option></select></label>
           <label class="opt"><input type="checkbox" id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
@@ -376,6 +389,7 @@ COMPARE_PAGE = r"""<!doctype html>
             title="Only a reminder for yourself: it is shown while you pick and next to the result">
           <datalist id="cmp-judge-list"><option value="follows the prompt"></option><option value="looks best"></option><option value="hands and faces"></option></datalist></div>
         <div id="cmp-estimate" style="margin:10px 0"></div>
+        <div class="warnbox" id="cmp-warnings" style="display:none"></div>
         <div class="muted" id="cmp-notes"></div>
         <div class="row" style="margin-top:8px"><button class="primary" id="cmp-go" onclick="compareStart()" disabled>Start</button>
           <span class="muted" id="cmp-busy"></span></div>
@@ -439,9 +453,15 @@ const FROM_CK = "@checkpoint";
 // The fields of SMACLE Generate: from its open tab when there is one (straight from tab to tab, nothing is stored or sent
 // anywhere), else as SMACLE remembers them. With "Forget my prompts" SMACLE remembers no prompts, so none come from there.
 const genTab = "BroadcastChannel" in window ? new BroadcastChannel("smacle-generate") : null;
-if (genTab) genTab.onmessage = e => { if (e.data && e.data.settings) { screenLive = true; takeScreen(e.data.settings); } };
+if (genTab) genTab.onmessage = e => {
+  if (e.data && e.data.saved) refreshTypes();                       // 1.5.0: settings saved or forgotten in another tab
+  if (!e.data || !e.data.settings) return;
+  const same = screenLive && JSON.stringify(e.data.settings) === JSON.stringify(genSet);
+  screenLive = true;
+  if (!same) takeScreen(e.data.settings);                           // nothing new: Start stays as it is
+};
 function askGenerate() { if (genTab) genTab.postMessage({ ask: true }); }
-window.addEventListener("focus", askGenerate);
+window.addEventListener("focus", () => { askGenerate(); refreshTypes(); });
 // Where the prompts and settings come from: SMACLE Generate (genSet, always its latest), or a picture dropped on this page
 // (fromImage; null = Generate). While fromImage is set, nothing from Generate reaches the prompts and the settings, and only
 // "Take Generate's prompts and settings again" ends that. A setting the picture does not have stays as it was at the drop; only the
@@ -455,7 +475,7 @@ function showScreen() {
   const s = screenSet, what = compareWhat();
   if (!opts || !s) return;
   if (!fromImage) ["positive", "negative"].forEach(k => { if (!typed[k]) byId(k).value = s[k] || ""; });
-  prefillGroup();
+  prefillGroup(); refreshGroups();
   const te = what === "encoders" ? "" : ", text encoder " + (s.text_encoder || "from the checkpoint");
   const model = what === "checkpoints" ? "" : "model " + s.model + te + ", encoder type " + (s.te_type || "none") + ", VAE " + (s.vae || "from the checkpoint");
   byId("gen-line").textContent = (!fromImage ? "Generate now has: " : fromImage.blind ? "This comparison was started with: " : "The image has: ") +
@@ -472,13 +492,29 @@ function showScreen() {
   byId("take-gen").title = fromImage ? "Lets go of the image: Generate's prompts and settings take its place"
     : "Puts Generate's prompt and negative prompt in these two boxes again";
   document.querySelectorAll(".whose").forEach(e => { e.textContent = fromImage ? "the image" : "Generate"; });
+  byId("give-all").textContent = "Give every type " + (fromImage ? "the picture's" : "Generate's") + " settings";
+  byId("give-all").title = "Puts the sampler, scheduler, steps, CFG and CLIP skip of " + (fromImage ? "the picture" : "SMACLE Generate") + " in every type's block";
   drawIntro();
   compareEstimate();
 }
 function takePrompts() {
-  typed.positive = typed.negative = false; fromImage = null; dropCount++; dropSay();        // also a picture still being read
+  typed.positive = typed.negative = false; fromImage = null; dropCount++; dropSay(); byId("give-said").textContent = "";        // also a picture still being read
   mixSettings(); showScreen(); askGenerate();
 }
+
+// ---- One-time tips (1.5.0): a bright frame around a hint until "Got it", remembered in this browser only ----
+const tipsSeen = {};
+function tipOnce(id) {
+  const box = byId(id), button = box.querySelector(".gotit"), key = "smacle-tip-" + id;
+  try { if (localStorage.getItem(key)) tipsSeen[id] = true; } catch (e) {}
+  box.classList.toggle("tip", !tipsSeen[id]);
+  if (tipsSeen[id]) { if (button) button.remove(); return; }
+  if (button) return;
+  const got = el("button", { className: "gotit" }, "Got it");
+  got.onclick = () => { tipsSeen[id] = true; try { localStorage.setItem(key, "1"); } catch (e) {} tipOnce(id); };
+  box.append(got);
+}
+["types-tip", "drop-zone"].forEach(tipOnce);
 
 // ---- A picture dropped on this page: its prompt and settings, never its checkpoint, text encoder or VAE ----
 // It is read in this browser; only its text goes to SMACLE on this PC, which keeps and logs nothing of it.
@@ -507,10 +543,16 @@ async function takeImage(file, name) {
   NOT_FROM_IMAGE.forEach(k => delete fromImage.settings[k]);
   ["positive", "negative"].forEach(k => { if (k in f) { byId(k).value = f[k]; typed[k] = false; } });
   const none = { "LoRAs": r.loras.length, "hires fix": f.hires_passes, "upscaler": f.upscaler };
+  // 1.5.0: checkpoints have their settings per type, and a picture does not change those by itself
+  const perType = compareWhat() === "checkpoints", ofType = perType ? Object.values(SET_NAMES) : [], s = fromImage.settings, has = SET_KEYS.filter(k => k in f).map(k => SET_NAMES[k]);
+  const give = el("button", {}, "Give every type the picture's settings"); give.onclick = giveAll;
+  byId("give-said").textContent = "";
   dropSay(el("b", {}, "Settings from the image"), " ", el("span", { className: "muted" }, fromImage.name),
     r.blind ? el("div", {}, "This comparison is still blind, so only what all its pictures share was filled in: the prompt, the seed and the settings the " +
         "comparison was started with. For this picture's own settings, press \u201cShow which is which\u201d first and drop it again.")
-      : el("div", {}, "Filled in: " + r.filled.map(x => x in none && !none[x] ? x + " (none)" : x).join(", ") + "."),
+      : el("div", {}, "Filled in: " + r.filled.filter(x => !ofType.includes(x)).map(x => x in none && !none[x] ? x + " (none)" : x).join(", ") + "."),
+    perType && has.length ? el("div", { style: "margin:4px 0" }, (r.blind ? "The comparison's " : "Its ") + has.join(", ").replace(/, ([^,]*)$/, " and $1") + " (" + setText(s) + ("clip_skip" in f ? ", CLIP skip " + s.clip_skip : "") +
+      ") are not put in the types' blocks by themselves. ", give) : null,
     r.kept.length ? el("div", { className: "muted" }, "Not in the image or not available here, so left as before: " + r.kept.join(", ") + ".") : null,
     r.notes.length ? el("ul", { style: "margin:6px 0 0 18px; padding:0" }, ...r.notes.map(n => el("li", { className: "warn" }, n))) : null,
     el("div", { className: "muted" }, "The checkpoints, text encoder and VAE stay as you chose them. SMACLE Generate changes nothing here until you press \u201cTake Generate's prompts and settings again\u201d."));
@@ -524,9 +566,13 @@ let dragged = null;
 document.addEventListener("dragstart", e => { dragged = e.target; });
 document.addEventListener("dragend", () => { dragged = null; });
 const inTextBox = e => !!(e.target && e.target.closest && e.target.closest("textarea, input"));
+let dragTimer = null;            // a drag that leaves the window or ends elsewhere sends nothing: the highlight goes when dragover stops
+function dragLit(on) { clearTimeout(dragTimer); document.body.classList.toggle("dragging", on); if (on) dragTimer = setTimeout(() => dragLit(false), 600); }
 document.addEventListener("dragover", e => { const kind = dropKind(e);
+  if (kind === "file") dragLit(true);
   if (kind === "file" || (kind === "link" && !inTextBox(e))) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
 document.addEventListener("drop", async e => {
+  dragLit(false);
   const kind = dropKind(e);
   if (!kind) return;
   let url = null;
@@ -582,7 +628,7 @@ function tickLine(kind, name) {
   box.onchange = () => { if (box.checked) cmpTicks[kind].add(name); else cmpTicks[kind].delete(name); ticksChanged(); };
   return el("label", { className: "opt" }, box, text);
 }
-function ticksChanged() { drawCounts(); drawTips(); compareEstimate(); }
+function ticksChanged() { drawCounts(); refreshGroups(); drawTips(); compareEstimate(); }
 function setTicks(names, on) {
   names.forEach(n => { if (on) cmpTicks.checkpoints.add(n); else cmpTicks.checkpoints.delete(n); });
   document.querySelectorAll('#cmp-list input[data-kind="checkpoints"]').forEach(i => { i.checked = cmpTicks.checkpoints.has(i.value); });
@@ -604,7 +650,86 @@ function select(list, value, first, onpick) {
   return s;
 }
 function groupState(type) {
-  return groups[type] = groups[type] || { text_encoder: "", te_type: "", vae: "", before: "", negative: "", advised: false, open: false, touched: false };
+  return groups[type] = groups[type] || { text_encoder: "", te_type: "", vae: "", before: "", negative: "", advised: false, open: false, touched: false,
+    // 1.5.0: what you changed in its settings; given = by the button for every type; typed = by hand; own, turbo, size: its ticks (null = as they start)
+    edit: {}, given: "", typed: [], own: null, turbo: null, size: null, cfgOn: false, cfg: null, said: "", saidBad: false };
+}
+// ---- 1.5.0: a type's own sampler, scheduler, steps, CFG and CLIP skip. A box you did not touch follows where it comes from (what you
+// saved for the type, else SMACLE's starting settings, else Generate or the picture); one you changed stays as you left it.
+const SET_NAMES = { sampler: "sampler", scheduler: "scheduler", steps: "steps", cfg: "CFG", clip_skip: "CLIP skip" }, SET_KEYS = Object.keys(SET_NAMES);
+const setText = v => v.sampler + ", " + v.scheduler + " \u00b7 " + v.steps + " steps \u00b7 CFG " + v.cfg;
+function typeNow(type) {
+  const g = groupState(type), names = boxes.groups[type].names, t = (opts.compare_types || {})[type] || {}, s = screenSet || {}, whose = fromImage ? "the image" : "SMACLE Generate";
+  const turbos = names.filter(n => infoOf(n).turbo).length, start = turbos === names.length ? t.turbo || t.start : t.start || t.turbo, src = t.saved || start || s;
+  const from = g.given || (t.saved ? "saved" : start ? (start === t.turbo ? "turbo" : "start") : "screen"), values = {}, notes = [];
+  const fit = (k, v) => { const list = k === "sampler" ? opts.samplers : k === "scheduler" ? opts.schedulers : null, x = v === null || v === undefined ? "" : String(v); return !list || list.includes(x) ? x : ""; };
+  SET_KEYS.forEach(k => {
+    if (k in g.edit) { values[k] = fit(k, g.edit[k]); return; }
+    values[k] = fit(k, src[k]) || fit(k, s[k]);
+    if (src[k] && !fit(k, src[k])) notes.push("The " + SET_NAMES[k] + " " + src[k] + " is not on this instance" + (values[k] ? ", so " + values[k] + " from " + whose + " is used." : ": choose one."));
+  });
+  return { from, values, notes, start, owns: names.filter(n => infoOf(n).saved === "model").length, turbos: turbos < names.length && t.turbo ? turbos : 0, turboSet: t.turbo, sizeSet: t.size,
+    own: g.own === null ? !g.given : g.own, turbo: !!t.turbo && turbos < names.length && (g.turbo === null ? from === "start" : g.turbo), size: g.size === null ? !g.given : g.size };
+}
+function sourceText(type, now) {
+  const g = groupState(type), typed = g.typed.map(k => SET_NAMES[k]);
+  return { saved: "From what you saved for " + type + ".", start: "SMACLE's starting settings for " + type + (now.start ? " (" + now.start.name + ")" : "") + ".",
+    turbo: "SMACLE's turbo starting settings for " + type + (now.start ? " (" + now.start.name + ")" : "") + ".",
+    screen: "From " + (fromImage ? "the image" : "SMACLE Generate") + ": nothing is saved for this type, and SMACLE has no starting settings for it.",
+    generate: "From SMACLE Generate, given to every type.", image: "From the picture, given to every type." }[now.from] +
+    (typed.length ? " Changed by you: " + typed.join(", ") + "." : "") + (now.notes.length ? " " + now.notes.join(" ") : "");
+}
+function refreshGroups() { Object.keys(boxes.groups || {}).forEach(refreshGroup); }
+function refreshGroup(type) {
+  const b = boxes.groups[type], g = groupState(type), now = typeNow(type), put = (box, on, shown) => { box.checked = on; box.closest("label").style.display = shown ? "" : "none"; };
+  SET_KEYS.forEach(k => { if (b.sets[k].value !== now.values[k]) b.sets[k].value = now.values[k]; });
+  b.source.textContent = sourceText(type, now);
+  put(b.own, now.own, now.owns); put(b.turbo, now.turbo, now.turbos); put(b.size, now.size, now.sizeSet);
+  b.ownText.textContent = "Checkpoints with their own saved settings keep them (" + now.owns + " here)";
+  b.turboText.textContent = !now.turbos ? "" : "Turbo or distilled checkpoints (" + now.turbos + " here) get SMACLE's turbo starting settings instead: " + setText(now.turboSet);
+  b.sizeText.textContent = !now.sizeSet ? "" : "Use the size saved for this type (as many pixels as " + now.sizeSet[0] + " \u00d7 " + now.sizeSet[1] + ", in the shape of " + (fromImage ? "the image" : "Generate") + "'s size)";
+  const noClip = g.text_encoder && g.text_encoder !== FROM_CK && !b.names.some(n => infoOf(n).aio);
+  b.sets.clip_skip.disabled = !!noClip; b.sets.clip_skip.title = noClip ? "Not used: CLIP skip does nothing with a text encoder of its own" : "";
+  b.sets.cfg.disabled = g.cfgOn; b.sets.cfg.title = g.cfgOn ? "Not used now: CFG in steps takes its place" : "";
+  b.cfgOn.checked = g.cfgOn; b.cfgRow.style.display = g.cfgOn ? "" : "none";
+  b.undo.style.display = g.given || g.typed.length || g.own !== null || g.turbo !== null || g.size !== null ? "" : "none";
+  b.said.textContent = g.said; b.said.className = g.saidBad ? "warn small" : "muted small";
+  b.sum.textContent = b.names.some(n => cmpTicks.checkpoints.has(n)) ? setText(Object.assign({}, now.values, g.cfgOn ? { cfg: g.cfg.from + " to " + g.cfg.to } : {})) : "";
+}
+function changed(type) { const g = groupState(type); g.said = ""; refreshGroup(type); compareEstimate(); }
+function giveAll() {
+  if (!screenSet || compareWhat() !== "checkpoints") return;
+  Object.keys(boxes.groups).forEach(type => { const g = groupState(type);
+    Object.assign(g, { edit: Object.fromEntries(SET_KEYS.map(k => [k, String(screenSet[k])])), given: fromImage ? "image" : "generate", typed: [], own: null, turbo: null, size: null, said: "" }); });
+  byId("give-said").textContent = "Every type now has " + (fromImage ? "the picture's" : "Generate's") + " settings, also the checkpoints with saved settings of their own. \u201cBack to the starting values\u201d in a type undoes it.";
+  refreshGroups(); compareEstimate();
+}
+function undoType(type) { Object.assign(groupState(type), { edit: {}, given: "", typed: [], own: null, turbo: null, size: null }); byId("give-said").textContent = ""; changed(type); }
+// "Save for this type": the same place as Custom checkpoint settings in SMACLE Generate; a size saved there earlier stays
+async function saveType(type) {
+  const g = groupState(type), now = typeNow(type), v = Object.assign({}, now.values), said = (text, bad) => { g.said = text; g.saidBad = !!bad; if (boxes.groups[type]) refreshGroup(type); };
+  if (SET_KEYS.some(k => !v[k]) || !(v.steps >= 1 && v.steps <= 150 && Number.isInteger(Number(v.steps))) || !(v.cfg > 0 && v.cfg <= 30)) return said("Not saved: fill in all five first (steps 1 to 150, CFG above 0 and at most 30).", true);
+  let saved;
+  try { saved = await act("preset-save", { scope: "type", key: type, values: v, merge: true, forget_prompt: !!(genSet && genSet.forget_prompt) }); }
+  catch (e) { return said("Not saved: " + e.message, true); }
+  if (genTab) genTab.postMessage({ saved });
+  if (await refreshTypes(false)) {                    // from here on the boxes come from what was just saved
+    if (g.given) Object.assign(g, { own: now.own, turbo: now.turbo, size: now.size });
+    SET_KEYS.forEach(k => { if (g.edit[k] === v[k]) delete g.edit[k]; });
+    g.typed = g.typed.filter(k => k in g.edit); if (!Object.keys(g.edit).length) g.given = "";
+  }
+  g.said = "Saved for the type " + type + ": " + setText(v) + ", CLIP skip " + v.clip_skip + "." + (now.sizeSet ? " The size you saved with it earlier stays." : ""); g.saidBad = false;
+  compareOpen();
+}
+// What is saved can change in SMACLE Generate while this page is open. true: this page has the latest
+async function refreshTypes(show = true) {
+  if (!opts) return false;
+  let got;
+  try { got = await act("gen-compare-types", { names: opts.checkpoints || [] }); } catch (e) { return false; }
+  if (JSON.stringify([got.info, got.types]) === JSON.stringify([opts.compare_info, opts.compare_types])) return true;
+  opts.compare_info = got.info; opts.compare_types = got.types;
+  if (show) compareOpen();
+  return true;
 }
 // A type that needs its own text encoder starts with Generate's choice when Generate's model is of that same type
 function prefillGroup() {
@@ -619,7 +744,7 @@ function prefillGroup() {
 function fillParts(type) {
   const b = boxes.groups[type], g = groupState(type), needs = b.needs;
   const first = needs ? [["", "Choose…"], [FROM_CK, "From the checkpoint"]] : [["", "From the checkpoint"]];
-  const set = k => v => { g[k] = v; g.touched = true; b.typeRow.style.display = g.text_encoder && g.text_encoder !== FROM_CK ? "" : "none"; };
+  const set = k => v => { g[k] = v; g.touched = true; refreshGroup(type); b.typeRow.style.display = g.text_encoder && g.text_encoder !== FROM_CK ? "" : "none"; };
   b.typeRow.replaceChildren("Encoder type ", select(opts.te_types, g.te_type, [["", "Choose…"]], set("te_type")));
   b.parts.replaceChildren(el("label", {}, "Text encoder ", select(opts.text_encoders, g.text_encoder, first, set("text_encoder"))), b.typeRow,
     el("label", {}, "VAE ", select(opts.vaes, g.vae, first, set("vae"))));
@@ -641,10 +766,39 @@ function advise(type, on) {
 function groupBlock(type, names) {
   const g = groupState(type), needs = names.some(n => infoOf(n).needs), a = (opts.quality_prompts || {})[type], tip = (opts.compare_tips || {})[type];
   const b = boxes.groups[type] = { names, needs, all: el("input", { type: "checkbox", title: "All of this type" }), count: el("span", { className: "muted" }),
-    warn: el("span", { className: "warn small" }), parts: el("div", { className: "parts" }), typeRow: el("label") };
+    warn: el("span", { className: "warn small" }), sum: el("span", { className: "muted small" }), parts: el("div", { className: "parts" }), typeRow: el("label") };
   b.all.onclick = e => e.stopPropagation();
   b.all.onchange = () => setTicks(names, b.all.checked);
-  b.head = el("summary", {}, b.all, " ", el("b", {}, type), " ", b.count, " ", b.warn);
+  b.head = el("summary", {}, b.all, " ", el("b", {}, type), " ", b.count, " ", b.sum, " ", b.warn);
+  // its settings (1.5.0)
+  b.sets = {};
+  SET_KEYS.forEach(k => { const list = k === "sampler" ? opts.samplers : k === "scheduler" ? opts.schedulers : k === "clip_skip" ? ["1", "2"] : null;
+    const e = b.sets[k] = list ? el("select", {}, ...(k === "clip_skip" ? [] : [el("option", { value: "" }, "Choose\u2026")]), ...list.map(v => el("option", { value: v }, v)))
+      : el("input", k === "steps" ? { type: "number", min: 1, max: 150, step: 1 } : { type: "number", min: 0.1, max: 30, step: 0.1 });
+    e.dataset.set = k;
+    e[list ? "onchange" : "oninput"] = () => { g.edit[k] = e.value; if (!g.typed.includes(k)) g.typed.push(k); changed(type); }; });
+  const setRow = el("div", { className: "parts sets" }, ...SET_KEYS.map(k => el("label", {}, SET_NAMES[k][0].toUpperCase() + SET_NAMES[k].slice(1) + " ", b.sets[k])));
+  b.source = el("div", { className: "muted small" });
+  const choice = key => { const box = b[key] = el("input", { type: "checkbox" }), text = b[key + "Text"] = el("span"); box.onchange = () => { g[key] = box.checked; changed(type); }; return el("label", { className: "opt small" }, box, text); };
+  const ticks = [choice("own"), choice("turbo"), choice("size")];
+  b.cfgOn = el("input", { type: "checkbox" }); b.cfgSaid = el("span", { className: "muted small" });
+  const cfgBox = (key, word, least, by) => { const e = el("input", { type: "number", min: least, max: 30, step: by }); e.dataset.cfg = key; if (g.cfg) e.value = g.cfg[key];
+    e.oninput = () => { g.cfg[key] = e.value; changed(type); }; b["cfg_" + key] = e; return el("label", {}, word + " ", e); };
+  b.cfgRow = el("div", { className: "row sets small" }, cfgBox("from", "from", 0.1, 0.1), cfgBox("to", "to", 0.1, 0.1), cfgBox("step", "step", 0.05, 0.05), b.cfgSaid);
+  b.cfgOn.onchange = () => { g.cfgOn = b.cfgOn.checked;
+    if (g.cfgOn && !g.cfg) {                           // one below and one above the CFG that stands there
+      const at = Number(typeNow(type).values.cfg) || 4, tidy = x => String(Math.round(x * 100) / 100);
+      g.cfg = { from: tidy(at > 2 ? at - 1 : at), to: tidy(Math.min(30, at + 1)), step: at > 2 ? "1" : "0.5" };
+      for (const key of ["from", "to", "step"]) b["cfg_" + key].value = g.cfg[key];
+    }
+    changed(type); };
+  const cfgTick = el("label", { className: "opt small" }, b.cfgOn, el("span", {}, el("b", {}, "CFG in steps"), " (optional): each prompt and seed again for every value, for all ticked checkpoints of this type"));
+  b.turboNote = el("div", { className: "muted small", style: "display:none" }, "Turbo or distilled checkpoints are mostly made for a CFG of about 1, so a higher CFG usually looks bad for them. That is normal; it says little about the checkpoint.");
+  const save = el("button", { className: "small", disabled: type === "Unknown", title: type === "Unknown" ? "SMACLE does not know the type of these, so there is no type to save for"
+    : "Keeps these five on this PC for " + type + ", in the same place as \u201cCustom checkpoint settings\u201d in SMACLE Generate" }, "Save for this type");
+  save.onclick = () => saveType(type);
+  b.undo = el("button", { className: "small", title: "Undoes your changes to these settings and ticks" }, "Back to the starting values"); b.undo.onclick = () => undoType(type);
+  b.said = el("span", { className: "muted small", role: "status" });
   const area = (key, rows, label) => { b[key] = el("textarea", { rows, value: g[key], autocomplete: "off" });
     b[key].oninput = () => { g[key] = b[key].value; compareEstimate(); };
     return el("label", { className: "muted" }, label, b[key]); };
@@ -655,14 +809,14 @@ function groupBlock(type, names) {
   b.box = el("details", { className: "grp", open: g.open }, b.head,
     el("div", { className: "muted small" }, type === "Unknown" ? "SMACLE does not know the type of these, so it cannot tell whether they need a text encoder of " +
       "their own. \"Identify via Civitai\" in SMACLE Generate can find out." : needs ? "This type needs its own text encoder and VAE. They go to this type only." : ""),
-    b.parts,
+    b.parts, setRow, b.source, ...ticks, cfgTick, b.cfgRow, b.turboNote, el("div", { className: "row", style: "margin:6px 0" }, save, b.undo, b.said),
     el("details", { className: "sub", open: !!(g.before || g.negative) }, el("summary", { className: "muted" }, "Quality tags for this type (optional)"),
       el("label", { className: "opt" }, tick, el("span", {}, "Fill in the advised quality tags ", el("span", { className: "muted small" }, advice))),
       area("before", 2, "Goes before your prompt, with an empty line after it"), area("negative", 2, "Goes before your negative prompt")),
     tip ? el("details", { className: "sub" }, el("summary", { className: "muted" }, "Tips for this type"), tipBlock(tip)) : null,
     el("div", { className: "names" }, ...names.map(n => tickLine("checkpoints", n))));
   b.box.ontoggle = () => { g.open = b.box.open; };
-  fillParts(type);
+  fillParts(type); refreshGroup(type);
   return b.box;
 }
 // Shipped text of SMACLE itself (COMPARE_TIPS), with its own layout
@@ -675,7 +829,7 @@ function drawIntro() {
     ? "Tick two or more (at most " + cap.encoders + "). " + (fromImage ? "The settings come from the image, " + own + " from SMACLE Generate" : "Everything else comes from SMACLE Generate") +
       "; every encoder gets the same prompts and the same seeds."
     : what === "checkpoints"
-    ? "Tick two or more, grouped by type. Each type has its own text encoder and VAE; the prompts and seeds are the same for all."
+    ? "Tick two or more, grouped by type. The prompts and seeds are the same for all."
     : "Tick 2 to 4 checkpoints of one type and 2 to 4 text encoders: every checkpoint is made with every encoder, " +
       (fromImage ? "the settings from the image, " + own + " from SMACLE Generate. " : "the rest from SMACLE Generate. ") +
       "In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
@@ -690,7 +844,8 @@ function compareOpen() {
   else if (what === "encoders") list.replaceChildren(...plain("encoders"));
   else list.replaceChildren(head("Checkpoints: A, B, C, D"), ...plain("checkpoints"), head("Text encoders: 1, 2, 3, 4"), ...plain("encoders"));
   byId("cmp-all-row").style.display = what === "checkpoints" ? "" : "none";
-  byId("mode-box").style.display = what === "checkpoints" ? "" : "none";
+  byId("types-tip").style.display = byId("give-row").style.display = what === "checkpoints" ? "" : "none";
+  byId("plain-cfg").style.display = what === "checkpoints" ? "none" : "";
   drawTests(); ticksChanged();
   showScreen();
 }
@@ -764,8 +919,7 @@ function compareFrames() {
   // 0.96.1: "the other prompts" only when there are any (your prompt, own prompts, tests that are not turned)
   const p = comparePrompts();
   const others = (p.screen ? 1 : 0) + p.own.length + p.tests.filter(t => !off.includes(t)).length;
-  // 1.3.0: with "Each with its own settings" a checkpoint can have a size of its own, so no numbers there
-  const own = compareWhat() === "checkpoints" && byId("mode-best").checked;
+  const own = compareWhat() === "checkpoints";         // 1.3.0: a checkpoint can have a size of its own, so no numbers there
   text.style.color = on ? "var(--muted)" : "var(--warn)";
   text.textContent = on
     ? names + " will be made " + (own ? want : "at " + h + " \u00d7 " + w + " (" + want + ",") + " " + (own ? "(" : "") + (off.length === 1 ? "its" : "their") + " own frame)"
@@ -796,9 +950,11 @@ function setupBody() {
     settings: Object.assign({}, screenSet, { positive: byId("positive").value, negative: byId("negative").value }),
     checkpoints: what === "encoders" ? [] : compareTicked("checkpoints"), encoders: what === "checkpoints" ? [] : compareTicked("encoders"),
     own_frame: byId("cmp-own-frame").checked, from_image: !!fromImage, base: cmpBase(), judge: byId("cmp-judge").value }, comparePrompts());
-  if (what === "checkpoints") { body.mode = byId("mode-best").checked ? "best" : "same"; body.groups = {};
-    Object.keys(boxes.groups).forEach(t => { const g = groupState(t); body.groups[t] = { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae, before: g.before, negative: g.negative }; }); }
-  if (byId("cfg-on").checked) body.cfg = { from: byId("cfg-from").value, to: byId("cfg-to").value, step: byId("cfg-step").value };
+  if (what === "checkpoints") { body.mode = "best"; body.groups = {};
+    Object.keys(boxes.groups).forEach(t => { const g = groupState(t), now = typeNow(t);       // exactly what stands in its block
+      body.groups[t] = { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae, before: g.before, negative: g.negative,
+        settings: now.values, from: now.from, edited: g.typed, own: now.own, turbo: now.turbo, size: now.size, cfg: g.cfgOn ? g.cfg : null }; }); }
+  else if (byId("cfg-on").checked) body.cfg = { from: byId("cfg-from").value, to: byId("cfg-to").value, step: byId("cfg-step").value };
   return body;
 }
 function compareEstimate() {
@@ -830,18 +986,24 @@ function drawPlan() {
       line["CLIP skip"] > 1 ? "CLIP skip " + line["CLIP skip"] : "", line["Size"]].filter(Boolean).join(" \u00b7 ") + " \u2014 " + c.source + "." + (c.notes.length ? " " + c.notes.join(" ") : "");
     if (c.na) l.className = "warn small"; });
   Object.entries(boxes.groups).forEach(([t, b]) => { const na = columns.filter(c => c.type === t && c.na), had = b.warn.textContent;
+    const steps = (columns.find(c => c.type === t && !c.na && c.cfgs.length) || { cfgs: [] }).cfgs;
+    b.cfgSaid.textContent = steps.length ? steps.length + (steps.length === 1 ? " value: " : " values: ") + steps.join(", ") : "";
+    b.turboNote.style.display = steps.length && b.names.some(x => cmpTicks.checkpoints.has(x) && infoOf(x).turbo) ? "" : "none";
     b.warn.textContent = na.length ? "\u26a0 " + na.length + " not made: " + [...new Set(na.map(c => c.na))].join("; ") : "";
     if (na.length && !had) b.box.open = true; });
   const n = columns.filter(c => !c.na).length, na = columns.length - n;
   const things = what === "encoders" ? compareTicked("encoders").length : p.made;
   const word = what === "encoders" ? "text encoders" : what === "checkpoints" ? "checkpoints" : "pairs";
-  const est = byId("cmp-estimate");
+  const est = byId("cmp-estimate"), made = {};
+  columns.filter(c => !c.na).forEach(c => { made[c.type] = made[c.type] || { n: 0, cfgs: c.cfgs.length }; made[c.type].n++; });
+  const perType = !Object.values(made).some(x => x.cfgs) ? "" : "(" + Object.entries(made).map(([t, x]) => x.n + " " + t + (x.cfgs ? " \u00d7 " + x.cfgs + " CFG" : "")).join(" + ") + ")";
   est.className = p.problem ? "warn" : "";
   est.replaceChildren(p.problem ? p.problem : el("b", {}, p.total + (p.total === 1 ? " image" : " images")),
-    p.problem ? "" : " = " + things + " " + word + " \u00d7 " + p.prompts + (p.prompts === 1 ? " prompt" : " prompts") + " \u00d7 " + byId("cmp-seeds").value + " seed(s)" +
+    p.problem ? "" : " = " + (perType || things + " " + word) + " \u00d7 " + p.prompts + (p.prompts === 1 ? " prompt" : " prompts") + " \u00d7 " + byId("cmp-seeds").value + " seed(s)" +
       (p.cfgs && p.cfgs.length ? " \u00d7 " + p.cfgs.length + " CFG (" + p.cfgs.join(", ") + ")" : "") + ". " + timeText(p));
   byId("cmp-notes").textContent = (na && !p.problem ? na + " ticked checkpoint(s) will not be made; the rest will. " : "") + (p.notes || []).join(" ");
-  byId("turbo-note").style.display = what !== "encoders" && compareTicked("checkpoints").some(x => infoOf(x).turbo) && (byId("cfg-on").checked || (what === "checkpoints" && byId("mode-same").checked)) ? "" : "none";
+  byId("cmp-warnings").replaceChildren(...(p.warnings || []).map(t => el("div", {}, t))); byId("cmp-warnings").style.display = (p.warnings || []).length ? "" : "none";
+  byId("turbo-note").style.display = what === "both" && byId("cfg-on").checked && compareTicked("checkpoints").some(x => infoOf(x).turbo) ? "" : "none";
   drawPreview(); drawGo();
 }
 function drawPreview() {
@@ -934,6 +1096,11 @@ function layoutOf(c) {
   return kind && !below ? own() : { below: true, tables: [{ title: "", groups: [c.letters], rows: c.rows, starts: new Set(blocks.slice(1).map(b => b.rows[0].key)) }] };
 }
 function redraw() { if (lastSt) { shown = ""; draw(lastSt); } }
+// 1.5.0: CFG in steps is per type, so a row only says which step it is; an image's own CFG is told once the names are shown
+const stepText = row => row.cfg !== undefined ? "CFG " + row.cfg : row.step ? "CFG step " + row.step : "";
+const EMPTY = "No image: fewer CFG steps here";
+const cfgOf = (c, k) => c.names && c.cfgs && c.cfgs[k] !== undefined ? "CFG " + c.cfgs[k] : "";
+const placesIn = (c, row) => c.letters.filter(l => !(c.empty || []).includes(row.key + "|" + l)).length;     // how many images a row has when all are in
 const cellKey = (r) => (r.cmp.row || "0/" + r.cmp.seed) + "|" + r.cmp.letter;
 function draw(st) {
   const c = st.compare;
@@ -980,11 +1147,11 @@ function draw(st) {
     (c.peeked ? " (The names were shown once in between, so this is no longer fully blind.)" : "") : "";
   const picks = c.picks || {}, flaws = c.flaws || {}, judge = c.judge ? "You judge on: " + c.judge + "." : "";
   // Once a comparison was stopped, a row with fewer than two images has nothing to choose from
-  const inRow = row => c.letters.filter(l => done[row.key + "|" + l]).length, toPick = c.rows.filter(row => state !== "stopped" || inRow(row) > 1);
+  const inRow = row => c.letters.filter(l => done[row.key + "|" + l]).length, toPick = c.rows.filter(row => (state === "stopped" ? inRow(row) : placesIn(c, row)) > 1);
   const left = toPick.filter(row => !picks[row.key]).length, rowsLeft = left === 1 ? "1 row still to pick" : left + " rows still to pick";
   // 0.88.4 (the author pressed "Show which is which" too early): the steps in order, and that button only once every
   // row has a pick. 1.4.0: a pick is per row, the best of all its images (it was read as one per block).
-  const oneRow = "A row is one prompt with one seed" + (c.cfg ? " and one CFG" : "") + ": pick the best of all its " + (state === "stopped" ? "" : c.letters.length + " ") + "images" +
+  const oneRow = "A row is one prompt with one seed" + (c.cfg ? (c.rows[0].step ? " and one CFG step" : " and one CFG") : "") + ": pick the best of all its " + (state === "stopped" || (c.empty || []).length ? "" : c.letters.length + " ") + "images" +
     (both ? ", from all blocks together, so not one per block" : "") + ".";
   const steps = [
     [state !== "busy", state === "busy", state === "done" ? "All images are in." : state === "stopped" ? "Stopped: you can judge what is there." : "Wait until all images are in (" + n + " of " + c.total + ")."],
@@ -1004,18 +1171,18 @@ function draw(st) {
   byId("view-what").textContent = kind === "cross" ? "The blocks, one per text encoder:" : kind === "prompts" ? "The prompts:" : "The seeds:";
   for (const v of ["side", "below"]) byId("view-" + v).setAttribute("aria-pressed", String(view === v));
   // ---- the grid itself: outside names only as text (rule 11)
-  const cell = (row, l) => { const k = row.key + "|" + l, r = done[k], w = Math.min(width, wide(row)), on = picks[row.key] === l;
-    if (!r) { const wait = el("div", { className: "wait" }, (c.failed || []).includes(k) ? "not made (an error)" : state === "stopped" ? "not made" : "\u2026");
+  const cell = (row, l) => { const k = row.key + "|" + l, r = done[k], w = Math.min(width, wide(row)), on = picks[row.key] === l, canPick = picking && placesIn(c, row) > 1;
+    if (!r) { const none = (c.empty || []).includes(k), wait = el("div", { className: "wait" + (none ? " none" : "") }, none ? EMPTY : (c.failed || []).includes(k) ? "not made (an error)" : state === "stopped" ? "not made" : "\u2026");
       wait.style.cssText = "width:" + w + "px; margin:0 auto" + (row.size ? "; aspect-ratio:" + Number(row.size[0]) + " / " + Number(row.size[1]) : "");
       return el("td", {}, wait); }
-    const box = el("div", { className: "cell" + (picking ? " pickable" : "") + (on ? " picked" : "") }, on ? el("span", { className: "badge" }, "\u2605 pick") : null, gridImage(row.key, l, r, picking));
+    const box = el("div", { className: "cell" + (canPick ? " pickable" : "") + (on ? " picked" : "") }, on ? el("span", { className: "badge" }, "\u2605 pick") : null, gridImage(row.key, l, r, canPick));
     box.style.width = w + "px"; box.dataset.at = k;
-    if (picking) { const a = el("a", { className: "full", href: "#", title: "Full size: arrow keys go through them, a click on the image marks a flaw, F picks" }, "\u2922");
+    if (canPick) { const a = el("a", { className: "full", href: "#", title: "Full size: arrow keys go through them, a click on the image marks a flaw, F picks" }, "\u2922");
       a.onclick = () => { openAt(row.key, l); return false; }; box.append(a); }
     // 0.93.0: marks on the spot of a flaw, set in the full-size view (a click on the image), kept like the picks
     (flaws[k] || []).forEach(([x, y, word], i) => { const spot = el("span", { className: "spot", title: (i + 1) + (word ? " " + word : "") }, el("i", { className: "n" }, i + 1));
       spot.style.left = x * 100 + "%"; spot.style.top = y * 100 + "%"; box.append(spot); });
-    return el("td", {}, box); };
+    return el("td", {}, box, cfgOf(c, k) ? el("div", { className: "cfgval" }, cfgOf(c, k)) : null); };
   const head = l => { const th = el("th", {}, l); th.style.width = width + 8 + "px";
     if (c.names) { const b = el("button", { className: "small", title: "The settings and the prompt this one was made with" }, "What was sent"); b.onclick = () => showSent(l);
       th.append(el("div", { className: "name" }, c.names[l]), b); }
@@ -1025,7 +1192,7 @@ function draw(st) {
   const table = (t, last) => { const nas = last ? na : [];
     return el("div", {}, t.title ? el("h3", {}, t.title) : null, el("table", {},
       row(el("th"), t.groups, head, ...nas.map(x => el("th", { className: "na" }, "N/A", el("div", { className: "name" }, x.name)))),
-      ...t.rows.map((at, i) => { const tr = row(el("td", { className: "seed" }, el("b", {}, at.label), el("br"), "seed " + at.seed, ...(at.cfg !== undefined ? [el("br"), el("b", {}, "CFG " + at.cfg)] : []),
+      ...t.rows.map((at, i) => { const tr = row(el("td", { className: "seed" }, el("b", {}, at.label), el("br"), "seed " + at.seed, ...(stepText(at) ? [el("br"), el("b", {}, stepText(at))] : []),
           ...(at.own_frame && at.size ? [el("br"), frameNote(at)] : []), ...(both && picks[at.key] ? [el("br"), "\u2605 pick: " + picks[at.key]] : [])), t.groups, l => cell(at, l),
           ...(i ? [] : nas.map(x => el("td", { className: "na", rowSpan: t.rows.length }, "Not made: " + x.reason + "."))));
         if (t.starts.has(at.key)) tr.className = "first";
@@ -1035,7 +1202,8 @@ function draw(st) {
   document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
 }
 function modeText(c) {
-  return c.mode === "best" ? "Each with its own settings" + (c.cfg ? ", and the CFG of its row." : ".")
+  const steps = c.cfg && !!c.rows[0].step;
+  return c.mode === "best" ? "Each type with its own settings" + (steps ? ", and CFG in steps: step 1 is the first CFG of each type, step 2 the second, and so on." : c.cfg ? ", and the CFG of its row." : ".")
     : c.mode === "same" ? "Same for all: every checkpoint was made with the same settings" + (c.cfg ? ", with the CFG of its row." : ".") : c.cfg ? "CFG in steps: each row has its own CFG." : "";
 }
 function gridImage(row, letter, r, picking) {
@@ -1045,7 +1213,7 @@ function gridImage(row, letter, r, picking) {
     const at = last.c.rows.find(x => x.key === row);
     img = el("img", { alt: "", loading: "lazy", decoding: "async" });
     if (at && at.size) img.style.aspectRatio = Number(at.size[0]) + " / " + Number(at.size[1]);     // its place, until it is loaded
-    // with "Each with its own settings" every image keeps the row's shape: a few pixels' difference would give a column away
+    // with settings per type every image keeps the row's shape: a few pixels' difference would give a column away
     img.onload = () => { if (last && last.c.mode === "best") return; img.style.aspectRatio = ""; ratio(img); };
     img.dataset.path = r.path; img.src = imgUrl(r);
     gridImgs.set(key, img);
@@ -1201,7 +1369,7 @@ function lbShow() {
   lb.box.querySelector(".cap").replaceChildren(...[el("b", {}, lb.letter), c.names ? el("span", {}, c.names[lb.letter]) : code ? el("span", {}, code) : null,
     picked ? el("span", { className: "tag", style: "background:var(--accent)" }, "\u2605 pick") : null,
     spots.length ? el("span", { className: "tag", style: "background:var(--bad)" }, spots.length + (spots.length === 1 ? " mark" : " marks")) : null,
-    el("span", { className: "muted" }, (row.label || "") + " \u00b7 seed " + row.seed + (row.cfg !== undefined ? " \u00b7 CFG " + row.cfg : ""), ...(row.own_frame && row.size ? [" \u00b7 ", frameNote(row)] : [])),
+    el("span", { className: "muted" }, (row.label || "") + " \u00b7 seed " + row.seed + (stepText(row) ? " \u00b7 " + stepText(row) : "") + (cfgOf(c, lb.row + "|" + lb.letter) ? " \u00b7 " + cfgOf(c, lb.row + "|" + lb.letter) : ""), ...(row.own_frame && row.size ? [" \u00b7 ", frameNote(row)] : [])),
     el("span", { className: "muted" }, lbWhere(c)), c.judge && c.blind && !c.names ? el("span", { className: "muted" }, "You judge on: " + c.judge) : null].filter(x => x));
   lbMap(c, done); lbHere(false);
 }
@@ -1211,6 +1379,7 @@ function lbKey(e, fromWord) {
   if (!fromWord && e.target && (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || (e.key === "Enter" && e.target.closest && e.target.closest("button, a, summary")))) return;
   const { c } = last, cells = lbCells(), i = cells.findIndex(x => x.row === lb.row && x.letter === lb.letter);
   if (i < 0) return;
+  const along = (li, dir) => cells.filter(x => x.li === li && (x.ri - cells[i].ri) * dir > 0).sort((a, b) => (a.ri - b.ri) * dir)[0];      // the next row that has an image
   const here = cells[i], go = x => { if (x) { e.preventDefault(); openAt(x.row, x.letter); } };
   const k = e.key;
   if (k === "Escape") { e.preventDefault(); lbClose(); return; }
@@ -1220,13 +1389,13 @@ function lbKey(e, fromWord) {
   if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "ArrowUp" && k !== "ArrowDown") return;
   const fwd = k === "ArrowRight" || k === "ArrowDown";
   if (e.ctrlKey || e.metaKey) { if (k === "ArrowLeft" || k === "ArrowRight") go(fwd ? cells[cells.length - 1] : cells[0]); return; }
-  if (k === "ArrowUp" || k === "ArrowDown") { go(cells.find(x => x.li === here.li && x.ri === here.ri + (fwd ? 1 : -1))); return; }
+  if (k === "ArrowUp" || k === "ArrowDown") { go(along(here.li, fwd ? 1 : -1)); return; }
   if (e.shiftKey) {
     if (c.what === "both") {          // the first image of the next / previous block in this row
       const block = l => l.slice(1), blocks = [...new Set(c.letters.map(block))], bi = blocks.indexOf(block(here.letter));
       const to = blocks[bi + (fwd ? 1 : -1)];
       go(to === undefined ? null : cells.find(x => x.ri === here.ri && block(x.letter) === to));
-    } else go(cells.find(x => x.li === here.li && x.ri === here.ri + (fwd ? 1 : -1)));
+    } else go(along(here.li, fwd ? 1 : -1));
     return;
   }
   go(cells[i + (fwd ? 1 : -1)]);
@@ -1279,12 +1448,15 @@ async function poll() {
   pollTimer = setTimeout(poll, document.hidden ? 6000 : 2000);
 }
 // The ticker of SMACLE Generate, under the comparison: one loop of its own, started once at the end of this script. While a
-// comparison of "Each with its own settings" is blind it shows a percentage, as the number of steps could give a column away.
+// comparison of checkpoints is blind SMACLE only tells this page a percentage: steps, speed and time could give a column away.
 let tickTimer = null;
 async function tick() {
   clearTimeout(tickTimer);
   let busy = false;
-  try { const st = await call("/api/gen/status"), c = st.compare; busy = st.running; drawTicker(st, c && !c.names && c.mode === "best"); } catch (e) {}
+  try { const st = await call("/api/gen/compare-ticker"); busy = st.running;
+    if (st.hidden) byId("ticker").textContent = [st.gpu && st.gpu.name, st.running && st.max ? st.value + "% of this image" : "", "attention: " + (st.attention || "unknown"),
+      "speed and time are left out while the names are hidden"].filter(Boolean).join(" \u00b7 ");
+    else drawTicker(st); } catch (e) {}
   tickTimer = setTimeout(tick, document.hidden ? 6000 : busy ? 800 : 2500);
 }
 window.addEventListener("resize", () => { if (last) { lbPlace(); shown = ""; poll(); } });      // asks again: the state kept here can be older than a reveal
@@ -1294,7 +1466,7 @@ async function reveal() {
   if (!confirm("Show which " + (w === "both" ? "checkpoint and encoder are behind each code" : (w === "checkpoints" ? "checkpoint" : "encoder") + " is which letter") + "? Your picks stay as they are from then on (you can hide the names again).")) return;
   try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/compare")); } catch (e) {}
 }
-async function hideNames() { try { await act("gen-compare-hide"); shown = ""; draw(await call("/api/gen/compare")); } catch (e) {} }
+async function hideNames() { try { await act("gen-compare-hide"); byId("ticker").textContent = ""; shown = ""; draw(await call("/api/gen/compare")); } catch (e) {} }
 // 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
 const SHEET_MAX = 50e6;     // pixels; 16 images of 832 x 1216 are 16 million
 // 1.3.0: a browser gives an empty picture, without a word, for a canvas past its own limits; these stay below those
@@ -1315,7 +1487,7 @@ async function saveGrid(judged) {
     const lay = layoutOf(c);           // 1.4.0: the blocks as they are on the screen, with a gap between them
     // 0.96.0: a test in its own frame makes rows of another shape: every row as high as its own images, every column
     // as wide as the widest image, each image at its own shape (until 0.95.0 all were drawn in the first one's shape)
-    // 1.3.0: with "Each with its own settings" the images of a row get one width, as a size of its own would give a column away
+    // 1.3.0: with settings per type the images of a row get one width, as a size of its own would give a column away
     const drawn = {};
     const rowNat = c.rows.map(row => { let w = 0, h = 0;
       const wide = Math.max(0, ...c.letters.map(l => (size[row.key + "|" + l] || [0])[0]));
@@ -1348,8 +1520,8 @@ async function saveGrid(judged) {
         const colX = {}, rowY = {}; let x = x0 + left, y = y0 + top;
         t.groups.forEach((letters, i) => { if (i) x += gap; letters.forEach(l => { colX[l] = x; x += cw + pad; }); });
         t.rows.forEach(row => { if (t.starts.has(row.key)) y += gap;
-          const extra = !judged ? 0 : Math.max(0, ...t.groups.flat().map(l => { const text = notesOf(row, l);
-            return text ? wrap(text, widthOf(row.key + "|" + l) - Math.round(8 * u)).length * nlh + Math.round(8 * u) : 0; }));
+          const extra = (c.names && c.cfgs ? nlh : 0) + (!judged ? 0 : Math.max(0, ...t.groups.flat().map(l => { const text = notesOf(row, l);
+            return text ? wrap(text, widthOf(row.key + "|" + l) - Math.round(8 * u)).length * nlh + Math.round(8 * u) : 0; })));
           rowY[row.key] = y; y += rowH[c.rows.indexOf(row)] + pad + extra; });
         const at = { x: x0, y: y0, colX, rowY, rows: t.rows };
         width = Math.max(width, x); bottom = Math.max(bottom, y);
@@ -1383,16 +1555,20 @@ async function saveGrid(judged) {
       g.font = Math.round(13 * u) + "px sans-serif";
       g.fillText("seed " + row.seed, lx, y + Math.round((18 + 17 * label.length) * u));
       let below = 35 + 17 * label.length;
-      if (row.cfg !== undefined) { g.font = "bold " + Math.round(13 * u) + "px sans-serif"; g.fillText("CFG " + row.cfg, lx, y + Math.round(below * u)); below += 17;
+      if (stepText(row)) { g.font = "bold " + Math.round(13 * u) + "px sans-serif"; g.fillText(stepText(row), lx, y + Math.round(below * u)); below += 17;
         g.font = Math.round(13 * u) + "px sans-serif"; }
       if (row.own_frame && row.size) g.fillText((c.mode === "best" ? "" : Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", ") + "own frame", lx,
                                                 y + Math.round(below * u));
-      for (const l of Object.keys(t.colX)) { const d = drawn[row.key + "|" + l]; if (!d) continue;
+      for (const l of Object.keys(t.colX)) { const d = drawn[row.key + "|" + l];
+        if ((c.empty || []).includes(row.key + "|" + l)) { g.save(); g.fillStyle = "#777777"; g.fillText(EMPTY, t.colX[l] + Math.round(8 * u), y + Math.round(18 * u)); g.restore(); }
+        if (!d) continue;
         const im = await loadImage(done[row.key + "|" + l]); if (!im) { missed++; continue; }
         const iw = Math.round(d[0] * scale), ih = Math.round(d[1] * scale);
         const x0 = t.colX[l] + Math.round((cw - iw) / 2); const nw = im.naturalWidth, nh = im.naturalHeight,
           sw = Math.min(nw, nh * d[0] / d[1]), sh = Math.min(nh, nw * d[1] / d[0]);           // the row's shape: at most a thin edge falls off
         g.drawImage(im, (nw - sw) / 2, (nh - sh) / 2, sw, sh, x0, y, iw, ih); im.src = "";
+        const own = cfgOf(c, row.key + "|" + l), under = own ? nlh : 0;       // its own CFG under it, once the names are shown
+        if (own) g.fillText(own, x0 + Math.round(4 * u), y + rowH[i] + Math.round(16 * u));
         if (!judged) continue;
         // 0.94.0: your picks and marks drawn on, only in "Save with my picks and marks"
         if ((c.picks || {})[row.key] === l) {
@@ -1413,7 +1589,7 @@ async function saveGrid(judged) {
           g.restore(); });
         const why = notesOf(row, l);
         if (why) { g.save(); g.fillStyle = "#d92d20"; g.font = Math.round(14 * u) + "px sans-serif";
-          wrap(why, iw - Math.round(8 * u)).forEach((line, k) => g.fillText(line, x0 + Math.round(4 * u), y + rowH[i] + Math.round(16 * u) + k * nlh));
+          wrap(why, iw - Math.round(8 * u)).forEach((line, k) => g.fillText(line, x0 + Math.round(4 * u), y + rowH[i] + under + Math.round(16 * u) + k * nlh));
           g.restore(); } } }
     legend.forEach((t, k) => g.fillText(t, Math.round(12 * u), legendTop + Math.round(14 * u) + k * lh));
     if (missed) { note.textContent = missed + " image(s) could not be read while the sheet was made, so nothing was saved. Try again."; return; }
@@ -1429,14 +1605,14 @@ async function saveGrid(judged) {
 }
 // ---- The same as in SMACLE Generate's page (tests/test_xyz.py keeps them the same): the ticker, and reading a dropped PNG ----
 function fmtTime(sec) { return sec >= 60 ? Math.floor(sec / 60) + "m " + (sec % 60) + "s" : sec + "s"; }
-// The one line with the GPU, VRAM, it/s, step, ETA and attention, in #ticker. hideSteps: a percentage in place of the steps
-function drawTicker(st, hideSteps) {
+// The one line with the GPU, VRAM, it/s, step, ETA and attention, in #ticker
+function drawTicker(st) {
   const parts = [];
   if (st.gpu && st.gpu.name) parts.push("<b>" + esc(st.gpu.name) + "</b>");
   if (st.gpu && st.gpu.total) parts.push("VRAM " + ((st.gpu.total - st.gpu.free) / 1073741824).toFixed(1) + "/" + (st.gpu.total / 1073741824).toFixed(0) + " GB");
   if (st.running) {
     parts.push("<b>" + (st.rate ? st.rate.toFixed(2) + " it/s" : "… it/s") + "</b>");
-    if (st.max) parts.push(hideSteps ? Math.round(100 * st.value / st.max) + "%" : "step " + st.value + "/" + st.max);
+    if (st.max) parts.push("step " + st.value + "/" + st.max);
     if (st.eta !== null && st.eta !== undefined) parts.push("ETA " + fmtTime(st.eta));
     if (st.elapsed !== null && st.elapsed !== undefined) parts.push("elapsed " + fmtTime(st.elapsed));
   } else if (st.last_duration) parts.push("last image " + st.last_duration + " s");
@@ -2675,7 +2851,7 @@ function cpSave(scope) {
                  with_scale: withScale, with_prompts: withPrompts, forget_prompt: o.forget_prompt };
   if (scope === "model" && t.key.startsWith("fp:") && cpModel(t).found === t.nameKey) body.also_forget = t.nameKey;
   act("preset-save", body)
-    .then(p => { opts.checkpoint_presets = p; cpRender();
+    .then(p => { opts.checkpoint_presets = p; cpRender(); tellSaved(p);
       cpSaid(t.name, "Saved for " + (scope === "type" ? "the model type " + esc(t.base) : "this model") +
         (withScale ? ", with Scale" : "") + (withPrompts ? ", with your prompts" : "") + "."); })
     .catch(e => say(e.message, "bad"));
@@ -2683,7 +2859,7 @@ function cpSave(scope) {
 function cpForget(scope) {
   const t = cpTarget();
   act("preset-forget", { scope: scope, key: scope === "type" ? t.base : (cpModel(t).found || t.key) })
-    .then(p => { opts.checkpoint_presets = p; cpRender();
+    .then(p => { opts.checkpoint_presets = p; cpRender(); tellSaved(p);
       cpSaid(t.name, "Forgot the saved settings for " + (scope === "type" ? esc(t.base) : "this model") + "."); })
     .catch(e => say(e.message, "bad"));
 }
@@ -2928,7 +3104,9 @@ function compareOpenPage() {
 // That page asks this one for its fields and gets them straight from tab to tab: nothing is stored or sent anywhere
 const compareTab = "BroadcastChannel" in window ? new BroadcastChannel("smacle-generate") : null;
 function tellCompare() { if (compareTab && qpLoaded) compareTab.postMessage({ settings: settings() }); }
-if (compareTab) compareTab.onmessage = e => { if (e.data && e.data.ask) tellCompare(); };
+if (compareTab) compareTab.onmessage = e => { if (e.data && e.data.ask) tellCompare();
+  if (e.data && e.data.saved && opts) { opts.checkpoint_presets = e.data.saved; cpRender(); } };      // 1.5.0: "Save for this type" there
+function tellSaved(p) { if (compareTab) compareTab.postMessage({ saved: p }); }
 document.addEventListener("change", tellCompare);
 function renderCompare(st) {
   const c = st.compare, el = document.getElementById("cmp-status");

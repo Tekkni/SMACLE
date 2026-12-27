@@ -240,7 +240,7 @@ sm.set_settings(checkpoint_presets={"types": {}, "models": {}})
 if node and "function cpTarget(" in G:
     names5 = [n for n in ("cpModel", "cpTarget", "cpRender", "cpApply", "cpSave", "cpForget") if ("function " + n + "(") in G]
     const = G[G.index("const CP_NAMES"):]
-    code5 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names5)
+    code5 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names5) + "\nfunction tellSaved() {}"      # tells the comparison's page (1.5.0)
     harness5 = r"""
 const SRC = %s, FIELDS = %s, FP = "fp:" + "ab".repeat(32);
 function env(models, types) {
@@ -351,7 +351,7 @@ console.log(JSON.stringify({one: run("1", "1024", "1024"), mid: run("1.45", "102
 if node and "function cpTarget(" in G:
     names7 = [n for n in ("cpModel", "cpTarget", "cpSaid", "cpRender", "cpApply", "cpSave", "cpForget") if ("function " + n + "(") in G]
     const = G[G.index("const CP_NAMES"):]
-    code7 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names7)
+    code7 = const[:const.index("};") + 2] + "\n" + "\n".join(js_function(G, n) for n in names7) + "\nfunction tellSaved() {}"      # tells the comparison's page (1.5.0)
     harness7 = r"""
 const el = {};
 for (const k of ["model", "sampler", "steps"]) el[k] = {value: k === "model" ? "a.safetensors" : "1", tagName: "INPUT", dispatchEvent() {}};

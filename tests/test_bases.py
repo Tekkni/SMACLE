@@ -68,7 +68,7 @@ check(re.search(r"/\^Krea", G) and re.search(r"/\^MOSS", G) and "/krea2/" in G a
 # page (not run in a browser): the list comes from cmpBases(), ticking a checkpoint redraws the card, the default
 # falls back to the first base offered, and the general tip no longer names Anima.
 check("function cmpBases" in C and "Object.keys(tips).map(k =>" not in C
-      and "box.dataset.kind = kind" in C and "function ticksChanged() { drawCounts(); drawTips(); compareEstimate(); }" in C,
+      and "box.dataset.kind = kind" in C and "function ticksChanged() { drawCounts(); refreshGroups(); drawTips(); compareEstimate(); }" in C,
       "the list of bases comes from cmpBases(), and ticking a checkpoint redraws the card")
 check("offered.includes(screen)" in C and "offered[0]" in C,
       "by default the screen's model's base, or the first base offered when that one is not in the list")

@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.4.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.5.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2682,6 +2682,7 @@ def ui_gen_options():
             "compare_tip_neutral": COMPARE_TIP_NEUTRAL,
             # 1.3.0: per checkpoint its type and whether it needs its own text encoder (the comparison's page)
             "compare_info": compare_info(_choices(info, "CheckpointLoaderSimple", "ckpt_name")),
+            "compare_types": compare_types(_choices(info, "CheckpointLoaderSimple", "ckpt_name")),      # 1.5.0
             "compare_limits": {"encoders": COMPARE_MAX_ENCODERS, "cross": COMPARE_MAX_CROSS, "prompts": COMPARE_MAX_PROMPTS,
                                "images": COMPARE_MAX_IMAGES, "ask": COMPARE_ASK_IMAGES},
             # 0.99.0: the advice for the opt-in tick, the all-in-one pattern, and the shipped default prompts (a box
@@ -2753,6 +2754,9 @@ def ui_preset_save(body):
     kept = {k: values[k] for k in fields
             if k in values and isinstance(values[k], (str, int, float)) and not isinstance(values[k], bool)
             and len(str(values[k])) <= 20000}
+    if body.get("merge"):        # 1.5.0, "Save for this type" on the comparison's page: only these fields; a size, Scale or
+        old = (checkpoint_presets()[group].get(key) or {}).get("values") or {}      # prompt saved earlier stays
+        kept = dict({k: v for k, v in old.items() if not (forget and k in ("positive", "negative"))}, **kept)
     entry = {"values": kept}
     if group == "models":
         entry["label"] = str(body.get("label") or "")[:300]
@@ -3690,7 +3694,7 @@ QUALITY_PROMPTS = {
                    "positive_from": "the model card: no quality tags", "negative": "",
                    "negative_from": "the model card: empty by default"},
 }
-# Starting settings per base model, for Generate's list and (1.3.0) for "Each with its own settings" in the comparison. Where a model
+# Starting settings per base model, for Generate's list and (1.3.0) for each type's boxes in the comparison. Where a model
 # card gives settings the text says so and links it (src); the others are plain starting points, not official advice.
 # r4l: needs RES4LYF. Moved here from the page's script in 1.3.0; smacle.py fills the page's __PRESETS_BY_BASE__ with it.
 BASE_PRESETS = {
@@ -3862,7 +3866,10 @@ def _compare_letter(i):
 # only reach checkpoints of the type it was chosen for. Rule 5: only what stands in those boxes on the screen is added.
 COMPARE_UNKNOWN = "Unknown"
 COMPARE_FROM_CHECKPOINT = "@checkpoint"      # "From the checkpoint", chosen; "" = nothing chosen yet
-COMPARE_MODES = {"best": "Each with its own settings", "same": "Same for all"}
+# "best": every type (or checkpoint) with settings of its own. "same" is what a request without them could ask for until
+# 1.5.0; the page no longer does, it fills every type's boxes with the same values instead.
+COMPARE_MODES = {"best": "Each type with its own settings", "same": "Same for all"}
+COMPARE_SETTINGS = ("sampler", "scheduler", "steps", "cfg", "clip_skip")      # 1.5.0: the boxes of a type
 COMPARE_MAX_CFG = 10                         # steps on the CFG axis
 _TURBO = re.compile(r"(?:^|[^a-z])(?:%s)(?:[^a-z]|$)" % "|".join(TURBO_WORDS), re.I)
 # the safety tag in a type's test-prompt start: it stays when a type's own box takes the place of that start
@@ -3886,6 +3893,38 @@ def _saved_for(name, group, presets):
             return "model", presets["models"][key]["values"]
     entry = presets["types"].get(group) if group != COMPARE_UNKNOWN else None
     return ("type", entry["values"]) if (entry or {}).get("values") else (None, {})
+
+
+def _type_starts(group):
+    """SMACLE's starting settings for a type: (the normal ones, those for a turbo or distilled file), None where it has none."""
+    starts = BASE_PRESETS.get(group) or []
+    turbo = next((p for p in starts if p["name"].startswith("Turbo")), None)
+    return next((p for p in starts if not p["name"].startswith("Turbo")), None), turbo
+
+
+def _start_values(start):
+    return {"sampler": start["sampler"], "scheduler": start["scheduler"], "steps": start["steps"], "cfg": start["cfg"],
+            "clip_skip": start["clip"]}
+
+
+def compare_types(names):
+    """1.5.0: per type of these checkpoints what its boxes on the comparison's page can start with: what the user saved for
+    the type (and the size kept with it), and SMACLE's starting settings. Never a saved prompt."""
+    known, presets, found = known_checkpoints(), checkpoint_presets(), {}
+    for group in sorted({_checkpoint_type(name, known)["type"] for name in names}):
+        saved = ((presets["types"].get(group) or {}).get("values") or {}) if group != COMPARE_UNKNOWN else {}
+        mine = {k: saved[k] for k in COMPARE_SETTINGS if saved.get(k) not in (None, "")}
+        start, turbo = _type_starts(group)
+        found[group] = {"saved": mine or None, "size": [saved["width"], saved["height"]] if saved.get("width") and saved.get("height") else None,
+                        "start": dict(_start_values(start), name=start["name"]) if start else None,
+                        "turbo": dict(_start_values(turbo), name=turbo["name"]) if turbo else None}
+    return found
+
+
+def ui_gen_compare_types(body):
+    """What is saved can change in SMACLE Generate while the comparison's page is open: that page asks again."""
+    names = [n for n in body.get("names") or [] if isinstance(n, str)][:5000]
+    return {"info": compare_info(names), "types": compare_types(names)}
 
 
 def compare_info(names):
@@ -3923,43 +3962,92 @@ def _whose_settings(body):
     return "the image" if body.get("from_image") is True else "SMACLE Generate"
 
 
+def _saved_size(saved, o):
+    """The size saved with a model's or type's settings, at the screen's frame: the fields to set; {} when none is usable."""
+    try:
+        w, h, scale = int(saved["width"]), int(saved["height"]), float(saved.get("scale") or 1)
+        sw, sh = int(o["width"]), int(o["height"])
+        exact = scale == 1 and w * sh == h * sw and not (w % 8 or h % 8)
+        width, height = (w, h) if exact else _size_at(w * h * scale * scale, sw, sh)
+        return {"width": width, "height": height, "scale": 1}
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return {}
+
+
+def _not_there(values, instead, whose, notes):
+    """A sampler or scheduler this instance does not have: the one from `instead` takes its place, and it is said."""
+    for key, there in zip(("sampler", "scheduler"), _sampler_lists()):
+        if there and key in values and values[key] not in there:
+            notes.append("The %s %s is not on this instance, so %s from %s is used." % (key, values[key], instead.get(key), whose))
+            values[key] = instead.get(key)
+
+
 def _best_settings(name, kind, o, presets, whose="SMACLE Generate"):
-    """"Each with its own settings": (the fields to set, where they come from, notes). What the user saved for this model, else for
-    its type, else SMACLE's starting settings for the type, else the screen's. The size keeps the screen's frame, at the
-    number of pixels that was saved; without a saved size it is the screen's."""
+    """For a type without settings in the request: (the fields to set, where they come from, notes). What the user saved for
+    this model, else for its type, else SMACLE's starting settings for the type, else the screen's. The size keeps the screen's
+    frame, at the number of pixels that was saved; without a saved size it is the screen's."""
     group, notes = kind["type"], []
     scope, saved = _saved_for(name, group, presets)
-    values = {k: saved[k] for k in ("sampler", "scheduler", "steps", "cfg", "clip_skip") if saved.get(k) not in (None, "")}
+    values = {k: saved[k] for k in COMPARE_SETTINGS if saved.get(k) not in (None, "")}
     if scope:
         source = "your saved settings for " + ("this model" if scope == "model" else "the type " + group)
         if scope == "type" and kind["turbo"]:
             notes.append("The name says turbo or distilled; the settings you saved for the type may not suit it.")
-        try:
-            w, h, scale = int(saved["width"]), int(saved["height"]), float(saved.get("scale") or 1)
-            sw, sh = int(o["width"]), int(o["height"])
-            exact = scale == 1 and w * sh == h * sw and not (w % 8 or h % 8)
-            values["width"], values["height"] = (w, h) if exact else _size_at(w * h * scale * scale, sw, sh)
-            values["scale"] = 1
-        except (KeyError, TypeError, ValueError, ZeroDivisionError):
-            pass                                      # no usable size saved: the screen's
+        values.update(_saved_size(saved, o))
     else:
-        starts = BASE_PRESETS.get(group) or []
-        turbo = [p for p in starts if p["name"].startswith("Turbo")]
-        rest = [p for p in starts if p not in turbo]
-        start = next(iter((turbo or rest) if kind["turbo"] else (rest or turbo)), None)
+        rest, turbo = _type_starts(group)
+        start = (turbo or rest) if kind["turbo"] else (rest or turbo)
         if start:
-            values = {"sampler": start["sampler"], "scheduler": start["scheduler"], "steps": start["steps"],
-                      "cfg": start["cfg"], "clip_skip": start["clip"]}
+            values = _start_values(start)
             source = "SMACLE's starting settings for %s (%s)" % (group, start["name"])
             if kind["turbo"] and not turbo:
                 notes.append("The name says turbo or distilled, and SMACLE has no starting settings for that: check its page.")
         else:
             source = "the settings from %s (nothing saved, and SMACLE has no starting settings for this type)" % whose
-    for key, there in zip(("sampler", "scheduler"), _sampler_lists()):
-        if there and key in values and values[key] not in there:
-            notes.append("The %s %s is not on this instance, so %s from %s is used." % (key, values[key], o.get(key), whose))
-            del values[key]
+    _not_there(values, o, whose, notes)
     return values, source, notes
+
+
+# What a type's boxes were filled in with, as the page says it with its request ("from"); "" = left out of the sentence
+_COMPARE_FROM = {"saved": "your saved settings for the type %(group)s", "start": "SMACLE's starting settings for %(group)s",
+                 "turbo": "SMACLE's turbo starting settings for %(group)s",
+                 "screen": "the settings from %(whose)s (nothing saved, and SMACLE has no starting settings for this type)",
+                 "generate": "the settings from SMACLE Generate, given to every type", "image": "the settings from the image, given to every type"}
+
+
+def _group_settings(name, kind, part, o, presets, whose):
+    """1.5.0: (the fields to set, where they come from, notes, what is missing) for one checkpoint, from what stands in its
+    type's boxes on the page (part["settings"]). Only two things go before the boxes, each with its own tick there: settings
+    saved for this checkpoint itself ("own"), and SMACLE's turbo starting settings for a turbo file ("turbo")."""
+    group, notes, given = kind["type"], [], part["settings"]
+    boxes = {k: given[k] if k in given else o.get(k) for k in COMPARE_SETTINGS}
+    boxes = {k: v if isinstance(v, (str, int, float)) and not isinstance(v, bool) else "" for k, v in boxes.items()}
+    scope, saved = _saved_for(name, group, presets)
+    turbo = _type_starts(group)[1]
+    if scope == "model" and part.get("own", True) is not False:
+        values = dict(boxes, **{k: saved[k] for k in COMPARE_SETTINGS if saved.get(k) not in (None, "")})
+        _not_there(values, boxes, "the type's boxes", notes)
+        values.update(_saved_size(saved, o))
+        return values, "your saved settings for this model", notes, []
+    if kind["turbo"] and turbo and part.get("turbo") is True:
+        values, source = _start_values(turbo), "SMACLE's turbo starting settings for %s (%s)" % (group, turbo["name"])
+        _not_there(values, boxes, "the type's boxes", notes)
+    else:
+        values = boxes
+        source = _COMPARE_FROM.get(part.get("from"), "the type's boxes") % {"group": group, "whose": whose}
+        words = {"sampler": "sampler", "scheduler": "scheduler", "steps": "steps", "cfg": "CFG", "clip_skip": "CLIP skip"}
+        edited = [words[k] for k in COMPARE_SETTINGS if k in (part.get("edited") or [])]
+        if edited:
+            source += ", with your own %s" % (" and ".join([", ".join(edited[:-1]), edited[-1]] if len(edited) > 1 else edited))
+        there = {"saved": (presets["types"].get(group) or {}).get("values"), "turbo": turbo and _start_values(turbo),
+                 "start": _type_starts(group)[0] and _start_values(_type_starts(group)[0])}.get(part.get("from")) or {}
+        _not_there({k: there[k] for k in ("sampler", "scheduler") if there.get(k) and k not in (part.get("edited") or [])}, boxes, whose, notes)
+        if kind["turbo"] and part.get("from") != "turbo":
+            notes.append("The name says turbo or distilled: these settings may not suit it, check its page.")
+    missing = [key for key, there in zip(("sampler", "scheduler"), _sampler_lists()) if not values[key] or (there and values[key] not in there)]
+    if part.get("size", True) is not False and group != COMPARE_UNKNOWN:
+        values = dict(values, **_saved_size((presets["types"].get(group) or {}).get("values") or {}, o))
+    return values, source, notes, missing
 
 
 def _box(part, key):
@@ -3996,30 +4084,38 @@ def _type_prompts(body, o, group, before):
                                       if label in tests else text)) for label, text in rows]
 
 
-def _cfg_steps(axis):
-    """The values of the CFG axis from {"from", "to", "step"}, or [] when it is off."""
+def _cfg_steps(axis, group=None):
+    """The values of the CFG axis from {"from", "to", "step"}, or [] when it is off. group: the type it belongs to."""
     if not axis:
         return []
+    word = "CFG in steps%s: " % (" for " + group if group else "")
     try:
         start, end, step = (float(axis[k]) for k in ("from", "to", "step"))
     except (KeyError, TypeError, ValueError):
-        raise UiError("CFG in steps: from, to and step must be numbers.")
+        raise UiError(word + "from, to and step must be numbers.")
     if not (0 < start <= end <= 30):
-        raise UiError("CFG in steps: from and to must be above 0 and at most 30, and from not above to.")
+        raise UiError(word + "from and to must be above 0 and at most 30, and from not above to.")
     if not 0.05 <= step <= 30:
-        raise UiError("CFG in steps: the step must be at least 0.05.")
+        raise UiError(word + "the step must be at least 0.05.")
     count = int((end - start) / step + 1e-6) + 1
     if count > COMPARE_MAX_CFG:
-        raise UiError("CFG in steps: that is %d values; at most %d. Choose a larger step." % (count, COMPARE_MAX_CFG))
+        raise UiError(word + "that is %d values; at most %d. Choose a larger step." % (count, COMPARE_MAX_CFG))
     values = [round(start + i * step, 2) for i in range(count)]
     if values[0] <= 0:
-        raise UiError("CFG in steps: from must be at least 0.01.")
+        raise UiError(word + "from must be at least 0.01.")
     return values
 
 
-def _compare_axes(prompts, seeds, cfgs):
-    """The row axes, outermost first: [(name, its values)]. A row is one value of each."""
-    return [("prompt", list(range(len(prompts)))), ("seed", seeds)] + ([("cfg", cfgs)] if cfgs else [])
+def _compare_axes(prompts, seeds, cfgs, steps=1):
+    """The row axes, outermost first: [(name, its values)]. A row is one value of each. "cfg": the same value for every
+    column. "step" (1.5.0): the first, second, ... of each type's own CFG values, so a row only has a number."""
+    return ([("prompt", list(range(len(prompts)))), ("seed", seeds)] + ([("cfg", cfgs)] if cfgs else [])
+            + ([("step", list(range(1, steps + 1)))] if steps > 1 else []))
+
+
+def _compare_has(column, row):
+    """Does this column have an image in this row? A type with fewer CFG steps than another has none in the later rows."""
+    return row.get("step", 1) <= max(1, len(column.get("cfgs") or []))
 
 
 def _compare_job(o, column, row, own_frame=False):
@@ -4028,8 +4124,9 @@ def _compare_job(o, column, row, own_frame=False):
     label, job["positive"] = column["prompts"][row["prompt"]]
     if label in dict(COMPARE_TESTS):
         job["width"], job["height"] = _test_size(label, int(job["width"]), int(job["height"]), own_frame)
-    if "cfg" in row:                         # also for hires fix: a pass with a CFG of its own would not follow the row
-        job["cfg"] = row["cfg"]
+    own = column.get("cfgs") or []
+    if "cfg" in row or own:                  # also for hires fix: a pass with a CFG of its own would not follow the row
+        job["cfg"] = row["cfg"] if "cfg" in row else own[row.get("step", 1) - 1]
         job["hires"] = [dict(p, cfg="") if isinstance(p, dict) else p for p in job.get("hires") or []]
     return job
 
@@ -4038,27 +4135,35 @@ def _type_columns(body, o, names, cfgs):
     """A column per checkpoint, each with its own type's parts and texts. "na": why it is not made, else None."""
     mode = body.get("mode") or "same"
     if mode not in COMPARE_MODES:
-        raise UiError("Choose \"Each with its own settings\" or \"Same for all\".")
+        raise UiError("Unknown way to compare: choose the settings on the page again.")
     groups = body.get("groups")
     known, presets, columns = known_checkpoints(), checkpoint_presets(), []
     for name in names:
         kind = _checkpoint_type(name, known)
         part = groups.get(kind["type"]) if isinstance(groups, dict) else None
         part = part if isinstance(part, dict) else {}
-        values, source, notes = _best_settings(name, kind, o, presets, _whose_settings(body)) if mode == "best" else (
-            {}, "the settings from %s, the same for all" % _whose_settings(body), [])
+        whose, lacks, steps = _whose_settings(body), [], []
+        if isinstance(part.get("settings"), dict):                  # 1.5.0: what stands in the type's boxes
+            values, source, notes, lacks = _group_settings(name, kind, part, o, presets, whose)
+            steps = _cfg_steps(part.get("cfg"), kind["type"])
+        elif mode == "best":
+            values, source, notes = _best_settings(name, kind, o, presets, whose)
+        else:
+            values, source, notes = {}, "the settings from %s, the same for all" % whose, []
         parts, missing = _type_parts(kind, part)
         negative = [t for t in (_box(part, "negative").strip(), (o.get("negative") or "").strip()) if t]
-        column = {"name": name, "type": kind["type"], "source": source, "notes": notes, "na": None, "before": _box(part, "before"),
+        column = {"name": name, "type": kind["type"], "source": source, "notes": notes, "na": None, "before": _box(part, "before"), "cfgs": steps,
                   "set": dict(values, **parts, model=name, negative="\n\n".join(negative))}
         if missing:
             column["na"] = "%s needs its own %s, and none was chosen" % (kind["type"], " and ".join(
                 [", ".join(missing[:-1]), missing[-1]] if len(missing) > 1 else missing))
+        elif lacks:
+            column["na"] = "choose a %s for %s" % (" and a ".join(lacks), kind["type"])
         else:
             try:
-                for cfg in cfgs or [None]:
-                    probe = dict(column, prompts=[("", "")])
-                    _check_gen_settings(_compare_job(o, probe, {"prompt": 0} if cfg is None else {"prompt": 0, "cfg": cfg}))
+                probe = dict(column, prompts=[("", "")])
+                for at in [{"cfg": cfg} for cfg in cfgs] or [{"step": i + 1} for i in range(max(1, len(steps)))]:
+                    _check_gen_settings(_compare_job(o, probe, dict(at, prompt=0)))
             except UiError as err:
                 column["na"] = "its settings cannot be used: %s" % err
         columns.append(column)
@@ -4100,11 +4205,14 @@ def _compare_plan(body):
         count = 0
     if not 1 <= count <= COMPARE_MAX_SEEDS:
         raise UiError("Choose 1 to %d seeds." % COMPARE_MAX_SEEDS)
-    cfgs = _cfg_steps(body.get("cfg"))
+    groups = body.get("groups")
+    # 1.5.0: with settings per type, CFG in steps is per type too
+    per_type = what == "checkpoints" and isinstance(groups, dict) and any(isinstance(g, dict) and isinstance(g.get("settings"), dict) for g in groups.values())
+    cfgs = [] if per_type else _cfg_steps(body.get("cfg"))
     o.update({k: v for k, v in (("model", cks[0]), ("text_encoder", tes[0])) if v is not None}, batch_size=1, batch_count=1)
     _check_gen_settings(o)
     prompts = _compare_prompts(body, o)
-    by_type = what == "checkpoints" and isinstance(body.get("groups"), dict)      # 1.3.0; without it one set for all
+    by_type = what == "checkpoints" and isinstance(groups, dict)      # 1.3.0; without it one set for all
     if by_type:
         columns = _type_columns(body, o, cks, cfgs)
         for column in columns:
@@ -4119,11 +4227,12 @@ def _compare_plan(body):
     run, na = [c for c in columns if not c["na"]], [c for c in columns if c["na"]]
     if not run:
         raise UiError("None of the ticked checkpoints can be made: %s." % "; ".join(sorted({c["na"] for c in na})))
-    total = len(run) * len(prompts) * count * max(1, len(cfgs))
+    steps = max(max(1, len(c.get("cfgs") or [])) for c in run)
+    total = sum(max(1, len(c.get("cfgs") or [])) for c in run) * len(prompts) * count * max(1, len(cfgs))      # only real images
     if total > COMPARE_MAX_IMAGES:
         raise UiError("That is %d images; one comparison makes at most %d. Choose fewer %s, prompts%s or seeds."
-                      % (total, COMPARE_MAX_IMAGES, word, ", CFG values" if cfgs else ""))
-    return {"o": o, "what": what, "mode": (body.get("mode") or "same") if by_type else None, "columns": run, "na": na,
+                      % (total, COMPARE_MAX_IMAGES, word, ", CFG values" if cfgs or steps > 1 else ""))
+    return {"o": o, "what": what, "mode": ("best" if per_type else body.get("mode") or "same") if by_type else None, "steps": steps, "columns": run, "na": na,
             "prompts": prompts, "count": count, "cfgs": cfgs, "total": total, "own_frame": bool(body.get("own_frame")),
             "word": word, "cks": cks, "tes": tes}
 
@@ -4143,7 +4252,8 @@ def _job_summary(jobs):
     for lora in first.get("loras") or []:
         lines.append(["LoRA", "%s, weight %g" % (lora["name"], float(lora.get("weight", 1.0)))])
     for i, hp in enumerate(hires_passes(first)):
-        lines.append(["Hires fix, pass %d" % (i + 1), "x%g, denoise %g, %d steps" % (hp["factor"], hp["denoise"], hp["steps"])])
+        lines.append(["Hires fix, pass %d" % (i + 1), "x%g, denoise %g, %d steps%s" % (hp["factor"], hp["denoise"], hp["steps"],
+                      ", CFG %g" % hp["cfg"] if hp["cfg"] != float(first["cfg"]) else "")])
     if first.get("upscaler"):
         lines.append(["Upscaled with", str(first["upscaler"])])
     return lines
@@ -4152,13 +4262,13 @@ def _job_summary(jobs):
 def ui_gen_compare_plan(body):
     """For the page, before Start: per ticked checkpoint what it will be made with (or why not), the number of images, and
     what stands in the way. Sends nothing, keeps nothing, logs nothing."""
-    answer = {"columns": [], "total": 0, "problem": None, "notes": []}
+    answer = {"columns": [], "total": 0, "problem": None, "notes": [], "warnings": []}
     try:
         plan = _compare_plan(body)
         columns = plan["columns"] + plan["na"]
-        rows = [dict({"prompt": i}, **({"cfg": cfg} if plan["cfgs"] else {})) for i in range(len(plan["prompts"]))
-                for cfg in plan["cfgs"] or [None]]
-        answer.update(total=plan["total"], cfgs=plan["cfgs"], prompts=len(plan["prompts"]), made=len(plan["columns"]))
+        rows = [dict(zip(("prompt", "seed", "cfg" if plan["cfgs"] else "step"), values)) for values in itertools.product(
+                *(vs for _name, vs in _compare_axes(plan["prompts"], [0], plan["cfgs"], plan["steps"])))]
+        answer.update(total=plan["total"], cfgs=plan["cfgs"], prompts=len(plan["prompts"]), made=len(plan["columns"]), steps=plan["steps"])
         answer.update(ui_gen_compare_estimate())
     except UiError as err:
         plan, answer["problem"] = None, str(err)
@@ -4174,17 +4284,26 @@ def ui_gen_compare_plan(body):
     if body.get("what") == "checkpoints" and isinstance(body.get("groups"), dict):
         o = plan["o"] if plan else o
         for c in columns:
-            entry = {"name": c["name"], "type": c["type"], "source": c["source"], "notes": c["notes"], "na": c["na"], "lines": []}
+            entry = {"name": c["name"], "type": c["type"], "source": c["source"], "notes": c["notes"], "na": c["na"], "lines": [],
+                     "cfgs": c["cfgs"]}
             if not c["na"]:
                 jobs = [_compare_job(o, dict(c, prompts=c.get("prompts") or [("", "")]), row, bool(body.get("own_frame")))
-                        for row in rows or [{"prompt": 0}]]
+                        for row in rows or [{"prompt": 0, "step": i + 1} for i in range(max(1, len(c["cfgs"])))] if _compare_has(c, row)]
                 entry["lines"] = _job_summary(jobs)
                 if rows:
                     entry.update(prompts=[list(p) for p in c["prompts"]], negative=c["set"]["negative"])
             answer["columns"].append(entry)
-        if (body.get("settings") or {}).get("loras") and len({c["type"] for c in columns}) > 1:
-            answer["notes"].append("The LoRAs from %s go to every checkpoint, also to another type, where they usually do "
-                                   "nothing or harm." % _whose_settings(body))
+        types = sorted({c["type"] for c in columns})
+        loras = len((body.get("settings") or {}).get("loras") or [])
+        if loras and len(types) > 1:
+            answer["warnings"].append("%s to every checkpoint, also to another type (you ticked %s). A LoRA made for one type "
+                                      "usually does nothing or harm on another." % (
+                                          "The LoRA from %s goes" % _whose_settings(body) if loras == 1 else "The %d LoRAs from %s go" % (loras, _whose_settings(body)),
+                                          " and ".join([", ".join(types[:-1]), types[-1]])))
+        made = [c for c in columns if not c["na"]]
+        if body.get("blind", True) and len({max(1, len(c["cfgs"])) for c in made}) > 1:
+            answer["warnings"].append("The types do not have the same number of CFG steps. The places that stay empty then show which "
+                                      "letters have fewer steps, so this is not fully blind. The same number of steps for every type solves that.")
     return answer
 
 
@@ -4198,7 +4317,7 @@ def _compare_shared(plan, at):
     """What all images of one row have in common, for a picture of a blind comparison that is dropped back in: the fields the
     comparison was started with and the row's own prompt, seed and CFG, without anything a column set (a type's quality
     tags, sampler, steps or size would give the column away)."""
-    job = _compare_job(plan["o"], {"set": {}, "prompts": plan["prompts"]}, at, plan["own_frame"])
+    job = _compare_job(plan["o"], {"set": {}, "prompts": plan["prompts"]}, at, plan["own_frame"])     # no CFG step: that is a column's
     label, tests = plan["prompts"][at["prompt"]][0], dict(COMPARE_TESTS)
     if plan["mode"] and label in tests:
         job["positive"] = tests[label][len(COMPARE_TEST_HEAD):]
@@ -4264,18 +4383,21 @@ def ui_gen_compare(body):
     seeds = [base + i for i in range(count)]
     w0, h0, tests = int(o["width"]), int(o["height"]), dict(COMPARE_TESTS)
     rows = []
-    for values in itertools.product(*(vs for _name, vs in _compare_axes(prompts, seeds, cfgs))):
-        at = dict(zip([name for name, _vs in _compare_axes(prompts, seeds, cfgs)], values))
+    axes_used = _compare_axes(prompts, seeds, cfgs, plan["steps"])
+    for values in itertools.product(*(vs for _name, vs in axes_used)):
+        at = dict(zip([name for name, _vs in axes_used], values))
         label = prompts[at["prompt"]][0]
         # 0.96.0: a test prompt in the frame it was written for, when asked; never the screen's or an own prompt
         size = _test_size(label, w0, h0, own_frame) if label in tests else (w0, h0)
         row = {"key": "/".join("%g" % v if name == "cfg" else str(v) for name, v in at.items()), "label": label,
                "seed": at["seed"],
                # the size the row's images are made at (Scale included), and whether it is the test's own frame; with
-               # "Each with its own settings" only the frame, as a size of its own would give a column away
+               # a size per type only the frame, as a size of its own would give a column away
                "size": list(gen_size(dict(o, width=size[0], height=size[1])))}
         if "cfg" in at:
             row["cfg"] = at["cfg"]
+        if "step" in at:                     # only its number: the value is each type's own, so it would give a column away
+            row["step"] = at["step"]
         if size != (w0, h0):
             row["own_frame"] = True
         rows.append((at, row))
@@ -4298,13 +4420,20 @@ def ui_gen_compare(body):
     if blind:       # 1.3.0: made in the order of the letters, so neither the order in which the columns fill nor the
         columns.sort(key=lambda c: _compare_order(c["code"], False))      # number in a file name says which is which
     names = {c["code"]: c["name"] for c in columns}
+    stepped = any(c.get("cfgs") for c in columns)
     run = secrets.token_hex(4)
     with _gen_lock:
-        before = dict(_compare)
+        before, last_took = dict(_compare), _gen.get("last_duration")
         _gen.update(error=None, value=0, max=0)
         _compare.clear()
         _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=[row for _at, row in rows],
-                        picks={}, what=what, names=names, axes=axes, flaws={}, mode=plan["mode"], cfg=cfgs, failed=[], judge=judge,
+                        picks={}, what=what, names=names, axes=axes, flaws={}, mode=plan["mode"], cfg=bool(cfgs) or plan["steps"] > 1, failed=[], judge=judge,
+                        # 1.5.0: the places without an image (a type with fewer CFG steps), and per image its CFG, told once
+                        # the names are shown. took: how long its images took; until the names are shown only their mean is told
+                        empty=["%s|%s" % (row["key"], c["code"]) for at, row in rows for c in columns if not _compare_has(c, at)],
+                        cfgs={"%s|%s" % (row["key"], c["code"]): float(_compare_job(o, c, at, own_frame)["cfg"])
+                              for at, row in rows for c in columns if _compare_has(c, at)} if stepped else {},
+                        took=[], took_before=last_took,
                         # a checkpoint that is not made has no images, so its name and the reason give nothing away
                         na=[{"name": c["name"], "reason": c["na"]} for c in plan["na"]], to_send=total, stop=False,
                         shared={row["key"]: _compare_shared(plan, at) for at, row in rows},     # in memory only, as "sent"
@@ -4317,6 +4446,8 @@ def ui_gen_compare(body):
     try:
         for column in columns:
             for at, row in rows:
+                if not _compare_has(column, at):
+                    continue
                 with _gen_lock:
                     stopped = _compare.get("run") != run or _compare["stop"]
                 if stopped:
@@ -4355,7 +4486,8 @@ def ui_gen_compare(body):
         print("Generate: %d test prompt(s) in their own frame, at %dx%d instead of %dx%d (before Scale)."
               % (len(turned), h0, w0, w0, h0))
     over = "over %d prompt(s) and %d seed(s)%s: %d job(s) sent to ComfyUI" % (
-        len(prompts), count, " and %d CFG value(s)" % len(cfgs) if cfgs else "", n)
+        len(prompts), count, " and %d CFG value(s)" % len(cfgs) if cfgs else
+        " and up to %d CFG steps per type" % plan["steps"] if plan["steps"] > 1 else "", n)
     if what == "both":
         print("Generate: comparing %d checkpoints x %d text encoders %s%s."
               % (len(plan["cks"]), len(plan["tes"]), over, " (blind)" if blind else ""))
@@ -4426,6 +4558,10 @@ def ui_gen_compare_pick(body):
         if letter is None:
             _compare["picks"].pop(row, None)
         elif letter in _compare["names"]:
+            if "%s|%s" % (row, letter) in _compare["empty"]:
+                raise UiError("There is no image in that place.")
+            if len(_compare["names"]) - sum(1 for k in _compare["empty"] if k.split("|")[0] == row) < 2:
+                raise UiError("This row has only one image, so there is nothing to choose from.")
             _compare["picks"][row] = letter
         else:
             raise UiError("Unknown letter.")
@@ -4495,10 +4631,32 @@ def ui_gen_compare_flaw(body):
         return {"flaws": {k: [list(p) for p in v] for k, v in flaws.items()}}
 
 
+def _compare_hidden():
+    """Is the latest comparison one of checkpoints whose names are hidden? (With _gen_lock held.)"""
+    return bool(_compare) and not _compare["revealed"] and _compare.get("what") == "checkpoints"
+
+
+def ui_compare_ticker():
+    """1.5.0: the ticker of the comparison's page. While the names of checkpoints are hidden it gets a percentage only: the
+    number of steps, the speed (CFG 1 is about twice as fast), the time and the memory in use can all give a column away."""
+    st = ui_gen_status()
+    with _gen_lock:
+        hidden = _compare_hidden()
+    keep = {k: st[k] for k in ("running", "attention", "gpu", "value", "max", "rate", "eta", "elapsed", "last_duration")}
+    if hidden:
+        keep.update(gpu={"name": (st["gpu"] or {}).get("name")} if st["gpu"] else None, rate=None, eta=None, elapsed=None, last_duration=None,
+                    value=round(100 * st["value"] / st["max"]) if st["max"] else 0, max=100 if st["max"] else 0)
+    return dict(keep, hidden=hidden)
+
+
 def ui_gen_compare_estimate():
     """For the guess before a comparison: seconds of the last image, and the instance's price per hour."""
     with _gen_lock:
         seconds = _gen.get("last_duration")
+        if _compare_hidden():      # 1.5.0: the time of one image could give its column away: the mean, once all are in
+            busy = any((_gen["cmp"].get(pid) or {}).get("run") == _compare["run"] for pid in _gen["ours"])
+            took = _compare["took"]
+            seconds = round(sum(took) / len(took), 1) if took and not busy else _compare["took_before"]
     price = None
     iid = _tunnel["instance"]
     if iid:
@@ -4680,7 +4838,8 @@ def _compare_public():
             "axes": dict(c["axes"]) if c["revealed"] and c.get("axes") else None,
             # 1.3.0: how many images are in, "best" or "same", whether CFG is stepped, what was not made and why
             "made": sum(1 for r in _gen["results"] if (r.get("cmp") or {}).get("run") == run),
-            "judge": c.get("judge") or "", "mode": c.get("mode"), "cfg": bool(c.get("cfg")), "na": [dict(x) for x in c.get("na") or []],
+            "judge": c.get("judge") or "", "mode": c.get("mode"), "cfg": bool(c.get("cfg")),
+            "empty": list(c.get("empty") or []), "cfgs": dict(c["cfgs"]) if c["revealed"] and c.get("cfgs") else None, "na": [dict(x) for x in c.get("na") or []],
             "failed": list(c.get("failed") or [])}
 
 
@@ -4846,6 +5005,8 @@ def _on_ws_text(msg):
                 # progress after sampling restarted the clock, so "last image" said 0.8 s for 35 steps, and the
                 # comparison's cost estimate went by that)
                 _gen["last_duration"] = round(time.time() - sp.get("job_start", sp["start"]), 1)
+                if _compare and (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]:
+                    _compare["took"].append(_gen["last_duration"])
                 # a pass is (its steps, the steps that were timed, their seconds): the first step's message comes
                 # when it is done, so the clock starts there and that step is not counted in the speed
                 passes = list(sp.get("passes") or []) + [(sp.get("last_value", 0), sp.get("last_value", 0)
@@ -8275,6 +8436,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare-hide": lambda b: ui_gen_compare_hide(),
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-compare-plan": ui_gen_compare_plan,
+    "gen-compare-types": ui_gen_compare_types,
     "gen-compare-stop": lambda b: ui_gen_compare_stop(),
     "gen-compare-sent": ui_gen_compare_sent,
     "gen-saveway": lambda b: ui_gen_saveway(b),
@@ -8485,6 +8647,8 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._json(ui_gen_options)
         if route == "/api/gen/status":
             return self._json(ui_gen_status)
+        if route == "/api/gen/compare-ticker":
+            return self._json(ui_compare_ticker)
         if route == "/api/gen/compare":
             return self._json(ui_compare_state)
         if route == "/api/gen/preview":

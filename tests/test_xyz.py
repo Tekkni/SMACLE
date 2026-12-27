@@ -1,6 +1,6 @@
-"""The comparison over all checkpoints (1.3.0): types with their own text encoder and VAE, "Each with its own settings" and
-"Same for all", CFG in steps, quality tags per type (rule 5), blind, the number of images, Stop, a picture dropped on the
-page, the ticker, and the view of the result (1.4.0). ComfyUI is a fake here; no instance,
+"""The comparison over all checkpoints (1.3.0): types with their own text encoder and VAE, settings and CFG in steps per type
+(1.5.0; requests without them, "best" and "same", still work), quality tags per type (rule 5), blind, the number of images, Stop,
+a picture dropped on the page, the ticker, and the view of the result (1.4.0). ComfyUI is a fake here; no instance,
 no internet. With Playwright and Chromium installed the page is also opened in a headless browser."""
 import base64
 import builtins
@@ -310,8 +310,9 @@ check((sm.ui_gen_status()["compare"] or {}).get("failed") == ["0/100|A"], "an im
 # 10. The pages ------------------------------------------------------------------------------------------------------------------------------
 C, GP = sm.COMPARE_PAGE, sm.GEN_PAGE
 script = C[C.index("// ---- Setting up"):C.index("// ---- The result")] if "// ---- Setting up" in C else ""
-check(script and [m for m in re.findall(r"(\w+)\.innerHTML", script)] == ["d", "d"] and "localStorage" not in script and "sessionStorage" not in script,
-      "rule 11: setting up puts outside names on the page as text only, and remembers nothing")
+check(script and [m for m in re.findall(r"(\w+)\.innerHTML", script)] == ["d", "d"] and re.findall(r"localStorage\.(\w+)\(([^)]*)\)", script) == [("getItem", "key"), ("setItem", 'key, "1"')]
+      and 'key = "smacle-tip-" + id' in script and "sessionStorage" not in script,
+      "rule 11: setting up puts outside names on the page as text only, and remembers nothing but which tips were read")
 check("max-width:1800px" not in C and "loading: \"lazy\"" in C and "SHEET_SIDE" in C, "the page uses the whole width; images load when they are needed; the sheet knows a browser's limits")
 
 
@@ -408,8 +409,7 @@ check(all(isinstance(a, dict) and not a["blind"] for a in open_now.values()) and
 sm.ui_gen_compare_hide()
 check(paths and dropped(next(iter(paths.values())).read_bytes()).get("blind") is True if isinstance(dropped(drop_png), dict) else False, "hidden again: only the shared ones again")
 check(SECRET not in json.dumps([safe(sm.ui_compare_state), sm.ui_gen_status()]), "none of it is in what the pages poll")
-check("Each at its best" not in C + GP + json.dumps(sm.COMPARE_MODES) and "<b>Each with its own settings.</b> Your saved ones first" in C,
-      "the name says what it does: \"Each with its own settings\"")
+check("Each at its best" not in C + GP and "cmp-mode" not in C and "Same for all.</b>" not in C and 'id="give-all"' in C, "no choice of a mode any more: one button gives every type the same settings")
 check(C.count("setTimeout(tick,") == 1 and len(re.findall(r"(?<!function )\btick\(\);", C)) == 1 and C.count('id="ticker"') == 1,
       "the ticker has one loop, started once")
 
@@ -418,8 +418,7 @@ def function(page, name):
     return found.group(0) if found else None
 
 
-ticker = (function(C, "drawTicker") or "").replace("st, hideSteps", "st").replace('hideSteps ? Math.round(100 * st.value / st.max) + "%" : ', "")
-check(all(function(C, n) and function(C, n) == function(GP, n) for n in ("pngTexts", "dropKind", "fmtTime")) and ticker == function(GP, "drawTicker"),
+check(all(function(C, n) and function(C, n) == function(GP, n) for n in ("pngTexts", "dropKind", "fmtTime", "drawTicker")),
       "the ticker and the reading of a PNG are the same code on both pages")
 
 try:
@@ -433,6 +432,13 @@ DROP = """([name, type, data, target]) => { const dt = new DataTransfer();
   if (type === 'link') dt.setData('text/uri-list', data); else dt.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, { type }));
   const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }), drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true });
   const at = document.querySelector(target || 'main'); at.dispatchEvent(over); at.dispatchEvent(drop); return [over.defaultPrevented, drop.defaultPrevented]; }"""
+
+def steps_on(page, name, start, end, step):
+    """CFG in steps for one type, on the page."""
+    page.evaluate("([n, a, b, c]) => { const g = boxes.groups[n]; if (!g) return; g.cfgOn.click(); [['from', a], ['to', b], ['step', c]].forEach(([k, v]) => { const e = g['cfg_' + k]; e.value = v; e.dispatchEvent(new Event('input')); }); }",
+                  [name, start, end, step])
+
+
 SHOTS = os.environ.get("XYZ_SHOTS")           # a folder for screenshots, to look at the page
 
 
@@ -441,7 +447,7 @@ def drop_steps(page, gen, seen, root):
     before this one is there, blind again."""
     shot = lambda name: page.screenshot(path=os.path.join(SHOTS, name), full_page=True) if SHOTS else None
     b64 = lambda data: base64.b64encode(data).decode()
-    text = lambda: page.inner_text("#from-gen") + "\n" + page.inner_text("#gen-line") + "\n" + page.inner_text("#mode-box") + "\n" + page.inner_text("#take-gen")
+    text = lambda: page.inner_text("#from-gen") + "\n" + page.inner_text("#gen-line") + "\n" + page.text_content("#types-tip") + "\n" + page.inner_text("#take-gen")
     gen.evaluate("addLora('generate-only.safetensors', 1)")
     gen.dispatch_event("#steps", "change")
     page.evaluate("byId('setup').open = true")
@@ -511,7 +517,7 @@ def drop_steps(page, gen, seen, root):
     page.wait_for_selector("#ticker b", state="attached")
     seen["idle"] = page.inner_text("#ticker")
     polls = []
-    page.on("request", lambda r: polls.append(r.url) if r.url.endswith("/api/gen/status") else None)
+    page.on("request", lambda r: polls.append(r.url) if r.url.endswith("/api/gen/compare-ticker") else None)
     sm._gpu_info, sm._attention = lambda: {"name": "RTX <b>", "total": 24 << 30, "free": 12 << 30}, lambda: "sage"
     with sm._gen_lock:
         sm._gen.update(ours=["x"], value=11, max=44, speed={"pid": "x", "rate": 3.0, "start": sm.time.time()})
@@ -547,8 +553,146 @@ judged_on("private judge words")
 check(not any("private judge" in x for x in said) and "private judge" not in json.dumps(sm.load_settings()), "it is not logged and not kept on disk")
 grid = C[C.index("// ---- The result"):C.index("// 0.92.0 (the author): the full-size view")]
 check("innerHTML" not in grid.replace('document.getElementById("legend").innerHTML', ""), "rule 11: names reach the grid and the tally as text only")
-check(all(x in C for x in ('try { kept = localStorage.getItem(key); } catch (e) {}', 'try { localStorage.setItem(key, view); } catch (e) {}')) and C.count("localStorage") == 2,
+check(all(x in C for x in ('try { kept = localStorage.getItem(key); } catch (e) {}', 'try { localStorage.setItem(key, view); } catch (e) {}')) and C.count("localStorage") == 4,
       "only the choice of view is remembered, and a browser that refuses that is no problem")
+
+# 14. Settings per type (1.5.0): what stands in a type's boxes on the page is what is sent ----------------------------------------------------
+sm.set_settings(model_info=dict(known))
+KEYS = ("sampler", "scheduler", "steps", "cfg", "clip_skip")
+types = getattr(sm, "compare_types", lambda names: {})(ALL)
+check(types.get("Anima", {}).get("saved") == {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1} and types["Anima"]["size"] == ["1024", "1024"]
+      and types["Anima"]["turbo"]["steps"] == 10 and types["Illustrious"]["saved"] is None and types["Illustrious"]["start"]["name"] == "Euler a, normal"
+      and types["Unknown"] == {"saved": None, "size": None, "start": None, "turbo": None}, "the page gets per type what is saved and SMACLE's starting settings: %r" % (types.get("Anima"),))
+
+
+def type_box(values=("euler", "normal", "12", "3.25", "1"), **more):
+    return dict({"settings": dict(zip(KEYS, values)), "from": "start"}, **more)
+
+
+def typed(anima=None, ill=None, odd=None):
+    return {"Anima": dict(PARTS["Anima"], **(anima or type_box())), "Illustrious": ill or type_box(("dpmpp_2m", "karras", "28", "5", "2")),
+            "Unknown": odd or type_box(("euler_ancestral", "simple", "9", "8", "1"), **{"from": "screen"})}
+
+
+G, a = run(checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], groups=typed())
+got = {n: ks(g[0])[:4] for n, g in G.items()}
+check(got == {ANIMA[0]: got.get(ANIMA[0]), ANIMA[1]: ("euler", "normal", 12, 3.25), ILL: ("dpmpp_2m", "karras", 28, 5.0), ODD: ("euler_ancestral", "simple", 9, 8.0)}
+      and G[ILL][0]["2"]["inputs"]["stop_at_clip_layer"] == -2, "every checkpoint gets what stands in the boxes of its type: %r" % (got,))
+check(got.get(ANIMA[0]) == ("euler", "normal", 44, 3.5), "one with its own saved settings keeps them (its beta57 is not here, so the type's box is used): %r" % (got.get(ANIMA[0]),))
+G, a = run(checkpoints=[ANIMA[0], ANIMA[1], "anima-turbo.safetensors"], groups=typed(type_box(own=False, turbo=False, size=False)))
+check({ks(g[0]) for g in G.values()} == {("euler", "normal", 12, 3.25, 832, 1216)}, "with its ticks off all of a type get its boxes, and Generate's size: %r" % ({ks(g[0]) for g in G.values()},))
+G, a = run(checkpoints=[ANIMA[1], "anima-turbo.safetensors"], groups=typed(type_box(turbo=True)))
+got = {n: ks(g[0]) for n, g in G.items()}
+check(got == {ANIMA[1]: ("euler", "normal", 12, 3.25, 848, 1232), "anima-turbo.safetensors": ("er_sde", "normal", 10, 1.0, 848, 1232)}, "the turbo tick: only the turbo file gets those; the size saved for the type is used: %r" % (got,))
+
+
+def plan_of(**body):
+    return action("gen-compare-plan", dict({"settings": O, "what": "checkpoints", "seeds": 1, "mode": "best"}, **body))
+
+
+plan = plan_of(checkpoints=[ANIMA[0], ANIMA[1], "anima-turbo.safetensors", ILL, ODD], groups=typed(type_box(edited=["steps", "cfg"], turbo=True), type_box(**{"from": "generate"})))
+cols = {c["name"]: c for c in plan["columns"]} if isinstance(plan, dict) else {}
+check(cols and "this model" in cols[ANIMA[0]]["source"] and cols[ANIMA[1]]["source"] == "SMACLE's starting settings for Anima, with your own steps and CFG" and "turbo starting" in cols["anima-turbo.safetensors"]["source"]
+      and "given to every type" in cols[ILL]["source"] and "nothing saved" in cols[ODD]["source"], "each one's line says what it gets and why: %r" % ([c["source"] for c in cols.values()],))
+ok = bool(cols)
+G, a = run(checkpoints=list(cols), groups=typed(type_box(edited=["steps", "cfg"], turbo=True), type_box(**{"from": "generate"})))
+for n, c in cols.items():
+    line, k = dict(c["lines"]), ks(G[n][0])
+    ok = ok and [line["Sampler and scheduler"], line["Steps"], float(line["CFG"]), line["Size"]] == ["%s, %s" % k[:2], str(k[2]), k[3], "%d x %d" % k[4:]]
+check(ok, "what is shown is what is sent, for every checkpoint")
+plan = plan_of(checkpoints=[ANIMA[1], ILL], groups=typed(None, type_box(("", "karras", "20", "5", "1"))))
+check(isinstance(plan, dict) and [c["na"] for c in plan["columns"]] == [None, "choose a sampler for Illustrious"] and plan["total"] == 1, "an empty choice is said, never guessed: %r" % ([c["na"] for c in plan["columns"]],))
+plan = plan_of(checkpoints=[ANIMA[1], ILL], groups=typed(None, type_box(("euler", "karras", "", "5", "1"))))
+check("must be numbers" in str(plan["columns"][1]["na"]), "and so is an empty number")
+
+# Save for this type: the same place as Generate's; a size and Scale saved earlier stay
+kept = sm.load_settings()
+sm.set_settings(checkpoint_presets={"types": {"Anima": {"values": {"sampler": "euler", "steps": "5", "width": "1024", "height": "1536", "scale": "1.25", "positive": "kept words"}}}, "models": {}})
+MINE = dict(zip(KEYS, ("er_sde", "karras", "31", "4.2", "1")))
+save = lambda **more: action("preset-save", dict({"scope": "type", "key": "Anima", "values": MINE, "merge": True}, **more))
+saved = save()["types"]["Anima"]["values"]
+check(saved == dict(MINE, width="1024", height="1536", scale="1.25", positive="kept words"), "Save for this type changes its five settings; a saved size and Scale stay: %r" % sorted(saved))
+check("positive" not in save(forget_prompt=True)["types"]["Anima"]["values"], "with \"Forget my prompts\" a prompt kept there earlier is not written again (rule 5)")
+action("preset-save", {"scope": "type", "key": "Illustrious", "values": MINE, "merge": True})
+G, a = run(checkpoints=[ANIMA[1], ILL], mode="best")
+got = {n: ks(g[0]) for n, g in G.items()}
+check(got.get(ILL) == ("er_sde", "karras", 31, 4.2, 832, 1216) and got.get(ANIMA[1], (0,) * 6)[4:] != (832, 1216) and safe(lambda: sm.compare_types([ILL])["Illustrious"]["size"]) is None,
+      "an entry without a size works: then it is Generate's: %r" % (got,))
+sm.save_settings(kept)
+
+# CFG in steps per type: a row is a step; a type with fewer steps has no image in the later rows
+three, two = {"from": 3, "to": 4, "step": 0.5}, {"from": 6, "to": 7, "step": 1}
+STEPS = typed(type_box(cfg=three), type_box(("dpmpp_2m", "karras", "28", "5", "2"), cfg=two))
+HIRES = dict(O, hires_passes=1, hires=[{"upscaler": "", "factor": 1.25, "denoise": 0.3, "steps": "", "cfg": "9"}])
+G, a = run(HIRES, checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], groups=STEPS, seeds=2)
+got = {n: [g["6"]["inputs"]["cfg"] for g in gs] for n, gs in G.items()}
+check(got == {ANIMA[0]: [3, 3.5, 4] * 2, ANIMA[1]: [3, 3.5, 4] * 2, ILL: [6, 7] * 2, ODD: [8] * 2} and isinstance(a, dict) and a["queued"] == 18,
+      "each type its own CFG values, 3, 2 and one: 18 real images, no double ones: %r" % (got,))
+check(G and all(g["106"]["inputs"]["cfg"] == g["6"]["inputs"]["cfg"] for g in G[ANIMA[1]] + G[ILL]) and G[ODD][0]["106"]["inputs"]["cfg"] == 9, "a hires pass follows the step; without steps it keeps its own CFG")
+st = sm.ui_gen_status()["compare"]
+code = {n: l for l, n in sm._compare["names"].items()}
+check([(r["seed"], r.get("step")) for r in st["rows"]] == [(s, i) for s in (100, 101) for i in (1, 2, 3)] and st["total"] == 18
+      and set(st.get("empty") or []) == {"0/%d/3|%s" % (s, code[ILL]) for s in (100, 101)} | {"0/%d/%d|%s" % (s, i, code[ODD]) for s in (100, 101) for i in (2, 3)},
+      "the rows are prompt x seed x step number, and the empty places are told: %r" % (st.get("empty"),))
+hidden = json.dumps([safe(sm.ui_compare_state), sm.ui_gen_status()["compare"], safe(lambda: sm.ui_compare_ticker())])
+check('"cfgs": null' in hidden and '"cfg": 3' not in hidden and not re.search(r"\b(3\.5|3\.25|4\.0|6\.0|7\.0|8\.0)\b", hidden) and not any(x in hidden for x in ANIMA + [ILL, ODD, "Illustrious", "Anima", "er_sde", "dpmpp"]),
+      "blind: no CFG value, name, type or setting in what the page is told")
+row3 = "0/100/3"
+check("no image in that place" in str(action("gen-compare-pick", {"row": row3, "letter": code[ILL]})) and isinstance(action("gen-compare-pick", {"row": row3, "letter": code[ANIMA[1]]}), dict),
+      "an empty place cannot be picked; one of the others can")
+sm.ui_gen_compare_reveal()
+own = sm.ui_gen_status()["compare"].get("cfgs") or {}
+check(own.get("0/100/2|" + code[ILL]) == 7 and own.get("0/101/3|" + code[ANIMA[1]]) == 4 and own.get("0/100/1|" + code[ODD]) == 8 and len(own) == 18, "with the names shown every image has its own CFG")
+check(dict(dict(action("gen-compare-sent", {"letter": code[ILL]})).get("lines") or [["CFG", ""]])["CFG"] == "6, 7", "and What was sent lists a column's values")
+G, a = run(checkpoints=[ANIMA[1], ILL], groups=typed(type_box(cfg=three)))
+one = next(l for l, n in sm._compare["names"].items() if n == ANIMA[1])
+check("only one image" in str(action("gen-compare-pick", {"row": row3, "letter": one})), "a row with one image has nothing to choose from")
+bad = plan_of(checkpoints=[ANIMA[1], ILL], groups=typed(type_box(cfg={"from": 1, "to": 30, "step": 1})))
+check("CFG in steps for Anima" in str(bad["problem"]) and "at most 10" in str(bad["problem"]), "too many steps: refused, with the type: %r" % (bad["problem"],))
+G, a = run(checkpoints=[ANIMA[1], ILL], groups=typed(type_box(cfg={"from": 3, "to": 3, "step": 1})))
+check([g["6"]["inputs"]["cfg"] for g in G.get(ANIMA[1], [])] == [3] and "step" not in sm.ui_gen_status()["compare"]["rows"][0], "one single value is used too, without rows for it")
+plan = plan_of(checkpoints=many[:60] + [ANIMA[1]], groups=typed(type_box(cfg={"from": 1, "to": 10, "step": 1})))
+check(plan["total"] == 70 and not plan["problem"], "the limits count real images only: 60 + 1 x 10 = %r" % plan["total"])
+plan = plan_of(checkpoints=many[:60] + ANIMA[1:3], groups=typed(type_box(cfg={"from": 1, "to": 10, "step": 1})), seeds=3)
+check("at most 200" in str(plan["problem"]), "and refuse above 200")
+plan = plan_of(checkpoints=[ANIMA[1], ILL], groups=STEPS)
+check("not fully blind" in " ".join(plan.get("warnings", "?")) and not plan_of(checkpoints=[ANIMA[1], ILL], groups=STEPS, blind=False).get("warnings", "?")
+      and not plan_of(checkpoints=ANIMA[1:3], groups=STEPS).get("warnings", "?"), "unequal numbers of steps in a blind comparison: it says that the empty places tell something")
+# LoRAs
+LORA = dict(O, loras=[{"name": "detail.safetensors", "weight": 1}])
+plan = plan_of(settings=LORA, checkpoints=[ANIMA[1], ILL], groups=typed())
+check("The LoRA from SMACLE Generate goes to every checkpoint, also to another type (you ticked Anima and Illustrious)" in " ".join(plan.get("warnings", "?")), "a LoRA over more than one type is said plainly: %r" % (plan.get("warnings", "?"),))
+check(not plan_of(settings=LORA, checkpoints=ANIMA[1:3], groups=typed()).get("warnings", "?") and not plan_of(checkpoints=[ANIMA[1], ILL], groups=typed()).get("warnings", "?"), "one type, or no LoRA: nothing is said")
+# the ticker of this page
+sm._gpu_info = lambda: {"name": "RTX", "total": 24 << 30, "free": 12 << 30}
+G, a = run(checkpoints=[ANIMA[1], ILL], groups=typed())
+with sm._gen_lock:
+    sm._gen.update(value=7, max=28, last_duration=44.4, speed={"pid": sent[0][0], "rate": 3.0, "start": sm.time.time()})
+tick = safe(lambda: sm.ui_compare_ticker())
+check(isinstance(tick, dict) and tick["hidden"] and (tick["value"], tick["max"]) == (25, 100) and tick["gpu"] == {"name": "RTX"} and not any(tick[k] for k in ("rate", "eta", "elapsed", "last_duration")),
+      "blind: the page's ticker gets a percentage, no steps, speed, time or memory: %r" % (tick,))
+check(plan_of(checkpoints=[ANIMA[1], ILL], groups=typed())["seconds"] != 44.4, "and the guess for the next comparison does not use the time of one hidden image")
+sm.ui_gen_compare_reveal()
+tick = safe(lambda: sm.ui_compare_ticker())
+check(isinstance(tick, dict) and tick["max"] == 28, "with the names shown it gets everything")
+sm._gpu_info = lambda: None
+with sm._gen_lock:
+    sm._gen.update(ours=[], value=0, max=0, speed=None, last_duration=None)
+
+# The author's own kind of picture: an Anima checkpoint, hires fix with its own steps and upscaler, and a final upscaler
+FULL = dict(O, model="DaSiWa-ANIMA_v2.safetensors", text_encoder="anima_te.safetensors", te_type="cosmos", vae="qwen_image_sharp.safetensors", sampler="res_multistep", scheduler="beta57", steps=24,
+            cfg=3.5, clip_skip=1, width=832, height=1216, scale=1, seed=77, hires_passes=1, hires=[{"upscaler": "2x-AnimeSharpV4_RCAN.safetensors", "factor": 1.5, "denoise": 0.3, "steps": "5", "cfg": ""}],
+            upscaler="4x-final.pth", loras=[{"name": "detail.safetensors", "weight": 0.8}])
+real_lists = dict(samplers=SAMPLERS + ["res_multistep"], schedulers=SCHEDULERS + ["beta57"], loras=["detail.safetensors"], upscalers=["2x-AnimeSharpV4_RCAN.safetensors", "4x-final.pth"])
+data = picture(sm.build_graph(FULL, 77, "SMACLE"))
+chunk = data[8 + 25:]                                 # after the signature and IHDR
+length = int.from_bytes(chunk[:4], "big")
+got = action("gen-compare-import", {"chunks": [{"type": chunk[4:8].decode(), "data": base64.b64encode(chunk[8:8 + length]).decode()}], "size": len(data), "choices": real_lists})
+f = got["fields"] if isinstance(got, dict) else {}
+check([f.get(k) for k in ("sampler", "scheduler", "steps", "cfg", "width", "height", "seed", "upscaler", "hires_passes")] == ["res_multistep", "beta57", 24, 3.5, 832, 1216, 77, "4x-final.pth", 1]
+      and f["hires"][0] == {"upscaler": "2x-AnimeSharpV4_RCAN.safetensors", "factor": 1.5, "denoise": 0.3, "steps": 5, "cfg": ""} and got["loras"] == [{"name": "detail.safetensors", "weight": 0.8}]
+      and not got["notes"] and set(got["kept"]) <= {"CLIP skip"}, "a picture with hires fix and a final upscaler imports whole: %r" % (got,))
+
 
 WIDTHS = """() => [...document.querySelectorAll('#grid img')].map(i => { const b = i.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; })"""
 FITS = """() => { const head = document.querySelector('#grid tr').getBoundingClientRect().height;
@@ -706,6 +850,169 @@ def view_steps(context, root, seen):
     page.close()
 
 
+def group_steps(browser, root, seen):
+    """In the browser (1.5.0): a type's own settings in its block, the tips, the drop zone, and CFG in steps in the result."""
+    context = browser.new_context(viewport={"width": 1920, "height": 1080}, color_scheme="dark")
+    context.add_init_script("window.hacked = window.hacked || 0")
+    page, gen, errors = context.new_page(), context.new_page(), []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    gen.on("pageerror", lambda e: errors.append(str(e)))
+    shot = lambda name, full=True: page.screenshot(path=os.path.join(SHOTS, name), full_page=full) if SHOTS else None
+    gen.goto(root + "/generate")
+    gen.wait_for_function("document.getElementById('steps').value === '21'")
+    page.goto(root + "/compare")
+    page.wait_for_function("boxes.groups && boxes.groups.Anima && screenLive")
+    page.bring_to_front()
+    BOX = "t => ['sampler', 'scheduler', 'steps', 'cfg', 'clip_skip'].map(k => boxes.groups[t].sets[k].value)"
+    box = lambda t: page.evaluate(BOX, t)
+    says = lambda t: page.evaluate("t => boxes.groups[t].source.textContent", t)
+    ticked = lambda t: page.evaluate("t => ['own', 'turbo', 'size'].map(k => { const b = boxes.groups[t][k]; return b.closest('label').style.display === 'none' ? null : b.checked; })", t)
+    change = lambda t, k, v: page.evaluate("([t, k, v]) => { const e = boxes.groups[t].sets[k]; e.value = v; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input')); }", [t, k, v])
+    press = lambda t, text: page.evaluate("([t, x]) => [...boxes.groups[t].box.querySelectorAll('button')].find(b => b.textContent === x).click()", [t, text])
+    tick = lambda *names: [page.evaluate("n => [...document.querySelectorAll('#cmp-list input[data-kind]')].find(i => i.value === n).click()", n) for n in names]
+    planned = lambda: page.wait_for_function("!!plan", timeout=9000)
+
+    def step(name, fn):
+        try:
+            seen[name] = fn()
+        except Exception as err:
+            seen[name] = "stopped: " + str(err).split("\n")[0]
+
+    step("prefill", lambda: {t: [box(t), says(t), ticked(t)] for t in ("Anima", "Illustrious", "Unknown")})
+    tick(ANIMA[0], ANIMA[1], "anima-turbo.safetensors", ILL)
+    page.evaluate("['Anima', 'Illustrious'].forEach(t => { boxes.groups[t].box.open = true; })")
+    planned()
+    page.wait_for_function("!!state")
+    page.evaluate("byId('setup').open = true")
+    step("tips", lambda: page.evaluate("[...document.querySelectorAll('.hint.tip')].map(x => x.id)"))
+    shot("setup_tips_dark.png")
+    page.emulate_media(color_scheme="light")
+    page.wait_for_timeout(200)
+    shot("setup_tips_light.png")
+    page.emulate_media(color_scheme="dark")
+    # what is shown is what goes along with Start
+    step("same", lambda: page.evaluate("() => { const b = setupBody(); return Object.keys(b.groups).every(t => Object.entries(b.groups[t].settings).every(([k, v]) => boxes.groups[t].sets[k].value === v)); }"))
+    # edited boxes stay, the others follow
+    change("Unknown", "steps", "13")
+    change("Illustrious", "cfg", "6.5")
+    gen.fill("#steps", "19")
+    gen.select_option("#sampler", "euler")
+    gen.dispatch_event("#steps", "change")
+    page.wait_for_function("String(genSet.steps) === '19' && genSet.sampler === 'euler'")
+    step("follow", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), says("Unknown")])
+    page.evaluate(DROP, ["mine.png", "image/png", base64.b64encode(drop_png).decode(), "#drop-zone"])
+    page.wait_for_function("!!fromImage")
+    planned()
+    step("dropped", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), page.inner_text("#drop-box"), page.inner_text("#give-all")])
+    shot("setup_dropped.png")
+    page.click("#give-all")
+    planned()
+    step("given", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), ticked("Anima"), says("Anima"), page.evaluate("Object.values(boxes.lines).map(l => l.textContent).filter(x => x)")])
+    page.click("#take-gen")
+    page.wait_for_function("!fromImage")
+    step("still given", lambda: box("Anima"))
+    [press(t, "Back to the starting values") for t in ("Anima", "Illustrious", "Unknown")]
+    step("back", lambda: [box("Anima"), box("Illustrious"), box("Unknown"), ticked("Anima"), page.evaluate("boxes.groups.Anima.undo.style.display")])
+    # Save for this type, and Generate hears it; Forget there comes back here
+    change("Illustrious", "steps", "27")
+    press("Illustrious", "Save for this type")
+    page.wait_for_function("boxes.groups.Illustrious.said.textContent.startsWith('Saved')")
+    step("saved", lambda: [box("Illustrious"), says("Illustrious"), page.evaluate("boxes.groups.Illustrious.said.textContent"), sm.checkpoint_presets()["types"]["Illustrious"]["values"],
+                           (gen.wait_for_function("opts.checkpoint_presets.types.Illustrious"), True)[-1]])
+    gen.evaluate("n => { document.getElementById('model').value = n; cpForget('type'); }", ILL)
+    page.wait_for_function("boxes.groups.Illustrious.source.textContent.includes('starting settings')")
+    step("forgotten", lambda: box("Illustrious"))
+    # one-time tips, and a browser that refuses to remember them
+    page.click("#types-tip .gotit")
+    step("tip read", lambda: [page.evaluate("[...document.querySelectorAll('.hint.tip')].map(x => x.id)"), page.is_visible("#types-tip")])
+    page.reload()
+    page.wait_for_function("boxes.groups && boxes.groups.Anima && screenLive")
+    step("tip kept", lambda: page.evaluate("[...document.querySelectorAll('.hint.tip')].map(x => x.id)"))
+    page.wait_for_function("!!state")
+    page.evaluate("byId('setup').open = true")
+    page.evaluate("Object.defineProperty(window, 'localStorage', { get() { throw new Error('refused'); } })")
+    page.click("#drop-zone .gotit")
+    step("tip refused", lambda: page.evaluate("document.querySelectorAll('.hint.tip').length"))
+    # a file over the page lights the drop zone
+    OVER = """() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'x.png', { type: 'image/png' })); document.querySelector('h1').dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      return [document.body.className.includes('dragging'), getComputedStyle(byId('drop-zone')).borderTopStyle]; }"""
+    step("lit", lambda: [page.evaluate(OVER), (page.wait_for_timeout(900), page.evaluate("document.body.className.includes('dragging')"))[-1]])
+    # CFG in steps with unequal numbers, blind
+    tick(ANIMA[1], ANIMA[2], ILL)
+    page.select_option("#cmp-seeds", "1")
+    gen.evaluate("addLora('detail.safetensors', 1)")
+    gen.dispatch_event("#steps", "change")
+    page.evaluate("['Anima', 'Illustrious'].forEach(t => { boxes.groups[t].box.open = true; })")
+    page.evaluate("boxes.groups.Anima.cfgOn.click()")
+    planned()
+    step("steps ticked", lambda: page.evaluate("[boxes.groups.Anima.cfgSaid.textContent, boxes.groups.Anima.sets.cfg.disabled, byId('cmp-estimate').textContent, byId('cmp-warnings').textContent]"))
+    page.evaluate("boxes.groups.Anima.cfgOn.click()")
+    steps_on(page, "Anima", 3.1, 4.3, 0.6)
+    steps_on(page, "Illustrious", 6.2, 7.2, 1)
+    page.wait_for_function("plan && plan.total === 8")
+    shot("setup_cfg_steps.png")
+    sm._gen["results"].clear()
+    page.click("#cmp-go")
+    page.wait_for_function("document.querySelectorAll('#grid .wait').length === 9")
+    deliver()
+    page.wait_for_function("document.querySelectorAll('#grid img').length === 8", timeout=9000)
+    page.wait_for_timeout(300)
+    PARTS_OF = "['#grid-card', '#tally', '#steps', '#progress', '#key', '#mode', '#ticker', '#reveal'].map(x => document.querySelector(x).outerHTML).join('') + (document.querySelector('.lightbox') || { outerHTML: '' }).outerHTML"
+    page.evaluate("() => { window.drawn = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (t, ...r) { window.drawn.push(String(t)); return f.call(this, t, ...r); }; }")
+
+    def sheet_words(name):
+        page.evaluate("window.drawn.length = 0")
+        with page.expect_download() as dl:
+            page.click("#save")
+        if SHOTS:
+            dl.value.save_as(os.path.join(SHOTS, name))
+        else:
+            dl.value.path()
+        return page.evaluate("window.drawn.join(' | ')")
+
+    page.evaluate("window.scrollTo(0, 0)")
+    shot("blind_steps.png")
+    page.click("#grid .full >> nth=0")
+    page.wait_for_timeout(300)
+    step("blind", lambda: page.evaluate(PARTS_OF))
+    page.keyboard.press("Escape")
+    step("blind sheet", lambda: sheet_words("sheet_blind_steps.png"))
+    step("empty", lambda: page.eval_on_selector_all("#grid .wait.none", "e => e.map(x => x.textContent)"))
+    step("rows", lambda: page.eval_on_selector_all("#grid td.seed", "e => e.map(x => x.innerText.replace(/\\n/g, ' '))"))
+    rows = [x["key"] for x in sm._compare["rows"]]
+    sm.ui_gen_compare_pick({"row": rows[0], "letter": "A"})
+    sm.ui_gen_compare_pick({"row": rows[1], "letter": "A"})
+    anima = next(l for l, n in sm._compare["names"].items() if n == ANIMA[1])
+    sm.ui_gen_compare_pick({"row": rows[2], "letter": anima})
+    page.wait_for_function("!byId('reveal').disabled", timeout=6000)
+    page.once("dialog", lambda d: d.accept())
+    page.click("#reveal")
+    page.wait_for_selector("#grid .cfgval")
+    step("shown", lambda: page.eval_on_selector_all("#grid .cfgval", "e => e.map(x => x.textContent)"))
+    page.evaluate("window.scrollTo(0, 0)")
+    shot("revealed_steps.png")
+    page.emulate_media(color_scheme="light")
+    page.wait_for_timeout(200)
+    shot("revealed_steps_light.png")
+    page.click("#grid img >> nth=0")
+    page.wait_for_timeout(300)
+    step("full caption", lambda: page.inner_text(".lightbox .cap"))
+    shot("fullsize_steps_light.png", False)
+    page.keyboard.press("Escape")
+    step("shown sheet", lambda: sheet_words("sheet_shown_steps.png"))
+    # a row that only one checkpoint reaches does not hold up the names
+    run(checkpoints=[ANIMA[1], ILL], groups=typed(type_box(cfg=three)))
+    sm._gen["results"].clear()
+    deliver()
+    page.reload()
+    page.wait_for_function("document.querySelectorAll('#grid img').length === 4", timeout=9000)
+    step("one row", lambda: page.inner_text("#reveal"))
+    page.click("#grid img >> nth=0")
+    step("one row picked", lambda: (page.wait_for_function("!byId('reveal').disabled", timeout=6000), page.inner_text("#tally"))[-1])
+    seen["errors"] = errors + ([] if not page.evaluate("window.hacked") else ["hacked"])
+    context.close()
+
+
 if sync_playwright and script:
     run(checkpoints=[])
     sm._gen["results"].clear()
@@ -743,13 +1050,16 @@ if sync_playwright and script:
             page.wait_for_function("plan && !plan.problem && plan.total === 17")
             heads = page.eval_on_selector_all(".grp > summary", "els => els.map(e => e.innerText.trim())")
             opened = page.eval_on_selector_all(".grp", "els => els.map(e => [e.querySelector('b').textContent, e.open])")
-            page.check("#cfg-on")
+            for box in page.query_selector_all(".grp"):
+                box.evaluate("b => { b.open = true; }")
+            for name in ("Anima", "Illustrious", "Flux.1 D", "Unknown"):
+                steps_on(page, name, 3, 6, 1)
             page.wait_for_function("plan && plan.total === 68")
             page.click("#cmp-go")
             asked = page.inner_text("#confirm")
             none_yet = len(sent)
             page.click("#confirm >> text=Not now")
-            page.uncheck("#cfg-on")
+            page.evaluate("Object.values(boxes.groups).forEach(b => { if (b.cfgOn.checked) b.cfgOn.click(); })")
             page.wait_for_function("plan && plan.total === 17")
             page.click("#cmp-go")
             page.wait_for_function("document.querySelectorAll('#grid .wait').length === 17")
@@ -789,6 +1099,11 @@ if sync_playwright and script:
                 view_steps(context, root, view)
             except Exception as err:
                 view["stopped early"] = str(err).split("\n")[0]
+            group = {}
+            try:
+                group_steps(browser, root, group)
+            except Exception as err:
+                group["stopped early"] = str(err).split("\n")[0]
             browser.close()
     server.shutdown()
     if browser is None:
@@ -813,8 +1128,7 @@ if sync_playwright and script:
               "browser: a dropped file or link never opens in place of the page, also not on a text box")
         check(got("unchanged") is True, "browser: no PNG, a PNG without settings and a link from elsewhere change nothing")
         check(got("values") == want, "browser: a dropped picture fills the prompts and the settings, with its own LoRA and not Generate's: %r" % (got("values"),))
-        check("Filled in from <img src=x onerror=window.hacked=1>.png." in got("text", "") and "The image has: er_sde" in got("text", "") and "settings of the image" in got("text", "")
-              and "those of the image" in got("text", "") and "Generate now has" not in got("text", "") and "prompts and settings again" in got("text", ""),
+        check("Filled in from <img src=x onerror=window.hacked=1>.png." in got("text", "") and "The image has: er_sde" in got("text", "") and "come from\n          the image and go to every type" in got("text", "") and "Generate now has" not in got("text", "") and "prompts and settings again" in got("text", ""),
               "browser: the page says that it is the image's, with its file name as text")
         check("gone.safetensors" in got("box", "") and "not-here" not in got("box", "") + got("text", "") and "from the image" in got("odd", ""),
               "browser: what could not be taken over is said; nothing about its checkpoint")
@@ -878,4 +1192,39 @@ if sync_playwright and script:
               and got("cfg one") is False, "browser: with CFG in steps the seeds can stand side by side; with one group there is nothing to choose: %r" % (got("cfg below"),))
         check(isinstance(got("columns"), int) and got("columns") >= 2 and got("columns small") == 0, "browser: a type's list uses more columns when there is room: %r" % got("columns"))
         check(not errors, "browser: no script errors in any of it: %r" % errors)
+        got = group.get
+        check("stopped early" not in group and not got("errors") and not [k for k, v in group.items() if str(v).startswith("stopped:")],
+              "browser, settings per type: it ran to its end: %s %r %r" % (got("stopped early"), got("errors"), [(k, v) for k, v in group.items() if str(v).startswith("stopped:")]))
+        ANI, ILLU = ["er_sde", "simple", "30", "4", "1"], ["euler_ancestral", "normal", "25", "5.5", "2"]
+        first = got("prefill") if isinstance(got("prefill"), dict) else {"Anima": [0, "", 0], "Illustrious": [0, "", 0], "Unknown": [0, "", 0]}
+        check(first["Anima"] == [ANI, "From what you saved for Anima.", [True, False, True]] and first["Illustrious"][0] == ILLU and "starting settings for Illustrious" in first["Illustrious"][1]
+              and first["Unknown"][0] == ["dpmpp_2m", "karras", "21", "6", "2"] and "From SMACLE Generate" in first["Unknown"][1],
+              "browser: the boxes start with what is saved, else SMACLE's starting settings, else Generate's: %r" % (first,))
+        check(got("same") is True, "browser: what stands in the boxes is what goes along")
+        follow, dropped_now, given = (got(k) if isinstance(got(k), list) else [[]] * 6 for k in ("follow", "dropped", "given"))
+        check(follow[0] == ["euler", "karras", "13", "6", "2"] and follow[1] == ILLU[:3] + ["6.5", "2"] and follow[2] == ANI and "Changed by you: steps." in follow[3],
+              "browser: a change in Generate reaches only untouched boxes that come from Generate: %r" % (follow,))
+        check(dropped_now[0] == ["er_sde", "simple", "13", "4.5", "2"] and dropped_now[1:3] == [follow[1], ANI] and "not put in the types' blocks by themselves" in dropped_now[3]
+              and "Its sampler, scheduler, steps and CFG (er_sde, simple" in dropped_now[3] and "CLIP skip 2" not in dropped_now[3] and dropped_now[4] == "Give every type the picture's settings", "browser: a dropped picture leaves edited boxes and those of a type with its own settings alone: %r" % (dropped_now,))
+        PIC = ["er_sde", "simple", "33", "4.5", "2"]         # a picture made with a text encoder of its own has no CLIP skip in it
+        check(given[:3] == [PIC] * 3 and given[3] == [False, False, False] and "From the picture" in given[4] and len(given[5]) == 4 and all("33 steps" in x and "1024 x 1536" in x for x in given[5]),
+              "browser: the button puts the picture's settings in every type's boxes, visibly, for every checkpoint: %r" % (given,))
+        check(got("still given") == PIC, "browser: Generate again does not overwrite what the button filled in")
+        check(got("back") == [ANI, ILLU, ["euler", "karras", "19", "6", "2"], [True, False, True], "none"], "browser: Back to the starting values undoes it: %r" % (got("back"),))
+        kept_now = got("saved") if isinstance(got("saved"), list) else [0, "", "", {}, 0]
+        check(kept_now[0] == ["euler_ancestral", "normal", "27", "5.5", "2"] and kept_now[1] == "From what you saved for Illustrious." and "27 steps" in kept_now[2]
+              and kept_now[3] == dict(zip(KEYS, kept_now[0])) and kept_now[4] is True and got("forgotten") == ILLU, "browser: Save for this type keeps it, Generate knows it at once, and Forget there comes back here: %r" % (kept_now,))
+        check(got("tips") == ["types-tip", "drop-zone"] and got("tip read") == [["drop-zone"], True] and got("tip kept") == ["drop-zone"] and got("tip refused") == 0,
+              "browser: two tips are framed until Got it, also after a reload; a browser that remembers nothing is no problem")
+        check(got("lit") == [[True, "solid"], False], "browser: a file over the page lights the drop zone, and it goes out again: %r" % (got("lit"),))
+        ticked_now = got("steps ticked") if isinstance(got("steps ticked"), list) else ["", 0, "", ""]
+        check(ticked_now[0] == "3 values: 3, 4, 5" and ticked_now[1] is True and "7 images = (2 Anima \u00d7 3 CFG + 1 Illustrious) \u00d7 1 prompt \u00d7 1 seed(s)" in ticked_now[2]
+              and "LoRA" in ticked_now[3] and "not fully blind" in ticked_now[3], "browser: CFG in steps starts around the type's CFG, and the sum is told per type: %r" % (ticked_now,))
+        told = [str(got(k)) for k in ("blind", "blind sheet")]
+        leaks = [x for x in ANIMA[1:3] + [ILL, "Illustrious", "Anima", "er_sde", "euler", "3.1", "3.7", "4.3", "6.2", "7.2"] for t in told if x in t]
+        check(got("blind") and "CFG step 3" in told[0] and "CFG step 3" in told[1] and not leaks, "browser: blind, the grid, the view, the ticker and the saved sheet only say which step it is: %r" % leaks)
+        check(got("empty") == ["No image: fewer CFG steps here"] and [x.split("CFG ")[-1] for x in got("rows") or []] == ["step 1", "step 2", "step 3"], "browser: an empty place is marked as such: %r %r" % (got("empty"), got("rows")))
+        check(sorted(got("shown") or []) == sorted(["CFG 3.1", "CFG 3.7", "CFG 4.3"] * 2 + ["CFG 6.2", "CFG 7.2"]) and "CFG step 1 \u00b7 CFG " in str(got("full caption")) and "CFG 6.2" in str(got("shown sheet")),
+              "browser: with the names shown every image says its own CFG, in the sheet and the view too: %r" % (got("shown"),))
+        check(got("one row") == "Show which is which (1 row still to pick)" and "1 of 1 rows" in str(got("one row picked")), "browser: rows with one image need no pick: %r, %r" % (got("one row"), got("one row picked")))
 finish()
