@@ -282,6 +282,8 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   (`preset-save` with `merge`, a saved size stays). Rows carry only the step number; CFG values are sent to the page once
   the names are shown; places without an image are listed in `empty`. While names are hidden the ticker gets a percentage
   only (`/api/gen/compare-ticker`). Unequal step counts are not fully blind, and the page says so. No LoRA per type yet.
+  Per type "Send the negative prompt" (on; off = empty negative, card wording in `NEGATIVE_SAYS`, CFG 1 note from
+  `_negative_unused`, SOURCE_REFERENCES 121).
   Since 1.4.0 (seen in part on 27 Dec, see below): blocks side by side or below each other (kept in localStorage),
   the full-size view beside the grid from 1400 px (`BESIDE`) with a position map, a short tally table (one line while
   picking), "You judge on" (`COMPARE_MAX_JUDGE`, memory only), an image at most 76% of the window high, names put in as

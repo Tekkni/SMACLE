@@ -24,11 +24,15 @@ The comparison page's settings stand with their type, where you choose the type'
 - New: a clearly framed **drop zone** that lights up while a file is over the page, and two hints framed in blue until you
   press **Got it** (remembered in this browser).
 - New: a warning when the LoRAs would also go to checkpoints of another type.
+- New: per type a tick **Send the negative prompt**, on by default; off means an empty negative prompt for that type. Next
+  to it what the type's model card says, where it says something. At CFG 1 the page says that ComfyUI does not use the
+  negative prompt (`docs/SOURCE_REFERENCES.md` 121; not for the `cfg_pp` samplers or a hires pass with another CFG). Not
+  saved by "Save for this type".
 - Changed: while the names are hidden the ticker shows the GPU, a percentage and the attention only.
 - Known: when the types do not have the same number of CFG steps, the empty places show which letters belong together, so
   that comparison is not fully blind (the page says so before Start). Older and unchanged: SMACLE Generate's own screen
   shows the step number, the image files carry their settings, and arrival speed can be timed by eye.
-- Tested: `tests/test_xyz.py` (164 checks), 1143 checks in the whole suite; against a made-up instance in a headless
+- Tested: `tests/test_xyz.py` (179 checks), 1159 checks in the whole suite; against a made-up instance in a headless
   browser.
 - **Not yet seen on a real instance.**
 

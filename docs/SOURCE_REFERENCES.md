@@ -405,6 +405,12 @@ GitHub's scan may run another version.
 |---|---|---|
 | 120 | Every progress bar, not only the sampler's, is sent as a "progress" message with `value`, `max`, `prompt_id` and `node`. An upscale model makes one with a step per tile (512, overlap 32): 832 x 1216 gives 2 x 3 = 6. | `main.py` 513-517; `comfy_extras/nodes_upscale_model.py` 93-94; `comfy/utils.py` 1177-1180 |
 
+## The negative prompt at CFG 1 (public repository comfyanonymous/ComfyUI at `798b234`; read 27 December 2026, not run)
+
+| # | Finding | File and line |
+|---|---|---|
+| 121 | At CFG 1 the negative prompt is not worked out (`uncond_ = None`) unless `disable_cfg1_optimization` is set. The `_cfg_pp` samplers set it themselves, so they do use it. SMACLE's workflow sets no such option. RES4LYF at SMACLE's pinned commit sets it in some places; only one was read (only when its `cfg_cw` is not 1), the others and their effect with a plain KSampler were not traced. | `comfy/samplers.py` 621-624 (`sampling_function`); `comfy/k_diffusion/sampling.py` 1394, 1440, 1485, 1525, 1601; `comfy/model_patcher.py` 116-119 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live
