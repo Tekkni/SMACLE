@@ -14,22 +14,36 @@ The comparison has a page of its own, "XYZ" (the author's wish: one prompt throu
 - New: checkpoints are listed by type (Anima, Illustrious and so on), each group folding open, with its own tick box,
   text encoder, encoder type and VAE. **All checkpoints** ticks everything. A checkpoint whose type misses something is
   not made and shows as N/A with the reason; the rest runs.
-- New: **Each at its best** (your saved settings for that model, else for its type, else SMACLE's starting settings,
-  else Generate's) or **Same for all**. After "Show which is which", **What was sent** shows per column the settings and
+- New: **Each with its own settings** (your saved settings for that model, else for its type, else SMACLE's starting
+  settings, else Generate's) or **Same for all**. After "Show which is which", **What was sent** shows per column the settings and
   prompts that were used.
 - New: **CFG in steps** (from, to, step; at most 10 values), as rows of the grid.
 - New: per type a visible box for quality tags before your prompt and your negative prompt, empty until you tick it.
 - New: **Stop this comparison**, which removes only that comparison's own jobs.
+- New: **drop a picture (PNG) on the comparison page** and its prompt, negative prompt, settings, seed and LoRAs are
+  filled in; never its checkpoint, text encoder or VAE. Until "Take Generate's prompts and settings again", nothing
+  from SMACLE Generate changes them, and the page says the fields come from the image. A picture of a comparison that is
+  still blind gives only what its whole row shares, so it does not say which checkpoint made it.
+- New: the ticker of SMACLE Generate (GPU, VRAM, it/s, ETA) stands under the comparison. While an "Each with its own
+  settings" comparison is blind it shows a percentage, not the number of steps.
 - Changed: up to 200 images (was 64) and no limit of 12 checkpoints; above 64 the page asks again with the number.
 - Fixed: the grid received only the last 60 images; a blind comparison could be guessed from the order in which columns
   filled and files were numbered (it is now made in the random order of the letters); the comparison page started an
   extra refresh loop at every window resize; a script error when an image arrived just after the full-size view closed.
 - Known: blind holds on the page, not in the log: the speed lines in `terminal.txt` name the models in the order they
   were made. LoRAs from Generate go to every checkpoint, also of another type (the page says so). A checkpoint of
-  unknown type runs with the parts inside the file.
-- Tested: `tests/test_xyz.py` (56 checks; 38 of them failed on 1.2.0), 1029 checks in the whole suite; the page and the
-  saved sheet in a headless browser against a made-up instance with plain-colour pictures. **Not run on a real
-  instance, on Windows or in Firefox**; sending 200 jobs through the real tunnel is not tried.
+  unknown type runs with the parts inside the file. The speed and time left on the ticker can still hint in a blind
+  comparison, and SMACLE Generate shows the step number while one runs. A blind picture moved out of the outputs folder
+  and then dropped shows its own settings (no model name).
+- Tested: `tests/test_xyz.py` (89 checks), 1062 checks in the whole suite; the page and the saved sheet in a headless
+  browser against a made-up instance with plain-colour pictures.
+- Seen later on 27 December, on a real instance (RTX 3080 Ti, Windows), by the assistant with the author's permission,
+  with the first build of 1.3.0 (before the drop, the ticker and the new name): one prompt through all 15 checkpoints
+  on the instance (14 Anima, 1 Illustrious), "Same for all", blind, 1248 x 1824. All 15 came in, and each image carries
+  the parts of its group (the Illustrious one its checkpoint's own encoder and VAE); `terminal.txt` showed no errors
+  and not the prompt. **The Illustrious image was a flat grey.** It was made with settings picked for Anima
+  (gradient_estimation, bong_tangent); that this is the cause is not established.
+  **Not seen:** CFG in steps, Stop, "Each with its own settings", the text encoder comparisons, the drop, the ticker.
 
 ## 1.2.0 - 26 December 2026
 A ready-made text about an image, to copy into a Discord or Tweakers message (the author's wish).

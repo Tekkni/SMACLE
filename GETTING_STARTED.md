@@ -60,9 +60,10 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    comparison page**. Under **1. What to compare** choose checkpoints, text encoders, or both crossed, and tick
    two or more (take the one a model was made with along, as a reference). Checkpoints are listed by type; open a type to
    choose its text encoder and VAE. Under **2. Prompts** use yours, SMACLE's **test prompts** (each testing one thing
-   such as colours or counting) or your own, one per line. Under **3. Settings** choose **Each at its best** or **Same
-   for all**, the number of seeds and, if you like, CFG in steps. The page shows how many images that makes; press
+   such as colours or counting) or your own, one per line. Under **3. Settings** choose **Each with its own
+   settings** or **Same for all**, the number of seeds and, if you like, CFG in steps. The page shows how many images that makes; press
    **Start**.
+   Have a picture whose prompt and settings you want to test? Drop it anywhere on this page.
    It is blind: click the best image in each
    row, then press **Show which is which** to see whose picks won. **⤢** opens an image full size: the arrow keys go
    through the images, **F** picks it, and a click on the image puts a numbered red ring around what looks off, with
