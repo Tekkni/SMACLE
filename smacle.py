@@ -3690,7 +3690,7 @@ QUALITY_PROMPTS = {
                    "positive_from": "the model card: no quality tags", "negative": "",
                    "negative_from": "the model card: empty by default"},
 }
-# Starting settings per base model, for Generate's list and (1.3.0) for "Each at its best" in the comparison. Where a model
+# Starting settings per base model, for Generate's list and (1.3.0) for "Each with its own settings" in the comparison. Where a model
 # card gives settings the text says so and links it (src); the others are plain starting points, not official advice.
 # r4l: needs RES4LYF. Moved here from the page's script in 1.3.0; smacle.py fills the page's __PRESETS_BY_BASE__ with it.
 BASE_PRESETS = {
@@ -3862,7 +3862,7 @@ def _compare_letter(i):
 # only reach checkpoints of the type it was chosen for. Rule 5: only what stands in those boxes on the screen is added.
 COMPARE_UNKNOWN = "Unknown"
 COMPARE_FROM_CHECKPOINT = "@checkpoint"      # "From the checkpoint", chosen; "" = nothing chosen yet
-COMPARE_MODES = {"best": "Each at its best", "same": "Same for all"}
+COMPARE_MODES = {"best": "Each with its own settings", "same": "Same for all"}
 COMPARE_MAX_CFG = 10                         # steps on the CFG axis
 _TURBO = re.compile(r"(?:^|[^a-z])(?:%s)(?:[^a-z]|$)" % "|".join(TURBO_WORDS), re.I)
 # the safety tag in a type's test-prompt start: it stays when a type's own box takes the place of that start
@@ -3918,8 +3918,13 @@ def _size_at(pixels, width, height):
     return side((pixels * width / height) ** 0.5), side((pixels * height / width) ** 0.5)
 
 
-def _best_settings(name, kind, o, presets):
-    """"Each at its best": (the fields to set, where they come from, notes). What the user saved for this model, else for
+def _whose_settings(body):
+    """Where the comparison page's fields come from, for what it says about them: an image dropped there, or Generate."""
+    return "the image" if body.get("from_image") is True else "SMACLE Generate"
+
+
+def _best_settings(name, kind, o, presets, whose="SMACLE Generate"):
+    """"Each with its own settings": (the fields to set, where they come from, notes). What the user saved for this model, else for
     its type, else SMACLE's starting settings for the type, else the screen's. The size keeps the screen's frame, at the
     number of pixels that was saved; without a saved size it is the screen's."""
     group, notes = kind["type"], []
@@ -3949,10 +3954,10 @@ def _best_settings(name, kind, o, presets):
             if kind["turbo"] and not turbo:
                 notes.append("The name says turbo or distilled, and SMACLE has no starting settings for that: check its page.")
         else:
-            source = "the settings from SMACLE Generate (nothing saved, and SMACLE has no starting settings for this type)"
+            source = "the settings from %s (nothing saved, and SMACLE has no starting settings for this type)" % whose
     for key, there in zip(("sampler", "scheduler"), _sampler_lists()):
         if there and key in values and values[key] not in there:
-            notes.append("The %s %s is not on this instance, so %s from SMACLE Generate is used." % (key, values[key], o.get(key)))
+            notes.append("The %s %s is not on this instance, so %s from %s is used." % (key, values[key], o.get(key), whose))
             del values[key]
     return values, source, notes
 
@@ -4033,15 +4038,15 @@ def _type_columns(body, o, names, cfgs):
     """A column per checkpoint, each with its own type's parts and texts. "na": why it is not made, else None."""
     mode = body.get("mode") or "same"
     if mode not in COMPARE_MODES:
-        raise UiError("Choose \"Each at its best\" or \"Same for all\".")
+        raise UiError("Choose \"Each with its own settings\" or \"Same for all\".")
     groups = body.get("groups")
     known, presets, columns = known_checkpoints(), checkpoint_presets(), []
     for name in names:
         kind = _checkpoint_type(name, known)
         part = groups.get(kind["type"]) if isinstance(groups, dict) else None
         part = part if isinstance(part, dict) else {}
-        values, source, notes = _best_settings(name, kind, o, presets) if mode == "best" else (
-            {}, "the settings from SMACLE Generate, the same for all", [])
+        values, source, notes = _best_settings(name, kind, o, presets, _whose_settings(body)) if mode == "best" else (
+            {}, "the settings from %s, the same for all" % _whose_settings(body), [])
         parts, missing = _type_parts(kind, part)
         negative = [t for t in (_box(part, "negative").strip(), (o.get("negative") or "").strip()) if t]
         column = {"name": name, "type": kind["type"], "source": source, "notes": notes, "na": None, "before": _box(part, "before"),
@@ -4106,7 +4111,7 @@ def _compare_plan(body):
             column["prompts"] = _type_prompts(body, o, column["type"] if column["type"] in COMPARE_TIPS else "", column["before"])
     else:
         columns = [{"name": ck + " + " + te if what == "both" else ck if what == "checkpoints" else te, "ck": ck, "te": te,
-                    "source": "the settings from SMACLE Generate", "notes": [], "na": None, "prompts": prompts,
+                    "source": "the settings from " + _whose_settings(body), "notes": [], "na": None, "prompts": prompts,
                     "set": {k: v for k, v in (("model", ck), ("text_encoder", te)) if v is not None}}
                    for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
         for cfg in cfgs:
@@ -4178,9 +4183,58 @@ def ui_gen_compare_plan(body):
                     entry.update(prompts=[list(p) for p in c["prompts"]], negative=c["set"]["negative"])
             answer["columns"].append(entry)
         if (body.get("settings") or {}).get("loras") and len({c["type"] for c in columns}) > 1:
-            answer["notes"].append("The LoRAs from SMACLE Generate go to every checkpoint, also to another type, where they "
-                                   "usually do nothing or harm.")
+            answer["notes"].append("The LoRAs from %s go to every checkpoint, also to another type, where they usually do "
+                                   "nothing or harm." % _whose_settings(body))
     return answer
+
+
+# What a picture dropped on the comparison page gives: everything but the checkpoint, its text encoder, encoder type and VAE
+# (those are chosen on the page itself, per type).
+_COMPARE_TAKES = ("positive", "negative", "sampler", "scheduler", "steps", "cfg", "clip_skip", "width", "height", "scale", "seed",
+                  "upscaler", "hires_passes", "hires", "loras")
+
+
+def _compare_shared(plan, at):
+    """What all images of one row have in common, for a picture of a blind comparison that is dropped back in: the fields the
+    comparison was started with and the row's own prompt, seed and CFG, without anything a column set (a type's quality
+    tags, sampler, steps or size would give the column away)."""
+    job = _compare_job(plan["o"], {"set": {}, "prompts": plan["prompts"]}, at, plan["own_frame"])
+    label, tests = plan["prompts"][at["prompt"]][0], dict(COMPARE_TESTS)
+    if plan["mode"] and label in tests:
+        job["positive"] = tests[label][len(COMPARE_TEST_HEAD):]
+    return {k: v for k, v in dict(job, seed=at["seed"]).items() if k in _COMPARE_TAKES}
+
+
+def _hidden_picture(chunks, size):
+    """The row of a comparison whose names are hidden, when the picture with these text chunks and this many bytes is one of
+    its own (also under another file name); else None. The checkpoint is in those chunks, so the page must not be told."""
+    with _gen_lock:
+        if not _compare or _compare["revealed"]:
+            return None
+        run = _compare["run"]
+        results = [(r["path"], r["cmp"].get("row")) for r in _gen["results"] if (r.get("cmp") or {}).get("run") == run]
+    texts = _import_texts(chunks)
+    for rel, row in results:
+        path = gen_image_file(rel)
+        try:
+            if path and path.stat().st_size == size and png_texts(path.read_bytes()) == texts:
+                return row
+        except OSError:
+            continue
+    return None
+
+
+def ui_gen_compare_import(body):
+    """The comparison page: the prompt and settings of a picture dropped there (its text only; see import_settings). Nothing
+    is kept or logged. A picture of a comparison that is still blind gives only what all pictures of its row share."""
+    row = _hidden_picture(body.get("chunks"), body.get("size"))
+    if row is None:
+        return dict(ui_gen_import(body, compare=True), blind=False)
+    with _gen_lock:
+        fields = dict((_compare.get("shared") or {}).get(row) or {})
+    if not fields:
+        raise UiError("SMACLE no longer has the settings of this picture.")
+    return {"blind": True, "loras": fields.pop("loras", None) or [], "fields": fields, "filled": [], "kept": [], "notes": []}
 
 
 def ui_gen_compare(body):
@@ -4212,7 +4266,7 @@ def ui_gen_compare(body):
         row = {"key": "/".join("%g" % v if name == "cfg" else str(v) for name, v in at.items()), "label": label,
                "seed": at["seed"],
                # the size the row's images are made at (Scale included), and whether it is the test's own frame; with
-               # "Each at its best" only the frame, as a size of its own would give a column away
+               # "Each with its own settings" only the frame, as a size of its own would give a column away
                "size": list(gen_size(dict(o, width=size[0], height=size[1])))}
         if "cfg" in at:
             row["cfg"] = at["cfg"]
@@ -4247,6 +4301,7 @@ def ui_gen_compare(body):
                         picks={}, what=what, names=names, axes=axes, flaws={}, mode=plan["mode"], cfg=cfgs, failed=[],
                         # a checkpoint that is not made has no images, so its name and the reason give nothing away
                         na=[{"name": c["name"], "reason": c["na"]} for c in plan["na"]], to_send=total, stop=False,
+                        shared={row["key"]: _compare_shared(plan, at) for at, row in rows},     # in memory only, as "sent"
                         # what was sent, for "What was sent" once the names are shown; in memory only (rule 5)
                         sent={c["code"]: [] for c in columns}, sources={c["code"]: [c["source"]] + c["notes"] for c in columns},
                         # the shipped test prompts used, to show under the grid; never a user's own prompt
@@ -5240,6 +5295,10 @@ def _a1111_fields(line):
     return fields
 
 
+LORA_TAG_NOTE = ("The prompt names LoRAs as <lora:…>. SMACLE does not read those: add the LoRAs under LoRAs yourself, and take "
+                 "the tags out of the prompt if you like.")
+
+
 def _a1111_settings(text):
     """Settings from A1111-style text (Stability Matrix, A1111, Forge, Civitai): the prompt, "Negative prompt: ...", and
     a line of fields that starts with "Steps:". None when there is no such line."""
@@ -5301,8 +5360,7 @@ def _a1111_settings(text):
         except (KeyError, ValueError):
             notes.append("The image's hires fix settings could not be read; hires fix was left as it was.")
     if "<lora:" in out["positive"]:
-        notes.append("The prompt names LoRAs as <lora:…>. SMACLE does not read those: add the LoRAs under LoRAs "
-                     "yourself, and take the tags out of the prompt if you like.")
+        notes.append(LORA_TAG_NOTE)
     out["notes"] = notes
     return out
 
@@ -5426,11 +5484,8 @@ def _local_names(digest=None, version=None, instance=None):
     return [n for n in names if isinstance(n, str) and n]
 
 
-def import_settings(chunks, choices, instance=None):
-    """What SMACLE Generate fills in from an image: its text chunks (as the screen read them, base64), matched against
-    the lists the screen shows (choices). Answers {"source", "fields", "loras" (None = leave them), "filled", "kept",
-    "notes"}. The workflow inside the image counts first, then Stability Matrix's settings, then A1111-style text; each
-    fills only what the ones before it did not have. Prints nothing (rule 5)."""
+def _import_texts(chunks):
+    """{keyword: text} from the text chunks as the screen read them (base64); what cannot be read is left out."""
     import base64
     texts = {}
     for c in (chunks if isinstance(chunks, list) else [])[:64]:
@@ -5440,6 +5495,17 @@ def import_settings(chunks, choices, instance=None):
             found = None
         if found and found[0] not in texts:
             texts[found[0]] = found[1]
+    return texts
+
+
+def import_settings(chunks, choices, instance=None, compare=False):
+    """What SMACLE Generate fills in from an image: its text chunks (as the screen read them, base64), matched against
+    the lists the screen shows (choices). Answers {"source", "fields", "loras" (None = leave them), "filled", "kept",
+    "notes"}. The workflow inside the image counts first, then Stability Matrix's settings, then A1111-style text; each
+    fills only what the ones before it did not have. Prints nothing (rule 5).
+    compare: for the comparison page. The checkpoint, its text encoder and VAE are chosen there, so they are not read at all;
+    and there are no cards for LoRAs, upscaler and hires fix, so without them in the image they are off."""
+    texts = _import_texts(chunks)
     lists = {k: [v for v in (choices or {}).get(k) or [] if isinstance(v, str)] if isinstance(choices, dict) else []
              for k in ("checkpoints", "loras", "samplers", "schedulers", "text_encoders", "te_types", "vaes",
                        "upscalers")}
@@ -5465,6 +5531,11 @@ def import_settings(chunks, choices, instance=None):
                 notes += [n for n in value if n not in notes]
             else:
                 s.setdefault(key, value)
+    if compare:
+        for key in ("model", "model_hash", "model_version", "text_encoder", "te_type", "vae", "batch_size"):
+            s.pop(key, None)
+        notes = [("The prompt names LoRAs as <lora:…>. SMACLE does not read those, so the images are made without them; take the "
+                  "tags out of the prompt if you like.") if n == LORA_TAG_NOTE else n for n in notes]
     fields, filled = {}, []
     # the model: by fingerprint or Civitai version first (what this PC knows), then by name
     model = None
@@ -5530,8 +5601,9 @@ def import_settings(chunks, choices, instance=None):
             for name in ([] if hit else _local_names(version=lora.get("version"))):
                 hit = hit or _pick(name, lists["loras"])
             if hit is None:
-                notes.append("A LoRA of this image (%s) is not on the instance; add it yourself when it is there." % (
-                    '"%s"' % lora["name"] if lora.get("name") else "Civitai version %s" % lora.get("version")))
+                notes.append("A LoRA of this image (%s) is not on the instance%s" % (
+                    '"%s"' % lora["name"] if lora.get("name") else "Civitai version %s" % lora.get("version"),
+                    ", so the images are made without it." if compare else "; add it yourself when it is there."))
                 continue
             if lora.get("weight") is None:
                 notes.append("The image does not say the weight of %s; it was set to 1." % hit)
@@ -5558,6 +5630,11 @@ def import_settings(chunks, choices, instance=None):
                           "cfg": cfg if _is_num(cfg) and 0 < cfg <= 30 else ""})
         if hires is not None:
             fields["hires_passes"], fields["hires"] = len(hires), hires
+    if compare and (fields or loras is not None):
+        loras = loras or []
+        for key, off in (("upscaler", ""), ("hires_passes", 0)):
+            fields.setdefault(key, off)
+        notes = [re.sub(r"(the upscaler|hires fix) was left as it was", r"\1 is off", n) for n in notes]
     labels = {"model": "model", "sampler": "sampler", "scheduler": "scheduler", "steps": "steps", "cfg": "CFG",
               "seed": "seed", "width": "size", "batch_size": "batch size", "clip_skip": "CLIP skip",
               "text_encoder": "text encoder", "vae": "VAE", "upscaler": "upscaler", "hires_passes": "hires fix"}
@@ -5567,14 +5644,15 @@ def import_settings(chunks, choices, instance=None):
     if not fields and loras is None:
         raise UiError("This image carries settings, but none that SMACLE Generate can use.")
     filled = [label for label in IMPORT_LABELS if label in filled]
-    return {"source": found[0][0], "fields": fields, "loras": loras, "filled": filled,
-            "kept": [label for label in IMPORT_LABELS if label not in filled], "notes": notes[:12]}
+    kept = [label for label in IMPORT_LABELS if label not in filled
+            and not (compare and label in ("model", "text encoder", "VAE", "batch size"))]
+    return {"source": found[0][0], "fields": fields, "loras": loras, "filled": filled, "kept": kept, "notes": notes[:12]}
 
 
-def ui_gen_import(body):
+def ui_gen_import(body, compare=False):
     """SMACLE Generate: the settings of an image the user dropped or chose (its text only; see import_settings)."""
     try:
-        return import_settings(body.get("chunks"), body.get("choices"), _tunnel["instance"])
+        return import_settings(body.get("chunks"), body.get("choices"), _tunnel["instance"], compare)
     except UiError:
         raise
     except Exception:                       # never an exception text here: it could quote the image's prompt
@@ -8190,6 +8268,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "preset-save": ui_preset_save,
     "preset-forget": ui_preset_forget,
     "gen-import": lambda b: ui_gen_import(b),
+    "gen-compare-import": lambda b: ui_gen_compare_import(b),
     "gen-post": lambda b: ui_gen_post(b),
     "tnet-on": lambda b: ui_tnet_on(),
     "models-seen": lambda b: ui_models_seen(b),

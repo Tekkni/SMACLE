@@ -1,12 +1,15 @@
-"""The comparison over all checkpoints (1.3.0): types with their own text encoder and VAE, "Each at its best" and "Same for
-all", CFG in steps, quality tags per type (rule 5), blind, the number of images, Stop. ComfyUI is a fake here; no instance,
+"""The comparison over all checkpoints (1.3.0): types with their own text encoder and VAE, "Each with its own settings" and
+"Same for all", CFG in steps, quality tags per type (rule 5), blind, the number of images, Stop, a picture dropped on the
+page, the ticker. ComfyUI is a fake here; no instance,
 no internet. With Playwright and Chromium installed the page is also opened in a headless browser."""
+import base64
 import builtins
 import contextlib
 import http.server
 import io
 import itertools
 import json
+import os
 import re
 import struct
 import threading
@@ -64,7 +67,8 @@ def fake_comfy(path, payload=None, timeout=15, raw=False):
     if path.startswith("/object_info/"):
         lists = {"CheckpointLoaderSimple": {"ckpt_name": [ALL]}, "KSampler": {"sampler_name": [SAMPLERS], "scheduler": [SCHEDULERS]},
                  "CLIPLoader": {"clip_name": [["qwen.safetensors", "t5xxl.safetensors", "qwen-b.safetensors"]], "type": [["stable_diffusion", "cosmos", "flux"]]},
-                 "VAELoader": {"vae_name": [["qwen_vae.safetensors", "ae.safetensors"]]}, "SaveImageWebsocket": {}}
+                 "VAELoader": {"vae_name": [["qwen_vae.safetensors", "ae.safetensors"]]}, "SaveImageWebsocket": {},
+                 "LoraLoader": {"lora_name": [["detail.safetensors", "generate-only.safetensors"]]}}
         node = path.rsplit("/", 1)[1]
         return {node: {"input": {"required": lists[node]}}} if node in lists else {}
     return [] if path == "/embeddings" else {}
@@ -131,7 +135,7 @@ check("encoder type" in str((safe(sm.ui_gen_status)["compare"] or {}).get("na"))
 G, a = run(checkpoints=ANIMA[:2], groups={})
 check("None of the ticked checkpoints can be made" in str(a) and not sent, "nothing left to make: refused, nothing sent")
 
-# 3. "Each at its best": this model's saved settings, its type's, SMACLE's starting settings, the screen's -----------------------
+# 3. "Each with its own settings": this model's saved settings, its type's, SMACLE's starting settings, the screen's -----------------------
 G, a = run(checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], mode="best")
 got = {n: ks(g[0]) for n, g in G.items()}
 check(got.get(ANIMA[0]) == ("euler", "karras", 44, 3.5, 832, 1216),
@@ -317,24 +321,218 @@ def png(width, height, shade):
     return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw, 1)) + part(b"IEND", b"")
 
 
+def picture(graph, width=16, height=16, extra=()):
+    """A PNG as SMACLE keeps it: with its workflow inside."""
+    return sm._png_text(png(width, height, 90), [("prompt", json.dumps(graph))] + list(extra))
+
+
+def dropped(data, name="gen-compare-import", size=None):
+    """SMACLE's answer for a picture dropped on the comparison page: what the page sends is its text chunks and its size."""
+    chunks, pos = [], 8
+    while pos + 12 <= len(data):
+        length, kind = int.from_bytes(data[pos:pos + 4], "big"), data[pos + 4:pos + 8]
+        if kind in (b"tEXt", b"iTXt", b"zTXt"):
+            chunks.append({"type": kind.decode(), "data": base64.b64encode(data[pos + 8:pos + 8 + length]).decode()})
+        pos += 12 + length
+    return action(name, {"chunks": chunks, "size": size or len(data), "choices": {"loras": ["detail.safetensors"],
+                  "samplers": SAMPLERS, "schedulers": SCHEDULERS, "upscalers": []}})
+
+
 def deliver():
     """The fake instance makes every waiting image."""
     (OUT / "Text2Img").mkdir(exist_ok=True)
     for i, (pid, g) in enumerate(sent):
         name = g["8"]["inputs"].get("filename_prefix", "SMACLE") + "_%s.png" % pid
         size = g["5"]["inputs"]
-        (OUT / "Text2Img" / name).write_bytes(png(size["width"], size["height"], 40 + i * 37 % 200))
+        (OUT / "Text2Img" / name).write_bytes(sm._png_text(png(size["width"], size["height"], 40 + i * 37 % 200), [("prompt", json.dumps(g))]))
         with sm._gen_lock:
             sm._gen["results"].append({"path": "Text2Img/" + name, "seed": 1, "cmp": sm._gen["cmp"].get(pid)})
             if pid in sm._gen["ours"]:
                 sm._gen["ours"].remove(pid)
 
 
+# 11. A picture dropped on the page: its prompt and settings, never its checkpoint, text encoder and VAE --------------------------------
+DROPPED, DROPPED_NEG = "a prompt that was in a picture", "its negative"
+D = dict(O, model="not-here.safetensors", text_encoder="also-not-here.safetensors", vae="nor-this.safetensors", sampler="er_sde",
+         scheduler="simple", steps=33, cfg=4.5, clip_skip=1, width=1024, height=1536, seed=4242, positive=DROPPED, negative=DROPPED_NEG,
+         loras=[{"name": "detail.safetensors", "weight": 0.7}, {"name": "gone.safetensors", "weight": 1}])
+drop_png = picture(sm.build_graph(D, 4242, "SMACLE"))
+said.clear()
+kept = json.dumps(sm.load_settings(), sort_keys=True)
+a = dropped(drop_png)
+f = a["fields"] if isinstance(a, dict) else {}
+check(isinstance(a, dict) and [f.get(k) for k in ("positive", "negative", "sampler", "scheduler", "steps", "cfg", "width", "height", "seed")]
+      == [DROPPED, DROPPED_NEG, "er_sde", "simple", 33, 4.5, 1024, 1536, 4242] and a["loras"] == [{"name": "detail.safetensors", "weight": 0.7}],
+      "a dropped picture gives its prompts, settings, seed and LoRAs")
+check(isinstance(a, dict) and not {"model", "text_encoder", "te_type", "vae", "batch_size"} & set(f) and not any(x in json.dumps(a) for x in ("not-here", "nor-this"))
+      and not {"model", "text encoder", "VAE", "batch size"} & set(a["kept"] + a["filled"]) and "gone.safetensors" in " ".join(a["notes"]),
+      "never its checkpoint, text encoder or VAE, and nothing is said about those; a LoRA that is not there is named")
+a = dropped(sm._png_text(png(16, 16, 9), [("parameters", "a cat <lora:x:1>\nNegative prompt: dog\nSteps: 20, Sampler: Euler a, CFG scale: 7, Seed: 5, Size: 512x768, Model: secretmodel")]))
+check(isinstance(a, dict) and a["loras"] == [] and a["fields"].get("hires_passes") == 0 and a["fields"].get("upscaler") == "" and "secretmodel" not in json.dumps(a)
+      and "without them" in " ".join(a["notes"]) and "under LoRAs yourself" not in json.dumps(a),
+      "a picture that says nothing of LoRAs, upscaler or hires fix has none: Generate's do not go along")
+check(str(dropped(png(16, 16, 9))).startswith("UiError: This image carries no settings"), "a picture without settings: refused, in plain words")
+check(not any(DROPPED in x or "a cat" in x for x in said) and json.dumps(sm.load_settings(), sort_keys=True) == kept, "nothing of it is logged or kept (rule 5)")
+IMG = dict(O, **{k: v for k, v in D.items() if k not in ("model", "text_encoder", "te_type", "vae", "loras")}, loras=[])
+plan = action("gen-compare-plan", {"settings": IMG, "from_image": True, "what": "checkpoints", "checkpoints": [ANIMA[0], ANIMA[1], ILL, ODD], "groups": PARTS, "mode": "best", "seeds": 1})
+cols = {c["name"]: c for c in plan["columns"]} if isinstance(plan, dict) else {}
+check(cols and "from the image" in cols[ODD]["source"] and "from the image is used" in " ".join(cols[ANIMA[0]]["notes"]) and "SMACLE Generate" not in json.dumps(plan),
+      "with a picture's settings the page is told \"the image\", not Generate")
+G, a = run(IMG, checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], mode="best", from_image=True)
+got = {n: ks(g[0]) for n, g in G.items()}
+check(got == {ANIMA[0]: got.get(ANIMA[0]), ANIMA[1]: ("er_sde", "simple", 30, 4.0, 832, 1248),
+              ILL: ("euler_ancestral", "normal", 25, 5.5, 1024, 1536), ODD: ("er_sde", "simple", 33, 4.5, 1024, 1536)}
+      and got[ANIMA[0]][:4] == ("euler", "simple", 44, 3.5) and all(g[0]["6"]["inputs"]["seed"] == 4242 and g[0]["3"]["inputs"]["text"] == DROPPED for g in G.values()),
+      "own settings keep their precedence: saved, then starting settings; the picture gives the prompt, the seed and the size where none is saved: %r" % (got,))
+
+# A picture of a comparison that is still blind: only what its whole row shares
+tags = {"Anima": dict(PARTS["Anima"], before="best quality, score_7,", negative="worst quality"), "Illustrious": {"before": "masterpiece,"}}
+G, a = run(checkpoints=[ANIMA[0], ILL], mode="best", groups=tags, tests=["Colours"], cfg={"from": 3, "to": 4, "step": 1})
+deliver()
+paths = {r["cmp"]["letter"] + "|" + r["cmp"]["row"]: OUT / r["path"] for r in sm._gen["results"] if (r.get("cmp") or {}).get("run") == sm._compare["run"]}
+answers = {k: dropped(p.read_bytes()) for k, p in paths.items()}
+rows = {k.split("|")[1] for k in answers}
+check(len(answers) == 8 and all(isinstance(a, dict) and a["blind"] and not a["notes"] and not a["filled"] for a in answers.values())
+      and all(answers["A|" + row] == answers["B|" + row] for row in rows),
+      "blind: every picture of a row gives exactly the same answer, whichever checkpoint made it")
+check(answers and not any(x in json.dumps(list(answers.values())) for x in (ANIMA[0], ILL, "score_7", "masterpiece", "worst quality", "qwen", '"steps": 44', '"steps": 25')),
+      "no name, no tags of a type, no settings of a column in it")
+one = next((a["fields"] for k, a in answers.items() if isinstance(a, dict) and k.endswith("/4")), {})
+check(one.get("positive") in (SECRET, tests["Colours"][len(sm.COMPARE_TEST_HEAD):]) and (one.get("steps"), one.get("cfg"), one.get("seed")) == (21, 4, 100),
+      "but the row's own prompt, seed and CFG, and the settings the comparison was started with")
+sm.ui_gen_compare_reveal()
+open_now = {k: dropped(p.read_bytes()) for k, p in paths.items()}
+letter = next(iter([l for l, n in sm._compare["names"].items() if n == ANIMA[0]]))
+check(all(isinstance(a, dict) and not a["blind"] for a in open_now.values()) and {a["fields"]["steps"] for k, a in open_now.items() if k[0] == letter} == {44},
+      "once the names are shown, a picture gives its own settings")
+sm.ui_gen_compare_hide()
+check(paths and dropped(next(iter(paths.values())).read_bytes()).get("blind") is True if isinstance(dropped(drop_png), dict) else False, "hidden again: only the shared ones again")
+check(SECRET not in json.dumps([safe(sm.ui_compare_state), sm.ui_gen_status()]), "none of it is in what the pages poll")
+check("Each at its best" not in C + GP + json.dumps(sm.COMPARE_MODES) and "<b>Each with its own settings.</b> Your saved ones first" in C,
+      "the name says what it does: \"Each with its own settings\"")
+check(C.count("setTimeout(tick,") == 1 and len(re.findall(r"(?<!function )\btick\(\);", C)) == 1 and C.count('id="ticker"') == 1,
+      "the ticker has one loop, started once")
+
+def function(page, name):
+    found = re.search(r"\nfunction %s\(.*?(?:\n}|}(?=\n))\n" % name, page, re.S) if "function %s(" % name in page else None
+    return found.group(0) if found else None
+
+
+ticker = (function(C, "drawTicker") or "").replace("st, hideSteps", "st").replace('hideSteps ? Math.round(100 * st.value / st.max) + "%" : ', "")
+check(all(function(C, n) and function(C, n) == function(GP, n) for n in ("pngTexts", "dropKind", "fmtTime")) and ticker == function(GP, "drawTicker"),
+      "the ticker and the reading of a PNG are the same code on both pages")
+
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
     print("     (skipped: Playwright is not installed here, so the page was not tried in a browser)")
+FIELDS = """() => [document.getElementById('positive').value, document.getElementById('negative').value, screenSet.sampler, String(screenSet.steps),
+  String(screenSet.cfg), String(screenSet.width), String(screenSet.height), String(screenSet.seed), (screenSet.loras || []).map(l => l.name).join()]"""
+DROP = """([name, type, data, target]) => { const dt = new DataTransfer();
+  if (type === 'link') dt.setData('text/uri-list', data); else dt.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, { type }));
+  const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }), drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true });
+  const at = document.querySelector(target || 'main'); at.dispatchEvent(over); at.dispatchEvent(drop); return [over.defaultPrevented, drop.defaultPrevented]; }"""
+SHOTS = os.environ.get("XYZ_SHOTS")           # a folder for screenshots, to look at the page
+
+
+def drop_steps(page, gen, seen, root):
+    """In the browser: a picture dropped on the page, and what Generate can and cannot do to it. The comparison of the checks
+    before this one is there, blind again."""
+    shot = lambda name: page.screenshot(path=os.path.join(SHOTS, name), full_page=True) if SHOTS else None
+    b64 = lambda data: base64.b64encode(data).decode()
+    text = lambda: page.inner_text("#from-gen") + "\n" + page.inner_text("#gen-line") + "\n" + page.inner_text("#mode-box") + "\n" + page.inner_text("#take-gen")
+    gen.evaluate("addLora('generate-only.safetensors', 1)")
+    gen.dispatch_event("#steps", "change")
+    page.evaluate("byId('setup').open = true")
+    page.wait_for_function("(screenSet.loras || []).length === 1")
+    before = page.evaluate(FIELDS)
+    seen["not a png"] = page.evaluate(DROP, ["notes.txt", "text/plain", b64(b"hello"), "#positive"])
+    page.wait_for_selector("text=PNG images only")
+    page.evaluate(DROP, ["bare.png", "image/png", b64(png(16, 16, 5)), ""])
+    page.wait_for_selector("text=carries no settings")
+    seen["link"] = page.evaluate(DROP, ["", "link", "https://example.com/api/gen/image?path=x.png", ""])
+    seen["unchanged"] = page.evaluate(FIELDS) == before and page.evaluate("fromImage") is None
+    evil_name = "<img src=x onerror=window.hacked=1>.png"
+    seen["file"] = page.evaluate(DROP, [evil_name, "image/png", b64(drop_png), "#positive"])
+    page.wait_for_function("!!fromImage")
+    seen["values"], seen["text"], seen["box"] = page.evaluate(FIELDS), text(), page.inner_text("#drop-box")
+    page.wait_for_function("plan && !plan.problem")
+    seen["odd"] = page.evaluate("boxes.lines['mystery.safetensors'].textContent")
+    shot("drop_setup.png")
+    # the flag: Generate's fields change, its tab broadcasts, the window gets the focus, the lists are loaded again
+    gen.fill("#steps", "17")
+    gen.fill("#positive", "typed later in Generate")
+    gen.dispatch_event("#steps", "change")
+    page.wait_for_function("String(genSet.steps) === '17'")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(300)
+    page.evaluate("loadOptions()")
+    page.wait_for_timeout(500)
+    page.check("#cmp-what-enc")
+    seen["encoders"] = page.inner_text("#cmp-intro") + page.inner_text("#gen-line")
+    page.check("#cmp-what-ck")
+    page.evaluate("screenLive = false; loadOptions()")
+    page.wait_for_timeout(500)
+    seen["after"], seen["after text"] = page.evaluate(FIELDS), text()
+    seen["sent"] = page.evaluate("(() => { const b = setupBody(); return [b.from_image, b.settings.positive, b.settings.steps, b.settings.loras.length]; })()")
+    page.click("#take-gen")
+    page.wait_for_function("String(screenSet.steps) === '17' && byId('positive').value === 'typed later in Generate'")
+    seen["back"], seen["back text"] = page.evaluate(FIELDS), text()
+    # one of the comparison's own pictures, dragged with the mouse while the names are hidden: the one of anima-01
+    names = sm._compare["names"]
+    letter = next(l for l, n in names.items() if n == ANIMA[0])
+    got = []
+    page.on("response", lambda r: got.append(r.text()) if r.url.endswith("gen-compare-import") else None)
+    page.evaluate("byId('setup').open = false")
+    mine = page.locator("#grid td:nth-child(%d) img" % (sorted(names).index(letter) + 2)).first
+    mine.scroll_into_view_if_needed()
+    at = mine.bounding_box()
+    page.mouse.move(at["x"] + 20, at["y"] + 60)
+    page.mouse.down()
+    page.mouse.move(at["x"] + 40, at["y"] + 75, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    seen["slip"] = page.evaluate("fromImage") is None and not got
+    mine.drag_to(page.locator("h1"))
+    page.wait_for_function("!!fromImage")
+    seen["blind"] = page.inner_text("#drop-box") + text() + "".join(got) + json.dumps(page.evaluate("fromImage"))
+    seen["blind values"] = page.evaluate(FIELDS)
+    shot("drop_blind.png")
+    page.once("dialog", lambda d: d.accept())
+    page.evaluate("reveal()")
+    page.wait_for_selector("text=What was sent")
+    page.evaluate("byId('setup').open = false")
+    mine.drag_to(page.locator("h1"))
+    page.wait_for_function("fromImage && !fromImage.blind")
+    seen["open"], seen["open text"] = page.evaluate(FIELDS), text()
+    seen["still here"] = page.url == root + "/compare" and page.evaluate("typeof fromImage") == "object"
+    # the ticker, on the same page
+    page.wait_for_selector("#ticker b", state="attached")
+    seen["idle"] = page.inner_text("#ticker")
+    polls = []
+    page.on("request", lambda r: polls.append(r.url) if r.url.endswith("/api/gen/status") else None)
+    sm._gpu_info, sm._attention = lambda: {"name": "RTX <b>", "total": 24 << 30, "free": 12 << 30}, lambda: "sage"
+    with sm._gen_lock:
+        sm._gen.update(ours=["x"], value=11, max=44, speed={"rate": 3.0, "start": sm.time.time()})
+    page.wait_for_function("byId('ticker').textContent.includes('step 11/44')")
+    seen["busy"] = page.inner_text("#ticker")
+    page.click("#hide")
+    page.wait_for_function("byId('ticker').textContent.includes('25%')")
+    seen["busy blind"] = page.inner_text("#ticker")
+    for width in (1800, 1700, 1600, 1500):
+        page.set_viewport_size({"width": width, "height": 1000})
+    polls.clear()
+    page.wait_for_timeout(3000)
+    seen["polls"] = len(polls)
+    seen["below"] = page.evaluate("byId('ticker').getBoundingClientRect().top >= byId('grid-card').getBoundingClientRect().bottom")
+    page.locator("#ticker").scroll_into_view_if_needed()
+    shot("ticker.png")
+    with sm._gen_lock:
+        sm._gen.update(ours=[], value=0, max=0, speed=None)
+    page.wait_for_function("!byId('ticker').textContent.includes('ETA')")
+
+
 if sync_playwright and script:
     run(checkpoints=[])
     sm._gen["results"].clear()
@@ -408,6 +606,11 @@ if sync_playwright and script:
             hacked = page.evaluate("window.hacked")
             wide = page.evaluate("document.querySelector('main').getBoundingClientRect().width")
             over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            seen = {}
+            try:
+                drop_steps(page, gen, seen, root)
+            except Exception as err:
+                seen["stopped"] = str(err).split("\n")[0]
             browser.close()
     server.shutdown()
     if browser is None:
@@ -426,5 +629,32 @@ if sync_playwright and script:
         check(resized, "browser: another window size does not hide the names again")
         check(head[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", head[16:24])[0] > 2000, "browser: the sheet is a real picture: %r" % (struct.unpack(">II", head[16:24]),))
         check(hacked is None and not errors and wide == 1920 and over <= 0, "browser: a hostile file name stays text, no script errors, the full width without a sideways scroll bar: %r" % errors)
+        got, want = seen.get, [DROPPED, DROPPED_NEG, "er_sde", "33", "4.5", "1024", "1536", "4242", "detail.safetensors"]
+        check("stopped" not in seen, "browser: the drops ran to their end: %s" % got("stopped"))
+        check(got("not a png") == [True, True] and got("file") == [True, True] and got("still here") is True and got("link") == [True, True],
+              "browser: a dropped file or link never opens in place of the page, also not on a text box")
+        check(got("unchanged") is True, "browser: no PNG, a PNG without settings and a link from elsewhere change nothing")
+        check(got("values") == want, "browser: a dropped picture fills the prompts and the settings, with its own LoRA and not Generate's: %r" % (got("values"),))
+        check("Filled in from <img src=x onerror=window.hacked=1>.png." in got("text", "") and "The image has: er_sde" in got("text", "") and "settings of the image" in got("text", "")
+              and "those of the image" in got("text", "") and "Generate now has" not in got("text", "") and "prompts and settings again" in got("text", ""),
+              "browser: the page says that it is the image's, with its file name as text")
+        check("gone.safetensors" in got("box", "") and "not-here" not in got("box", "") + got("text", "") and "from the image" in got("odd", ""),
+              "browser: what could not be taken over is said; nothing about its checkpoint")
+        check(got("after") == want and got("after text") == got("text") and got("sent") == [True, DROPPED, 33, 1],
+              "browser: the flag holds: a change in Generate, its broadcast, the focus and the lists loaded again change nothing: %r" % (got("after"),))
+        check("settings come from the image" in got("encoders", "") and "From SMACLE Generate: model " in got("encoders", ""), "browser: for text encoders too, where the model stays Generate's")
+        check((got("back") or [""])[0] == "typed later in Generate" and got("back", ["", "", "", ""])[3] == "17" and got("back", [""])[-1] == "generate-only.safetensors"
+              and "Filled in from your open SMACLE Generate tab." in got("back text", "") and "Generate now has" in got("back text", "") and "of the image" not in got("back text", ""),
+              "browser: the button ends it: Generate's prompts and settings, and its LoRA, are back")
+        check("still blind" in got("blind", "") and "a picture from this comparison." in got("blind", "") and not any(x in got("blind", "") for x in ANIMA + ["44", "Filled in:", "beta57", "euler,"]),
+              "browser: a picture of a blind comparison, dragged from the grid, does not say who made it: %r" % got("blind", "")[:200])
+        check((got("blind values") or [""])[0] == "typed in Generate, not saved" and got("blind values")[3] == "21", "browser: it gives the prompt and settings of the comparison")
+        check(got("slip") is True, "browser: a click on a picture with a small move of the mouse is not a drop")
+        check((got("open") or [""] * 4)[2:4] == ["euler", "44"] and "The image has: euler" in got("open text", ""), "browser: with the names shown, the picture's own settings")
+        check("attention:" in got("idle", "") and "step" not in got("idle", "x step"), "browser: the ticker shows its idle line: %r" % got("idle"))
+        check(all(x in got("busy", "") for x in ("RTX <b>", "VRAM 12.0/24 GB", "3.00 it/s", "step 11/44", "ETA 11s", "elapsed", "sage")) and got("below") is True,
+              "browser: and under the comparison the running image's numbers: %r" % got("busy"))
+        check("25%" in got("busy blind", "") and "44" not in got("busy blind", "44"), "browser: blind, the number of steps is left out: it could give a column away")
+        check(2 <= got("polls", 0) <= 5, "browser: one loop, also after changes of the window's size: %r polls in 3 s" % got("polls"))
         check(urls and all(u.startswith((root, "blob:")) and "typed" not in u and "remembered" not in u for u in urls), "browser: nothing goes elsewhere, no prompt in an address")
 finish()
