@@ -30,7 +30,18 @@ The comparison page is easier to read and judge (round 2 of the XYZ plan).
   checkpoint whose saved size differs by a few pixels shows its own shape at full size, which can give it away.
 - Tested: `tests/test_xyz.py` (117 checks), `tests/test_speed.py` (19), 1097 checks in the whole suite; the page and the
   saved sheet in a headless browser against a made-up instance with plain-colour pictures.
-- Not yet seen on a real instance, or in a real browser on Windows.
+- Seen on 27 December on a real instance (RTX 3080 Ti, Windows), by the assistant in the desktop app's browser pane
+  with the author's permission, the window set to 1920 x 1080:
+  - A blind "Same for all" comparison of 2 checkpoints crossed with 2 text encoders, 2 seeds, upscaled (8 images). Side
+    by side and below each other, the choice remembered; all images equally wide; below each other 76% of the window high.
+  - The full-size view beside the grid, with the outline, the position and the small map; arrows, Shift, Ctrl, F and
+    Esc (key events made by a script); "You judge on"; one line while picking, the short table after the names.
+  - `terminal.txt`: "upscaled with" in all 8 speed lines and no "hires pass"; no errors and no prompt.
+  - The ticker began a new "elapsed" at the start. A comparison stopped at 1 of 4 showed "not made" in the other three.
+- Seen then, not changed: "No picks: 2." in the tally means text encoder 2 and reads like two rows; during the upscale
+  the ticker showed "step 0/1" for a moment; with names of one and two lines the column headings are not level.
+- **Still not seen:** the saved sheet, the view over the grid in a window narrower than 1400 px, the blocks per prompt,
+  and the author's own browser.
 
 ## 1.3.0 - 27 December 2026
 The comparison has a page of its own, "XYZ" (the author's wish: one prompt through all checkpoints, with CFG in steps).
