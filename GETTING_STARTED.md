@@ -56,12 +56,14 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    line after it (a box that holds your own text is left alone unless you also tick "Put them before my own text"; the
    message under the boxes says what happened). When you change to a model that advises nothing, SMACLE only takes out the block
    it put there itself; your own text always stays. You can always edit it, and the line under the ticks says where it comes from.
-4. Which text encoder suits your model best, or which checkpoint? Open **Compare text encoders or checkpoints** (under
-   Seed and batch), choose text encoders, checkpoints, or both crossed, tick two or more
-   (take the one the model was made with along, as a reference), choose the prompts (the one on the screen, SMACLE's
-   **test prompts**, each testing one thing such as colours or counting, and your own, one per line) and press
-   **Compare**. Every encoder makes the same images with the same prompts and seeds, side by side in a screen of its
-   own that opens by itself (or use **Open the comparison** in the card). It is blind: click the best image in each
+4. Which text encoder suits your model best, or which checkpoint? Press the **Compare** button (under Seed and batch);
+   the comparison page opens. Under **1. What to compare** choose checkpoints, text encoders, or both crossed, and tick
+   two or more (take the one a model was made with along, as a reference). Checkpoints are listed by type; open a type to
+   choose its text encoder and VAE. Under **2. Prompts** use yours, SMACLE's **test prompts** (each testing one thing
+   such as colours or counting) or your own, one per line. Under **3. Settings** choose **Each at its best** or **Same
+   for all**, the number of seeds and, if you like, CFG in steps. The page shows how many images that makes; press
+   **Start**.
+   It is blind: click the best image in each
    row, then press **Show which is which** to see whose picks won. **⤢** opens an image full size: the arrow keys go
    through the images, **F** picks it, and a click on the image puts a numbered red ring around what looks off, with
    the cursor ready for a word why ("hands", "hair"; Enter keeps it, and the word is optional). The reasons stand
@@ -69,8 +71,8 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    counted per model. **Save as one image** (one sheet at full size) keeps it blind and leaves your picks off, to
    judge it again later or to show someone; **Save with my picks and marks** draws your judgement on it, with the
    reasons under each image. Each test prompt says whether it was written for a standing or a lying image; when it
-   does not fit your size, the card says so and can make it in its own frame (width and height swapped, the same
-   time). The card says first how many images it makes and roughly what that costs.
+   does not fit your size, the page says so and can make it in its own frame (width and height swapped, the same
+   time). The page says first how many images it makes and roughly what that costs.
 5. To make an image again, or start from someone else's: drop the PNG anywhere on SMACLE Generate, or press
    **Settings from an image** at the top (next to "ComfyUI log"). Its prompt, model, sampler, size, seed and the rest
    are filled in, as far as the image says them and the instance has them; a box under the title says what was

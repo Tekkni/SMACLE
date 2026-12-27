@@ -113,14 +113,16 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
 - **Maker's notes**: what the maker wrote on the model's Civitai page, read-only (on a page with versions for several
   base models, only the block for your version's base model, and it says so), and **Use these settings** for the
   values of the maker's example images.
-- **Compare text encoders or checkpoints**: the same settings with two to six text encoders, two to twelve
-  checkpoints, or both crossed (up to 4 x 4), over up to six prompts (yours, ten ready-made test prompts, and your
-  own) and up to four seeds, in one grid on a screen of its own; blind by default (A, B, C… in a random order until
-  you ask), with a pick per row and their tally. A full-size view where the arrow keys go through the images, F picks,
-  and a click puts a numbered red ring around what looks off (several per image, each with an optional word why,
-  listed under the image), counted per model, with how many images came out without a mark. Tips and test prompts follow the base model (six are covered, a neutral block for others). Test prompts can be made
-  in the frame they were written for (standing or lying). Saved as one full-size sheet without names, or with your
-  picks and marks drawn on and the reasons under each image.
+- **Compare (XYZ)**, on a page of its own at full width: checkpoints (listed by type, each type with its own text
+  encoder and VAE), two to six text encoders, or both crossed (up to 4 x 4), over up to six prompts (yours, ten
+  ready-made test prompts, and your own), up to four seeds and, if you like, CFG in steps; at most 200 images, with the
+  number shown before you start. **Each at its best** (every checkpoint with its own or its type's settings) or **Same
+  for all**. Blind by default (A, B, C… in a random order until you ask), with a pick per row and their tally, and
+  afterwards per column what was sent. A full-size view where the arrow keys go through the images, F picks, and a click
+  puts a numbered red ring around what looks off (several per image, each with an optional word why, listed under the
+  image), counted per model, with how many images came out without a mark. Tips and test prompts follow the base model
+  (six are covered, a neutral block for others). Test prompts can be made in the frame they were written for (standing
+  or lying). Saved as one sheet without names, or with your picks and marks drawn on and the reasons under each image.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
   from SMACLE's own images, ComfyUI's, Stability Matrix's, A1111's, Forge's and Civitai's. Read on your PC only; a box
   says what was filled in and what was not (a model that is not on the instance, for example).
@@ -205,6 +207,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Stability Matrix Inference (package mode; seen through the stand-in that was removed in 0.98.0, a real package: not yet) | yes, verified through the stand-in (Anima, HiresFix, live preview, live log, maker's notes, attention in use, cost line, temp-folder clean-up; the console's `>> [SMACLE]` / `<< [instance]` marks on 29 November; images made in Inference brought home and removed on the instance, 7 December). 13 December: package mode started by hand on a real instance, not by a launcher (start, marked lines, tunnel on the given port, the ready line, the cost line, "Tunnel closed" after Ctrl+C; not seen: Inference connecting, a real launcher) |
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Evidence in the log (0.96.3): the longer speed line, and one line when ComfyUI is up (its version, attention and preview flags, GPU; SMACLE's version and file fingerprint) | yes, seen (0.96.3, 10 December: the line once ComfyUI is up, and the speed line with encoder type, VAE, upscaler and hires). Scale in the speed line: seen 13 December. LoRAs in the speed line and the line after "Restart ComfyUI": seen in the log, read 25 December |
+| The comparison page "XYZ": all checkpoints by type, each at its best or the same for all, CFG in steps, up to 200 images, Stop (1.3.0) | not yet seen (tested with a made-up instance only) |
 | "Discord post" and "Tweakers post" under an image (1.2.0) | seen on 26 December 2026, both posts pasted into the real Discord and Tweakers (one checkpoint, no LoRAs) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |

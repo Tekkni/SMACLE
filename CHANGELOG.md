@@ -7,6 +7,30 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.3.0 - 27 December 2026
+The comparison has a page of its own, "XYZ" (the author's wish: one prompt through all checkpoints, with CFG in steps).
+- New: the Compare card in Generate is now a button to the comparison page, which holds both the set-up and the results
+  and uses the full width of the window.
+- New: checkpoints are listed by type (Anima, Illustrious and so on), each group folding open, with its own tick box,
+  text encoder, encoder type and VAE. **All checkpoints** ticks everything. A checkpoint whose type misses something is
+  not made and shows as N/A with the reason; the rest runs.
+- New: **Each at its best** (your saved settings for that model, else for its type, else SMACLE's starting settings,
+  else Generate's) or **Same for all**. After "Show which is which", **What was sent** shows per column the settings and
+  prompts that were used.
+- New: **CFG in steps** (from, to, step; at most 10 values), as rows of the grid.
+- New: per type a visible box for quality tags before your prompt and your negative prompt, empty until you tick it.
+- New: **Stop this comparison**, which removes only that comparison's own jobs.
+- Changed: up to 200 images (was 64) and no limit of 12 checkpoints; above 64 the page asks again with the number.
+- Fixed: the grid received only the last 60 images; a blind comparison could be guessed from the order in which columns
+  filled and files were numbered (it is now made in the random order of the letters); the comparison page started an
+  extra refresh loop at every window resize; a script error when an image arrived just after the full-size view closed.
+- Known: blind holds on the page, not in the log: the speed lines in `terminal.txt` name the models in the order they
+  were made. LoRAs from Generate go to every checkpoint, also of another type (the page says so). A checkpoint of
+  unknown type runs with the parts inside the file.
+- Tested: `tests/test_xyz.py` (56 checks; 38 of them failed on 1.2.0), 1029 checks in the whole suite; the page and the
+  saved sheet in a headless browser against a made-up instance with plain-colour pictures. **Not run on a real
+  instance, on Windows or in Firefox**; sending 200 jobs through the real tunnel is not tried.
+
 ## 1.2.0 - 26 December 2026
 A ready-made text about an image, to copy into a Discord or Tweakers message (the author's wish).
 - New: **Discord post** under the shown image in SMACLE Generate. A box shows the text (checkpoint and LoRAs with a

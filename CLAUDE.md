@@ -182,9 +182,9 @@ break it unnoticed. Those named tests are not written yet.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 26 December 2026
+## State on 27 December 2026
 
-SMACLE 1.2.0 (1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
+SMACLE 1.3.0 (1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type and CFG in steps; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
 Generate, a text to copy; 1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
@@ -239,9 +239,20 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   Names and links come from the model list and what this PC already identified, never from an online lookup; a link is
   rebuilt by `post_link`, only a Civitai model page or a Hugging Face repository, never a stored address (rule 1).
   Settings come from the job in memory (last 200), else from the workflow inside the PNG. Both posts are seen (below).
-- **Compare** (in Generate, results on `/compare`). Text encoders (up to 6), checkpoints (up to 12) or both crossed
-  (up to 4 x 4, "C2" = checkpoint C with encoder 2); up to 6 prompts (the screen's, ten shipped test prompts in
-  `COMPARE_TESTS`, own ones), up to 4 seeds, at most 64 images. Blind by default; a pick per row, tallied (per
+- **Compare (XYZ)** (set-up and results on `/compare` since 1.3.0; Generate has a button and a progress line).
+  Checkpoints (listed by base type, no limit of their own), text encoders (up to 6) or both crossed (up to 4 x 4,
+  "C2" = checkpoint C with encoder 2; checkpoints of one type when one needs its own encoder); up to 6 prompts (the
+  screen's, ten shipped test prompts in `COMPARE_TESTS`, own ones), up to 4 seeds, CFG in steps (at most 10 values,
+  rows of the grid), at most 200 images (`COMPARE_MAX_IMAGES`; above 64 the page asks again). A comparison is columns
+  times row axes (`_compare_axes`, `_compare_job`): a new axis is one more entry there. `_compare_plan` works out what
+  will be made; the page shows it before Start and `ui_gen_compare` runs it again to send. SMACLE looks up each
+  checkpoint's type itself, so a type's encoder and VAE only reach that type; a missing part gives N/A, the rest runs.
+  "Each at its best": settings saved for the model, else for the type, else `BASE_PRESETS`, else Generate's; size is
+  Generate's unless a size was saved. "Same for all": Generate's. Quality tags per type stand in visible boxes, empty
+  until ticked (rule 5: only what is in the boxes is added). Stop removes only that comparison's jobs. The prompts come
+  from an open Generate tab (BroadcastChannel, same origin) or from what Generate remembers; no new storage. 1.3.0 has
+  not run on a real instance.
+  Blind by default; a pick per row, tallied (per
   checkpoint and per encoder when crossed); names can be hidden again. A full-size view with keys (arrows, Shift,
   Ctrl, F to pick); a click puts a numbered open ring (a "mark"; crosses until 0.95.0, which covered the flaw) around
   what is off, several per image, the cursor then in a field for an optional word why; the reasons stand under the
@@ -369,7 +380,7 @@ removed from the instance only then; "Delete images on instance" took 19 tempora
 and Stop in Generate left a job sent straight to ComfyUI alone, both when that job was running and when it was waiting
 behind Generate's (clicks made by a script on the page).
 
-**Not yet seen on a real instance:** of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
+**Not yet seen on a real instance:** 1.3.0 (the comparison page as a whole); of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
 code: it probably cannot); 0.96.2's one restart for the attention on a new instance (on 10 Dec ComfyUI went from
@@ -468,13 +479,14 @@ Nothing here is decided unless it says so; the author picks what comes next.
   seed and one prompt, so a hint, not a conclusion. Also read (public v2.17.0, d497418, not run; SOURCE_REFERENCES
   82): Stability Matrix's own Anima profile recommends `er_sde` with `simple`, 30 steps, CFG 4.
 
-- Model-type rotation in Compare / XYZ (20 Dec, ideas from Stability Matrix's side and the review assistant in the room; review section 11;
-  **parked at the author's word: build nothing and run no tests on it until he says so, because testing costs GPU rent**). Said, not read
-  in the code, not tried: two labelled modes ("each at its best" with each type's own card settings, "same settings"), printed on the sheet;
-  one shared natural-language prompt with a type's quality block only if the user ticked it, and what was sent shown under each column
-  (rule 5); native pixel count per type at the same aspect ratio; two to four seeds per cell picked blind; running grouped by type and
-  laying the sheet out afterwards; a check of what each type still needs on the instance; "N/A" for a cell that does not apply; and the
-  risk that it becomes a benchmark people over-trust. A mode or a prefix is always the user's choice, never on by default.
+- Model-type rotation in Compare / XYZ (parked 20 Dec, asked for by the author on 27 December, built in 1.3.0: two
+  named modes, the same prompts for all, a type's quality tags only when ticked, N/A for what is missing). From the
+  parked ideas not built: the same native pixel count per type when no size was saved, and a warning that it becomes a
+  benchmark people over-trust.
+- XYZ, round 2 (approved as a plan on 27 December, not started): blocks stacked or side by side; the position in the
+  grid in the full-size view, beside the grid on a wide screen; a short tally instead of a wall of text; clearer wording
+  for "pick N more first"; saying beforehand what to judge on; the first column of a crossed block as wide as the rest;
+  a gap between blocks in the saved sheet; the checkpoint list of a group in more than one column.
 
 **Generate**
 - Image to video in SMACLE Generate (22 December, the author: "a very basic" one, Wan 2.2; the assistant reads that as
@@ -770,7 +782,7 @@ included; none needs picking up at once.
 
 ## Tests
 
-`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py`, `test_updates.py`, `test_posts.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
+`tests/` (see `tests/README.md`): `test_core.py`, `test_template.py`, `test_vast_folders.py`, `test_timeouts.py`, `test_lasting.py`, `test_package.py`, `test_security.py`, `test_fingerprints.py`, `test_forget.py`, `test_model_sets.py`, `test_logs.py`, `test_image_settings.py`, `test_download_checks.py`, `test_notes_bases.py`, `test_gguf.py`, `test_compare.py`, `test_xyz.py`, `test_speed.py`, `test_attention_start.py`, `test_bases.py`, `test_preview.py`, `test_checkpoint_settings.py`, `test_kobold.py`, `test_updates.py`, `test_posts.py` and `test_docs.py` (mechanical checks on the documents; what it does not check
 is at its top). Each file prints its own number of checks; the total is in the changelog entry of each version.
 They load `smacle.py`, use a temporary HOME, and simulate the instance with a local bash or a fake.
 GitHub runs them on every push (`.github/workflows/tests.yml`). Add a check for every bug fixed, and run them all

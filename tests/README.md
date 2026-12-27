@@ -19,6 +19,7 @@ python tests/test_download_checks.py
 python tests/test_notes_bases.py
 python tests/test_gguf.py
 python tests/test_compare.py
+python tests/test_xyz.py
 python tests/test_speed.py
 python tests/test_attention_start.py
 python tests/test_bases.py
