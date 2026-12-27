@@ -50,6 +50,8 @@ jobs:
         run: python tests/test_gguf.py
       - name: Compare text encoders in Generate
         run: python tests/test_compare.py
+      - name: The comparison over all checkpoints (types, best settings, CFG in steps, blind, Stop)
+        run: python tests/test_xyz.py
       - name: A speed line in the log per image
         run: python tests/test_speed.py
       - name: The attention choice on a new instance

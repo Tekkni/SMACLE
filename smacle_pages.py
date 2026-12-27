@@ -157,8 +157,8 @@ setInterval(() => refreshAll(false), 3000);
 """
 
 
-# The comparison's own screen (0.87.1, the author: in Generate's right-hand column the grid did not fit). Opened by
-# itself in a tab of its own when a comparison starts, and from a link in Generate's Compare card.
+# The comparison's own screen (0.87.1, the author: in Generate's right-hand column the grid did not fit). Opened with
+# a button in Generate, in a tab of its own; since 1.3.0 a comparison is set up here as well.
 COMPARE_PAGE = r"""<!doctype html>
 <html lang="en">
 <head>
@@ -173,7 +173,35 @@ COMPARE_PAGE = r"""<!doctype html>
             --accent:#9d92ff; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
-  main { max-width:1800px; margin:0 auto; padding:20px 16px 48px; }
+  main { margin:0 auto; padding:14px clamp(14px, 1.6vw, 40px) 48px; }   /* 1.3.0: the whole width of the window */
+  h2 { font-size:15px; margin:0 0 6px; }
+  /* 1.3.0: setting up, in three columns next to each other on a wide window */
+  .cols { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, .85fr); gap:24px; align-items:start; margin-top:10px; }
+  @media (max-width: 1150px) { .cols { grid-template-columns:minmax(0, 1fr); } }
+  .opt { display:flex; gap:6px; align-items:flex-start; margin:3px 0; overflow-wrap:anywhere; }
+  .opt > input { flex:none; margin-top:5px; }
+  .small { font-size:12px; }
+  .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .warnbox { border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:8px 0; font-size:13px; }
+  textarea { font:inherit; font-size:13px; width:100%; display:block; border:1px solid var(--line); border-radius:7px; padding:6px 8px;
+             background:var(--bg); color:var(--ink); resize:vertical; margin:2px 0 6px; }
+  select, input[type=number] { font:inherit; font-size:13px; border:1px solid var(--line); border-radius:7px; padding:3px 6px; background:var(--bg);
+             color:var(--ink); max-width:100%; }
+  input[type=number] { width:70px; }
+  summary { cursor:pointer; }
+  .grp { border:1px solid var(--line); border-radius:8px; padding:7px 10px; margin:6px 0; }
+  .grp > summary { font-size:14px; } .grp > summary input { vertical-align:-2px; }
+  .sub { margin:4px 0; }
+  .parts { display:flex; flex-wrap:wrap; gap:6px 14px; margin:6px 0; font-size:13px; }
+  .parts select { max-width:260px; }
+  .listhead { color:var(--muted); margin-top:8px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .tagframe { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; white-space:nowrap; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.45 ui-monospace, Consolas, monospace; background:var(--bg); border-radius:6px;
+        padding:6px 8px; margin:2px 0 8px; }
+  .facts td { padding:1px 14px 1px 0; vertical-align:top; font-size:13px; overflow-wrap:anywhere; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--card); padding:6px 16px; font-size:14px; }
+  #grid td.na, #grid th.na { width:96px; min-width:96px; max-width:96px; color:var(--muted); font-size:12px; font-weight:normal; overflow-wrap:anywhere; text-align:left; }
+  #grid td.na { border-left:1px dashed var(--line); }
   h1 { font-size:22px; margin:4px 0 2px; }
   .sub { color:var(--muted); margin:0 0 14px; font-size:13px; }
   a { color:var(--accent); }
@@ -191,6 +219,7 @@ COMPARE_PAGE = r"""<!doctype html>
   #grid td.seed { color:var(--muted); font-size:12px; padding-right:8px; max-width:120px; }
   #grid td.seed b { color:var(--ink); font-size:13px; }
   #grid img { display:block; width:100%; border-radius:6px; cursor:zoom-in; }
+  #grid img { object-fit:cover; }
   #grid .cell { position:relative; }
   #grid .pickable img { cursor:pointer; }
   #grid .full { position:absolute; top:6px; right:6px; background:rgba(0,0,0,.55); color:#fff; border-radius:5px;
@@ -245,21 +274,95 @@ COMPARE_PAGE = r"""<!doctype html>
 </head>
 <body>
 <main>
-  <h1>SMACLE comparison</h1>
+  <h1>SMACLE comparison <span class="muted" style="font-weight:normal">XYZ</span></h1>
   <p class="sub">version __VERSION__ &middot; <a href="/generate">SMACLE Generate</a> &middot; <a href="/">Main SMACLE screen</a></p>
+  <details class="card" id="setup" open><summary><b>Set up a comparison</b>
+    <span class="muted">what to compare, the prompts and the settings</span></summary>
+    <div class="warnbox" id="notready">Looking for ComfyUI… Open the tunnel to an instance on the main SMACLE screen if this stays here.</div>
+    <div class="cols" id="cols" style="display:none">
+      <section>
+        <h2>1. What to compare</h2>
+        <div class="row">
+          <label class="opt"><input type="radio" name="cmp-what" id="cmp-what-ck" value="checkpoints" checked onchange="compareOpen()"> checkpoints</label>
+          <label class="opt"><input type="radio" name="cmp-what" id="cmp-what-enc" value="encoders" onchange="compareOpen()"> text encoders</label>
+          <label class="opt" title="Every ticked checkpoint with every ticked text encoder"><input type="radio" name="cmp-what"
+            id="cmp-what-both" value="both" onchange="compareOpen()"> both, crossed</label>
+          <span class="grow"></span>
+          <button onclick="reloadOptions()" title="Ask the instance again which checkpoints, text encoders and VAEs it has">Reload the lists</button></div>
+        <div class="muted" id="cmp-intro" style="margin:6px 0"></div>
+        <label class="opt" id="cmp-all-row" style="margin:6px 0"><input type="checkbox" id="cmp-all" onchange="tickAll(this.checked)">
+          <b>All checkpoints</b> <span class="muted" id="cmp-all-count"></span></label>
+        <div id="cmp-list"></div>
+        <details style="margin-top:8px"><summary class="muted">Tips</summary><div class="muted" id="cmp-tip"></div></details>
+      </section>
+      <section>
+        <h2>2. Prompts <span class="muted" style="font-weight:normal">each prompt makes its own rows; up to 6</span></h2>
+        <label class="opt"><input type="checkbox" id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
+        <textarea id="positive" rows="4" autocomplete="off" aria-label="Prompt" placeholder="Prompt" oninput="typed.positive = true; compareEstimate()"></textarea>
+        <label class="muted" for="negative">Negative prompt (goes with every prompt)</label>
+        <textarea id="negative" rows="2" autocomplete="off" oninput="typed.negative = true; compareEstimate()"></textarea>
+        <div class="row muted"><span class="grow" id="from-gen"></span>
+          <button onclick="takePrompts()" title="Puts Generate's prompt and negative prompt in these two boxes again">Take Generate's prompts again</button></div>
+        <div class="warnbox" id="own-head" style="display:none"></div>
+        <details id="cmp-tests-box" style="margin:8px 0"><summary class="muted">Test prompts from SMACLE: each tests one thing</summary>
+          <div class="muted" id="cmp-heads" style="margin:4px 0"></div>
+          <div id="cmp-tests"></div>
+          <div class="muted" style="margin-top:4px">Written for anime models such as Anima (tags and sentences). "Standing" or
+            "lying": the frame a test was written for; in the other frame a head or feet can fall off the edge.</div></details>
+        <div id="cmp-frame" style="display:none; margin:6px 0; font-size:13px">
+          <div id="cmp-frame-text" style="color:var(--warn)"></div>
+          <label class="opt" style="margin-top:4px"><input type="checkbox" id="cmp-own-frame" onchange="compareEstimate()"> Make those in
+            their own frame (width and height swapped: the same number of pixels, so the same time)</label></div>
+        <label class="muted" for="cmp-own">Own prompts, one per line (optional; not saved)</label>
+        <textarea id="cmp-own" rows="2" autocomplete="off" oninput="compareEstimate()"></textarea>
+        <details id="preview" ontoggle="drawPreview()"><summary class="muted">See exactly which text will be sent</summary><div id="preview-text"></div></details>
+      </section>
+      <section>
+        <h2>3. Settings</h2>
+        <div id="mode-box">
+          <label class="opt"><input type="radio" name="cmp-mode" id="mode-best" value="best" checked onchange="compareEstimate()">
+            <span><b>Each at its best.</b> Every checkpoint with the settings you saved for it, else for its type, else SMACLE's
+            starting settings for that type, else those of Generate.</span></label>
+          <label class="opt"><input type="radio" name="cmp-mode" id="mode-same" value="same" onchange="compareEstimate()">
+            <span><b>Same for all.</b> Every checkpoint with the settings of Generate.</span></label></div>
+        <div class="muted" id="gen-line" style="margin:8px 0"></div>
+        <label class="opt" style="margin-top:8px"><input type="checkbox" id="cfg-on" onchange="cfgTick()"> <span><b>CFG in steps</b>: each
+          prompt and seed again for every value (this replaces the CFG in both ways above)</span></label>
+        <div class="row" id="cfg-row" style="display:none"><label>from <input type="number" id="cfg-from" value="3" min="0.1" max="30" step="0.1" oninput="compareEstimate()"></label>
+          <label>to <input type="number" id="cfg-to" value="6" min="0.1" max="30" step="0.1" oninput="compareEstimate()"></label>
+          <label>step <input type="number" id="cfg-step" value="1" min="0.05" max="30" step="0.05" oninput="compareEstimate()"></label></div>
+        <div class="muted" id="turbo-note" style="display:none; margin:4px 0">Turbo or distilled checkpoints are ticked. They are
+          mostly made for a CFG of about 1, so a higher or stepped CFG usually looks bad for them. That is normal; it says little about the checkpoint.</div>
+        <div class="row" style="margin-top:8px"><label>Seeds <select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
+          <option>2</option><option>3</option><option selected>4</option></select></label>
+          <label class="opt"><input type="checkbox" id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
+        <div id="cmp-estimate" style="margin:10px 0"></div>
+        <div class="muted" id="cmp-notes"></div>
+        <div class="row" style="margin-top:8px"><button class="primary" id="cmp-go" onclick="compareStart()" disabled>Start</button>
+          <span class="muted" id="cmp-busy"></span></div>
+        <div class="warnbox" id="confirm" style="display:none"><div id="confirm-text"></div>
+          <div class="row" style="margin-top:6px"><button class="primary" id="confirm-yes" onclick="compareStart(true)"></button>
+            <button onclick="confirmHide()">Not now</button></div></div>
+        <div id="cmp-said" class="bad" role="status"></div>
+      </section>
+    </div>
+  </details>
   <div class="card">
     <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
+      <button onclick="stopRun()" id="stoprun" style="display:none" title="Stops only this comparison's own images: what is in already stays, and other jobs on the instance go on">Stop this comparison</button>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
       <button onclick="hideNames()" id="hide" style="display:none" title="Blind again: the letters lose their names, and you can pick again">Hide the names again</button>
-      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid at the images' own size: letters and seeds, names only after Show which is which, no settings">Save as one image</button>
+      <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid: letters, seeds and CFG steps, names only after Show which is which, no other settings">Save as one image</button>
       <button onclick="saveGrid(true)" id="savejudged" style="display:none" title="The same, with your picks and numbered marks drawn on it and the reasons under each image: to keep, or to hand to someone or to a language model">Save with my picks and marks</button></div>
+    <div id="mode" style="margin-top:4px; font-size:14px"></div>
     <ol id="steps" style="display:none"></ol>
     <div class="muted" id="key" style="margin-top:6px"></div>
     <div id="tally" style="margin-top:6px; font-size:14px"></div>
     <div id="flawtally" style="margin-top:4px; font-size:14px"></div>
     <div class="muted" id="saved" style="margin-top:4px"></div>
   </div>
-  <div class="card"><div id="grid"></div><div id="legend" class="muted"></div></div>
+  <div class="card" id="sent" style="display:none"></div>
+  <div class="card" id="grid-card"><div id="grid"></div><div id="legend" class="muted"></div></div>
   <footer>__DISCLAIMER__</footer>
 </main>
 <script>
@@ -276,20 +379,418 @@ async function call(path, opts) {
 }
 const act = (name, body) => call("/api/" + name, { method: "POST",
   headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body || {}) });
-let shown = "", last = null;
+// ---- Setting up a comparison (on this page since 1.3.0; until then a card in SMACLE Generate) ----
+// Outside names (files, types) are only ever put on the page as text (rule 11): el() below makes text nodes.
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k in e && k !== "style" && k !== "list") e[k] = v; else e.setAttribute(k, v); }
+  e.append(...kids.filter(k => k !== null && k !== undefined));
+  return e;
+}
+const byId = id => document.getElementById(id);
+let opts = null, screenSet = null, screenLive = false, plan = null, planAt = 0, planTimer = null, wantTimer = null, state = null;
+const typed = { positive: false, negative: false };      // a box you typed in is not filled from Generate again by itself
+const cmpTicks = { encoders: new Set(), checkpoints: new Set() };
+const groups = {};                                       // per type: its text encoder, encoder type, VAE and the two boxes
+const boxes = {};                                        // per type: the elements that change after each look at the plan
+const FROM_CK = "@checkpoint";
+
+// The fields of SMACLE Generate: from its open tab when there is one (straight from tab to tab, nothing is stored or sent
+// anywhere), else as SMACLE remembers them. With "Forget my prompts" SMACLE remembers no prompts, so none come from there.
+const genTab = "BroadcastChannel" in window ? new BroadcastChannel("smacle-generate") : null;
+if (genTab) genTab.onmessage = e => { if (e.data && e.data.settings) { screenLive = true; takeScreen(e.data.settings); } };
+function askGenerate() { if (genTab) genTab.postMessage({ ask: true }); }
+window.addEventListener("focus", askGenerate);
+function takeScreen(s) {
+  screenSet = s;
+  if (!opts) return;
+  ["positive", "negative"].forEach(k => { if (!typed[k]) byId(k).value = s[k] || ""; });
+  prefillGroup();
+  const te = compareWhat() === "encoders" ? "" : ", text encoder " + (s.text_encoder || "from the checkpoint");
+  byId("gen-line").textContent = "Generate now has: " + [s.sampler + ", " + s.scheduler, s.steps + " steps", "CFG " + s.cfg, "CLIP skip " + s.clip_skip,
+    s.width + " \u00d7 " + s.height + (s.scale > 1 ? " (Scale \u00d7" + s.scale + ")" : ""), "seed " + (Number(s.seed) < 0 ? "random" : s.seed)].join(" \u00b7 ") +
+    (compareWhat() === "checkpoints" ? "" : ", model " + s.model + te + ", encoder type " + (s.te_type || "none") + ", VAE " + (s.vae || "from the checkpoint")) +
+    ((s.loras || []).length ? " \u00b7 LoRAs: " + s.loras.length : "") + (+s.hires_passes ? " \u00b7 hires fix on" : "") +
+    (s.upscaler ? " \u00b7 upscaled with " + s.upscaler : "") + ". Change these in SMACLE Generate.";
+  byId("from-gen").textContent = screenLive ? "Filled in from your open SMACLE Generate tab." :
+    "Filled in from what SMACLE remembers of Generate (no Generate tab is open).";
+  compareEstimate();
+}
+function takePrompts() { typed.positive = typed.negative = false; askGenerate(); if (screenSet) takeScreen(screenSet); }
+
+async function loadOptions() {
+  clearTimeout(wantTimer);
+  try { opts = await call("/api/gen/options"); }
+  catch (e) { if (!opts) { byId("notready").textContent = e.message; wantTimer = setTimeout(loadOptions, 5000); } else say(e.message); return; }
+  byId("notready").style.display = "none"; byId("cols").style.display = "";
+  for (const k of ["checkpoints", "encoders"]) { const have = new Set(k === "encoders" ? opts.text_encoders : opts.checkpoints);
+    cmpTicks[k].forEach(n => { if (!have.has(n)) cmpTicks[k].delete(n); }); }
+  // hires fix and "Upscale with" start off every time in Generate, so a remembered one does not count here either
+  if (!screenLive) screenSet = Object.assign({}, opts.settings, { hires_passes: 0, upscaler: "", ws_save: opts.settings.ws_save && opts.ws_save_available });
+  compareOpen();
+  takeScreen(screenSet);
+  askGenerate();
+}
+function reloadOptions() { say(""); loadOptions(); }
+function say(text) { byId("cmp-said").textContent = text || ""; }
+
+function compareWhat() { return byId("cmp-what-both").checked ? "both" : byId("cmp-what-ck").checked ? "checkpoints" : "encoders"; }
+function compareTicked(kind) { const all = (kind === "encoders" ? opts.text_encoders : opts.checkpoints) || []; return all.filter(n => cmpTicks[kind].has(n)); }
+function infoOf(name) { return ((opts && opts.compare_info) || {})[name] || { type: "Unknown", needs: false }; }
+function typesOf(names) { const t = {}; names.forEach(n => (t[infoOf(n).type] = t[infoOf(n).type] || []).push(n));
+  return Object.keys(t).sort((a, b) => (a === "Unknown") - (b === "Unknown") || t[b].length - t[a].length || (a < b ? -1 : 1)).map(k => [k, t[k]]); }
+
+// One tick box with its name; for a checkpoint also its marks and, once it is ticked, what it will be made with
+function tickLine(kind, name) {
+  const box = el("input", { type: "checkbox", checked: cmpTicks[kind].has(name) });
+  box.dataset.kind = kind; box.value = name;
+  const text = el("span", {}, name), info = infoOf(name), line = el("div", { className: "muted small" });
+  if (kind === "checkpoints") {
+    if (info.turbo) text.append(" ", el("span", { className: "tagframe", title: "The name says turbo or distilled: usually wants its own steps and CFG, often CFG 1" }, "turbo"));
+    if (info.aio) text.append(" ", el("span", { className: "tagframe", title: "An all-in-one file: it uses its own text encoder and VAE" }, "all-in-one"));
+    if (info.saved === "model") text.append(" ", el("span", { className: "tagframe", title: "You saved settings for this checkpoint in SMACLE Generate" }, "own saved settings"));
+    text.append(line);
+    boxes.lines[name] = line;
+  }
+  box.onchange = () => { if (box.checked) cmpTicks[kind].add(name); else cmpTicks[kind].delete(name); ticksChanged(); };
+  return el("label", { className: "opt" }, box, text);
+}
+function ticksChanged() { drawCounts(); drawTips(); compareEstimate(); }
+function setTicks(names, on) {
+  names.forEach(n => { if (on) cmpTicks.checkpoints.add(n); else cmpTicks.checkpoints.delete(n); });
+  document.querySelectorAll('#cmp-list input[data-kind="checkpoints"]').forEach(i => { i.checked = cmpTicks.checkpoints.has(i.value); });
+  ticksChanged();
+}
+function tickAll(on) { setTicks(opts.checkpoints || [], on); }
+function drawCounts() {
+  const count = (box, names, out) => { const n = names.filter(x => cmpTicks.checkpoints.has(x)).length;
+    box.checked = n > 0 && n === names.length; box.indeterminate = n > 0 && n < names.length;
+    out.textContent = n + " of " + names.length + " ticked"; };
+  count(byId("cmp-all"), opts.checkpoints || [], byId("cmp-all-count"));
+  Object.values(boxes.groups || {}).forEach(b => count(b.all, b.names, b.count));
+}
+
+function select(list, value, first, onpick) {
+  const s = el("select", {}, ...first.map(([v, t]) => el("option", { value: v }, t)), ...(list || []).map(v => el("option", { value: v }, v)));
+  s.value = value; if (s.value !== value) s.value = first[0][0];
+  s.onchange = () => { onpick(s.value); compareEstimate(); };
+  return s;
+}
+function groupState(type) {
+  return groups[type] = groups[type] || { text_encoder: "", te_type: "", vae: "", before: "", negative: "", advised: false, open: false, touched: false };
+}
+// A type that needs its own text encoder starts with Generate's choice when Generate's model is of that same type
+function prefillGroup() {
+  const s = screenSet, info = s && infoOf(s.model);
+  if (!info || !info.needs) return;
+  const g = groupState(info.type);
+  if (g.touched) return;
+  const same = ["text_encoder", "te_type", "vae"].every(k => g[k] === (s[k] || ""));
+  Object.assign(g, { text_encoder: s.text_encoder || "", te_type: s.text_encoder ? s.te_type || "" : "", vae: s.vae || "" });
+  if (!same && boxes.groups && boxes.groups[info.type]) fillParts(info.type);
+}
+function fillParts(type) {
+  const b = boxes.groups[type], g = groupState(type), needs = b.needs;
+  const first = needs ? [["", "Choose…"], [FROM_CK, "From the checkpoint"]] : [["", "From the checkpoint"]];
+  const set = k => v => { g[k] = v; g.touched = true; b.typeRow.style.display = g.text_encoder && g.text_encoder !== FROM_CK ? "" : "none"; };
+  b.typeRow.replaceChildren("Encoder type ", select(opts.te_types, g.te_type, [["", "Choose…"]], set("te_type")));
+  b.parts.replaceChildren(el("label", {}, "Text encoder ", select(opts.text_encoders, g.text_encoder, first, set("text_encoder"))), b.typeRow,
+    el("label", {}, "VAE ", select(opts.vaes, g.vae, first, set("vae"))));
+  b.typeRow.style.display = g.text_encoder && g.text_encoder !== FROM_CK ? "" : "none";
+}
+// The advised quality prompts, on the tick only, into the two boxes where you see them; unticking takes the same text out
+function advise(type, on) {
+  const a = (opts.quality_prompts || {})[type], g = groupState(type), b = boxes.groups[type];
+  g.advised = on;
+  for (const [key, text] of [["before", a && a.positive], ["negative", a && a.negative]]) {
+    if (!text) continue;
+    const have = g[key], ours = have === text || have.startsWith(text + "\n\n");
+    if (on && !ours) g[key] = text + (have.trim() ? "\n\n" + have : "");
+    if (!on && ours) g[key] = have === text ? "" : have.slice(text.length + 2);
+    b[key].value = g[key];
+  }
+  compareEstimate();
+}
+function groupBlock(type, names) {
+  const g = groupState(type), needs = names.some(n => infoOf(n).needs), a = (opts.quality_prompts || {})[type], tip = (opts.compare_tips || {})[type];
+  const b = boxes.groups[type] = { names, needs, all: el("input", { type: "checkbox", title: "All of this type" }), count: el("span", { className: "muted" }),
+    warn: el("span", { className: "warn small" }), parts: el("div", { className: "parts" }), typeRow: el("label") };
+  b.all.onclick = e => e.stopPropagation();
+  b.all.onchange = () => setTicks(names, b.all.checked);
+  b.head = el("summary", {}, b.all, " ", el("b", {}, type), " ", b.count, " ", b.warn);
+  const area = (key, rows, label) => { b[key] = el("textarea", { rows, value: g[key], autocomplete: "off" });
+    b[key].oninput = () => { g[key] = b[key].value; compareEstimate(); };
+    return el("label", { className: "muted" }, label, b[key]); };
+  const tick = el("input", { type: "checkbox", checked: g.advised, disabled: !a || (!a.positive && !a.negative) });
+  tick.onchange = () => advise(type, tick.checked);
+  const advice = !a ? "No advised quality tags for this type." : (a.positive ? "" : "None advised for the prompt (" + a.positive_from + "). ") +
+    (a.negative ? "" : a.negative === "" ? "The card advises an empty negative prompt; what you typed under Prompts still goes along." : "None advised for the negative prompt.");
+  b.box = el("details", { className: "grp", open: g.open }, b.head,
+    el("div", { className: "muted small" }, type === "Unknown" ? "SMACLE does not know the type of these, so it cannot tell whether they need a text encoder of " +
+      "their own. \"Identify via Civitai\" in SMACLE Generate can find out." : needs ? "This type needs its own text encoder and VAE. They go to this type only." : ""),
+    b.parts,
+    el("details", { className: "sub", open: !!(g.before || g.negative) }, el("summary", { className: "muted" }, "Quality tags for this type (optional)"),
+      el("label", { className: "opt" }, tick, el("span", {}, "Fill in the advised quality tags ", el("span", { className: "muted small" }, advice))),
+      area("before", 2, "Goes before your prompt, with an empty line after it"), area("negative", 2, "Goes before your negative prompt")),
+    tip ? el("details", { className: "sub" }, el("summary", { className: "muted" }, "Tips for this type"), tipBlock(tip)) : null,
+    ...names.map(n => tickLine("checkpoints", n)));
+  b.box.ontoggle = () => { g.open = b.box.open; };
+  fillParts(type);
+  return b.box;
+}
+// Shipped text of SMACLE itself (COMPARE_TIPS), with its own layout
+function tipBlock(tip) { const d = el("div", { className: "muted" }); d.innerHTML = tip.lines.map(t => '<div style="margin-top:6px">' + t + "</div>").join("") +
+  '<div style="margin-top:6px"><a href="' + esc(tip.src) + '" target="smacle-card" rel="noopener">model card &#8599;</a></div>'; return d; }
+
+function compareOpen() {
+  const what = compareWhat(), list = byId("cmp-list"), cap = (opts.compare_limits || {});
+  boxes.groups = {}; boxes.lines = {};
+  const head = t => el("div", { className: "listhead" }, t);
+  const plain = kind => { const names = (kind === "encoders" ? opts.text_encoders : opts.checkpoints) || [];
+    return names.length ? names.map(n => tickLine(kind, n)) : [el("span", { className: "muted" }, "No " + (kind === "encoders" ? "text encoders" : "checkpoints") + " on the instance yet.")]; };
+  if (what === "checkpoints") list.replaceChildren(...((opts.checkpoints || []).length ? typesOf(opts.checkpoints).map(([t, names]) => groupBlock(t, names)) : plain("checkpoints")));
+  else if (what === "encoders") list.replaceChildren(...plain("encoders"));
+  else list.replaceChildren(head("Checkpoints: A, B, C, D"), ...plain("checkpoints"), head("Text encoders: 1, 2, 3, 4"), ...plain("encoders"));
+  byId("cmp-all-row").style.display = what === "checkpoints" ? "" : "none";
+  byId("mode-box").style.display = what === "checkpoints" ? "" : "none";
+  byId("cmp-intro").textContent = what === "encoders"
+    ? "Tick two or more (at most " + cap.encoders + "). Everything else comes from SMACLE Generate; every encoder gets the same prompts and the same seeds."
+    : what === "checkpoints"
+    ? "Tick two or more, grouped by type. Each type has its own text encoder and VAE; the prompts and seeds are the same for all."
+    : "Tick 2 to 4 checkpoints of one type and 2 to 4 text encoders: every checkpoint is made with every encoder, the rest from SMACLE Generate. " +
+      "In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
+  drawTests(); ticksChanged();
+  if (screenSet) takeScreen(screenSet);
+}
+// ---- tips and test prompts (0.88.0 to 0.97.0, moved here from Generate in 1.3.0) ----
+let cmpTipBase = null;       // which base model the tips and test prompts are for (null: from Generate's model)
+function cmpBaseOf(name) { const t = infoOf(name).type; return ((opts && opts.compare_tips) || {})[t] ? t : ""; }
+function cmpScreenBase() { return screenSet ? cmpBaseOf(screenSet.model) : ""; }
+// the base models "Tips for:" offers: those of the ticked checkpoints (when checkpoints are compared), else those on the
+// instance, else all with tips; in the order of the tips
+function cmpBases() {
+  const all = Object.keys((opts && opts.compare_tips) || {});
+  const of = names => { const found = new Set(names.map(cmpBaseOf).filter(Boolean)); return all.filter(k => found.has(k)); };
+  let found = compareWhat() === "encoders" ? [] : of(compareTicked("checkpoints"));
+  if (!found.length) found = of((opts && opts.checkpoints) || []);
+  return found.length ? found : all;
+}
+function cmpBase() {
+  if (cmpTipBase !== null) return cmpTipBase;
+  const screen = cmpScreenBase(), offered = cmpBases();
+  return !screen || offered.includes(screen) ? screen : (offered[0] || "");
+}
+function cmpSetBase(v) { cmpTipBase = v; drawTips(); compareEstimate(); }
+// a shipped test prompt as it is sent: Anima's head swapped for the chosen base model's prefix (or none)
+function cmpTestText(text) {
+  const head = (opts && opts.compare_head) || "", pre = compareWhat() === "checkpoints" ? "" : ((opts && opts.compare_prefixes) || {})[cmpBase()] || "";
+  return head && text.startsWith(head) ? pre + text.slice(head.length) : text;
+}
+function drawTips() {
+  const what = compareWhat(), tips = opts.compare_tips || {}, base = cmpBase(), tip = base ? tips[base] : null, box = byId("cmp-tip");
+  const offered = cmpBases(), shown = base && !offered.includes(base) ? offered.concat([base]) : offered;
+  const part = html => { const d = el("div", { style: "margin-top:6px" }); d.innerHTML = html; return d; };      // SMACLE's own text only
+  const choose = el("select", {}, ...shown.map(k => el("option", { value: k }, k)), el("option", { value: "" }, "Other / not sure"));
+  choose.value = base; choose.onchange = () => cmpSetBase(choose.value);
+  box.replaceChildren(part(what === "encoders" ? "<b>Tip:</b> tick the text encoder the model was made with as well, as a reference. " +
+      "Encoders of one kind often differ only a little; several prompts and seeds show it better than one image."
+    : "<b>Tip:</b> tick the base model as well, as a reference." + (what === "both" ? " <b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed." : "")),
+    el("div", { style: "margin-top:6px" }, "Tips for: ", choose),
+    tip ? tipBlock(tip) : part((opts.compare_tip_neutral || []).join("<br>")));
+  document.querySelectorAll("#cmp-tests [data-test]").forEach(s => { s.textContent = cmpTestText(s.dataset.test); });
+  drawHeads();
+}
+function drawHeads() {
+  const box = byId("cmp-heads"), pre = opts.compare_prefixes || {};
+  if (compareWhat() !== "checkpoints") { box.textContent = ""; return; }
+  const types = typesOf(compareTicked("checkpoints")).map(x => x[0]);
+  box.textContent = !types.length ? "" : "A test prompt starts with its type's own quality tags: " + types.map(t => t + ": " +
+    ((groups[t] || {}).before || "").trim().replace(/\s+/g, " ").replace(/^$/, (pre[t] || "none").trim())).join("; ") +
+    ". Text in a type's own box takes the place of that start, so there are never two.";
+}
+function drawTests() {
+  const box = byId("cmp-tests"), was = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
+  const kind = compareWhat() === "encoders" ? "encoders" : "checkpoints", tests = opts.compare_tests || [];
+  const test = ([name, text, _kind, frame]) => { const t = el("input", { type: "checkbox", checked: was.has(name) }), body = el("span", { className: "muted" });
+    t.value = name; t.onchange = compareEstimate; body.dataset.test = text;
+    return el("label", { className: "opt" }, t, el("span", {}, el("b", {}, name), " ", frame ? el("span", { className: "tagframe", title: "Written for a " + frame + " image" }, frame) : "", " ", body)); };
+  box.replaceChildren(el("div", { className: "listhead" }, kind === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand"),
+    ...tests.filter(x => x[2] === kind).map(test), el("div", { className: "listhead" }, "Also useful"), ...tests.filter(x => x[2] !== kind).map(test));
+}
+// 0.96.0 (the author: "sometimes composition has a big effect"): a ticked test prompt written for the other frame
+// than Generate's size gets a quiet warning, and the choice to make it in its own frame
+function compareFrames() {
+  const box = byId("cmp-frame");
+  if (!opts || !screenSet) return;
+  const w = parseInt(screenSet.width, 10), h = parseInt(screenSet.height, 10);
+  const have = h > w ? "standing" : w > h ? "lying" : "", ticked = new Set(comparePrompts().tests);
+  const off = (opts.compare_tests || []).filter(t => ticked.has(t[0]) && t[3] && have && t[3] !== have).map(t => t[0]);
+  box.style.display = off.length ? "" : "none";
+  if (!off.length) return;
+  const names = off.length === 1 ? off[0] : off.slice(0, -1).join(", ") + " and " + off[off.length - 1];
+  const want = have === "lying" ? "standing" : "lying", text = byId("cmp-frame-text"), on = byId("cmp-own-frame").checked;
+  // 0.96.1: "the other prompts" only when there are any (your prompt, own prompts, tests that are not turned)
+  const p = comparePrompts();
+  const others = (p.screen ? 1 : 0) + p.own.length + p.tests.filter(t => !off.includes(t)).length;
+  // 1.3.0: with "Each at its best" a checkpoint can have a size of its own, so no numbers there
+  const own = compareWhat() === "checkpoints" && byId("mode-best").checked;
+  text.style.color = on ? "var(--muted)" : "var(--warn)";
+  text.textContent = on
+    ? names + " will be made " + (own ? want : "at " + h + " \u00d7 " + w + " (" + want + ",") + " " + (own ? "(" : "") + (off.length === 1 ? "its" : "their") + " own frame)"
+      + (others && !own ? "; the other prompts at " + w + " \u00d7 " + h : "") + "."
+    : names + (off.length === 1 ? " is" : " are") + " written for a " + want + " image; " + (own ? "in this frame" : "at " + w + " \u00d7 " + h) +
+      (want === "standing" ? " a head or feet may fall off the edge." : " what stands side by side may not fit.");
+}
+function comparePrompts() {
+  return { screen: byId("cmp-screen").checked, tests: [...document.querySelectorAll("#cmp-tests input:checked")].map(i => i.value),
+           own: byId("cmp-own").value.split("\n").map(l => l.trim()).filter(Boolean) };
+}
+// Your prompt may already start with one type's advised tags (Generate's tick puts them there): then every type gets them
+function drawOwnHead() {
+  const box = byId("own-head"), all = opts.quality_prompts || {}, text = byId("positive").value;
+  const found = compareWhat() === "checkpoints" && Object.keys(all).find(t => all[t].positive && (text.trim() === all[t].positive || text.startsWith(all[t].positive + "\n\n")));
+  box.style.display = found ? "" : "none";
+  if (!found) return;
+  const take = el("button", {}, "Take them out of this box");
+  take.onclick = () => { byId("positive").value = text.trim() === all[found].positive ? "" : text.slice(all[found].positive.length + 2); typed.positive = true; compareEstimate(); };
+  box.replaceChildren("Your prompt starts with the advised tags for " + found + ". As it stands, every type gets them" +
+    (((groups[found] || {}).before || "").trim().startsWith(all[found].positive) ? ", and " + found + " twice (its own box has them too)" : "") + ". ", take);
+}
+function cfgTick() { byId("cfg-row").style.display = byId("cfg-on").checked ? "" : "none"; compareEstimate(); }
+
+// ---- the plan: SMACLE works out what will be made, and this page shows it before Start ----
+function setupBody() {
+  const what = compareWhat(), body = Object.assign({ what, seeds: Number(byId("cmp-seeds").value), blind: byId("cmp-blind").checked,
+    settings: Object.assign({}, screenSet, { positive: byId("positive").value, negative: byId("negative").value }),
+    checkpoints: what === "encoders" ? [] : compareTicked("checkpoints"), encoders: what === "checkpoints" ? [] : compareTicked("encoders"),
+    own_frame: byId("cmp-own-frame").checked, base: cmpBase() }, comparePrompts());
+  if (what === "checkpoints") { body.mode = byId("mode-best").checked ? "best" : "same"; body.groups = {};
+    Object.keys(boxes.groups).forEach(t => { const g = groupState(t); body.groups[t] = { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae, before: g.before, negative: g.negative }; }); }
+  if (byId("cfg-on").checked) body.cfg = { from: byId("cfg-from").value, to: byId("cfg-to").value, step: byId("cfg-step").value };
+  return body;
+}
+function compareEstimate() {
+  if (!opts || !screenSet) return;
+  compareFrames(); drawOwnHead(); drawHeads(); confirmHide();
+  plan = null; planAt++; drawGo();                        // nothing can be started on an old plan
+  clearTimeout(planTimer); planTimer = setTimeout(askPlan, 250);
+}
+async function askPlan() {
+  const at = planAt;
+  let got;
+  try { got = await act("gen-compare-plan", setupBody()); } catch (e) { got = { problem: e.message, columns: [], notes: [], total: 0 }; }
+  if (at !== planAt) return;                              // something was changed meanwhile
+  plan = got;
+  drawPlan();
+}
+function timeText(p) {
+  if (!p.seconds) return "Time and cost: a guess is possible after one image.";
+  const sec = p.total * p.seconds;
+  return "About " + (sec < 90 ? Math.round(sec) + " s" : Math.round(sec / 60) + " min") + (p.price ? " and about $" + (sec / 3600 * p.price).toFixed(2) : "") +
+    " (a guess from your last image, " + p.seconds + " s" + (p.price ? ", at $" + p.price + "/h" : "") + "; other steps or sizes, and loading each model once, come on top).";
+}
+function drawPlan() {
+  const p = plan, what = compareWhat(), columns = p.columns || [];
+  Object.values(boxes.lines).forEach(l => { l.textContent = ""; l.className = "muted small"; });
+  columns.forEach(c => { const l = boxes.lines[c.name]; if (!l) return;
+    const line = Object.fromEntries(c.lines || []);
+    l.textContent = c.na ? "Not made (N/A): " + c.na + "." : [line["Sampler and scheduler"], line["Steps"] + " steps", "CFG " + line["CFG"],
+      line["CLIP skip"] > 1 ? "CLIP skip " + line["CLIP skip"] : "", line["Size"]].filter(Boolean).join(" \u00b7 ") + " \u2014 " + c.source + "." + (c.notes.length ? " " + c.notes.join(" ") : "");
+    if (c.na) l.className = "warn small"; });
+  Object.entries(boxes.groups).forEach(([t, b]) => { const na = columns.filter(c => c.type === t && c.na), had = b.warn.textContent;
+    b.warn.textContent = na.length ? "\u26a0 " + na.length + " not made: " + [...new Set(na.map(c => c.na))].join("; ") : "";
+    if (na.length && !had) b.box.open = true; });
+  const n = columns.filter(c => !c.na).length, na = columns.length - n;
+  const things = what === "encoders" ? compareTicked("encoders").length : p.made;
+  const word = what === "encoders" ? "text encoders" : what === "checkpoints" ? "checkpoints" : "pairs";
+  const est = byId("cmp-estimate");
+  est.className = p.problem ? "warn" : "";
+  est.replaceChildren(p.problem ? p.problem : el("b", {}, p.total + (p.total === 1 ? " image" : " images")),
+    p.problem ? "" : " = " + things + " " + word + " \u00d7 " + p.prompts + (p.prompts === 1 ? " prompt" : " prompts") + " \u00d7 " + byId("cmp-seeds").value + " seed(s)" +
+      (p.cfgs && p.cfgs.length ? " \u00d7 " + p.cfgs.length + " CFG (" + p.cfgs.join(", ") + ")" : "") + ". " + timeText(p));
+  byId("cmp-notes").textContent = (na && !p.problem ? na + " ticked checkpoint(s) will not be made; the rest will. " : "") + (p.notes || []).join(" ");
+  byId("turbo-note").style.display = what !== "encoders" && compareTicked("checkpoints").some(x => infoOf(x).turbo) && (byId("cfg-on").checked || (what === "checkpoints" && byId("mode-same").checked)) ? "" : "none";
+  drawPreview(); drawGo();
+}
+function drawPreview() {
+  const box = byId("preview-text");
+  box.replaceChildren();
+  if (!byId("preview").open || !plan) return;
+  if (compareWhat() !== "checkpoints") { box.append(el("div", { className: "muted" }, "Your prompts exactly as they stand above; every text encoder or checkpoint gets the same.")); return; }
+  const seen = new Set();
+  plan.columns.filter(c => c.prompts).forEach(c => { if (seen.has(c.type)) return; seen.add(c.type); box.append(el("div", { className: "listhead" }, c.type), ...sentTexts(c)); });
+  if (!seen.size) box.append(el("div", { className: "muted" }, "Tick at least two checkpoints and a prompt first."));
+}
+function sentTexts(c) {
+  return c.prompts.map(([label, text]) => el("div", {}, el("b", { className: "small" }, label), el("pre", {}, text)))
+    .concat([el("div", {}, el("b", { className: "small" }, "Negative prompt"), el("pre", {}, c.negative || "(empty)"))]);
+}
+function drawGo() {
+  const busy = state && state.running, ready = state && state.tunnel_ready;
+  byId("cmp-go").disabled = !plan || !!plan.problem || !plan.total || busy || !ready || starting;
+  byId("cmp-busy").textContent = starting ? "Sending to ComfyUI…" : busy ? "Wait until the images that are being made are done, or stop them." : state && !ready ? "The tunnel is closed." : "";
+}
+let starting = false;
+function confirmHide() { byId("confirm").style.display = "none"; }
+async function compareStart(sure) {
+  if (!plan || plan.problem || starting) return;
+  const ask = (opts.compare_limits || {}).ask, total = plan.total;
+  if (total > ask && !sure) {
+    byId("confirm-text").textContent = "This makes " + total + " images on your rented machine. " + timeText(plan);
+    byId("confirm-yes").textContent = "Yes, make " + total + " images"; byId("confirm").style.display = ""; return;
+  }
+  confirmHide(); say(""); starting = true; drawGo();
+  try {
+    const sending = act("gen-compare", Object.assign(setupBody(), sure ? { confirmed: total } : {}));
+    byId("setup").open = false;
+    await sending;
+    byId("progress").scrollIntoView({ block: "center" });
+  } catch (e) { byId("setup").open = true; say(e.message); }
+  starting = false; drawGo(); poll();
+}
+async function stopRun() {
+  byId("stoprun").disabled = true;
+  try { byId("saved").textContent = await act("gen-compare-stop"); } catch (e) { byId("saved").textContent = e.message; }
+  byId("stoprun").disabled = false; poll();
+}
+// What one column was made with: only once the names are shown (SMACLE refuses it before that)
+async function showSent(letter) {
+  const box = byId("sent");
+  let s;
+  try { s = await act("gen-compare-sent", { letter }); } catch (e) { byId("saved").textContent = e.message; return; }
+  if (!last || !last.c.names) return;
+  const close = el("button", {}, "Close"); close.onclick = hideSent;
+  box.replaceChildren(el("div", { className: "row" }, el("b", { className: "grow" }, letter + ": " + s.name), close),
+    el("div", { className: "muted" }, "Made with " + s.source + "." + (s.notes.length ? " " + s.notes.join(" ") : "")),
+    el("table", { className: "facts" }, ...s.lines.map(([k, v]) => el("tr", {}, el("td", { className: "muted" }, k), el("td", {}, v)))), ...sentTexts(s));
+  box.style.display = ""; box.scrollIntoView({ block: "nearest" });
+}
+function hideSent() { byId("sent").replaceChildren(); byId("sent").style.display = "none"; }
+
+// ---- The result: the grid, the picks and the marks ----
+let shown = "", last = null, gridRun = "";
+const gridImgs = new Map();       // 1.3.0: an image that is on the page stays the same element, so a new one does not load all again
 function imgUrl(r) { return "/api/gen/image?path=" + encodeURIComponent(r.path); }
 const cellKey = (r) => (r.cmp.row || "0/" + r.cmp.seed) + "|" + r.cmp.letter;
 function draw(st) {
   const c = st.compare;
-  if (!c) { document.getElementById("progress").textContent = "No comparison yet: start one in SMACLE Generate, under Compare " +
-    "text encoders or checkpoints. (SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; return; }
+  if (!c) { document.getElementById("progress").textContent = "No comparison yet: set one up above and press Start. " +
+    "(SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; ["stoprun", "reveal", "hide", "save", "savejudged"].forEach(x => { byId(x).style.display = "none"; });
+    byId("grid-card").style.display = "none"; byId("grid").replaceChildren(); byId("legend").replaceChildren(); byId("mode").textContent = ""; hideSent(); last = null; shown = ""; return; }
+  byId("grid-card").style.display = "";
+  if (gridRun !== c.run) { gridRun = c.run; gridImgs.clear(); byId("saved").textContent = ""; }
+  if (!c.names) hideSent();
   const done = {};
   st.results.forEach(r => { if (r.cmp && r.cmp.run === c.run) done[cellKey(r)] = r; });
   last = { c, done };
-  const n = Object.keys(done).length, width = Math.max(120, Math.min(440, Math.floor((window.innerWidth - 170) / c.letters.length) - 8));
+  const na = c.na || [], shape = c.rows[0] && c.rows[0].size ? c.rows[0].size[0] / c.rows[0].size[1] : 0.7;
+  // 1.3.0: as wide as the window allows, but a whole image stays visible at once
+  const room = (byId("grid").clientWidth || window.innerWidth - 80) - 128 - na.length * 106;
+  const n = Object.keys(done).length, width = Math.max(100, Math.min(Math.max(320, Math.floor((window.innerHeight - 150) * shape)), Math.floor(room / c.letters.length)));
   // 0.87.2 (the author: "I can't see whether it is done"): done, busy or stopped, also in the tab's title
   const state = n >= c.total ? "done" : c.waiting ? "busy" : "stopped";
-  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + (c.peeked ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks) + ":" + JSON.stringify(c.flaws || {});
+  const key = c.run + ":" + n + ":" + state + ":" + (c.names ? 1 : 0) + ":" + (c.peeked ? 1 : 0) + ":" + width + ":" + JSON.stringify(c.picks) + ":" + JSON.stringify(c.flaws || {}) + ":" + (c.failed || []).length;
+  byId("stoprun").style.display = c.waiting ? "" : "none";
   if (key === shown) return;
   shown = key;
   const pr = document.getElementById("progress");
@@ -301,6 +802,7 @@ function draw(st) {
   document.getElementById("hide").style.display = c.names && c.blind ? "" : "none";
   document.getElementById("save").style.display = n ? "" : "none";
   document.getElementById("savejudged").style.display = n && (Object.keys(c.picks || {}).length || Object.keys(c.flaws || {}).length) ? "" : "none";
+  byId("mode").textContent = modeText(c);
   // 0.88.0: a winner per row, picked blind (as in PartiPrompts comparisons: which image fits the prompt best)
   const picking = c.blind && !c.names;
   const thing = c.what === "checkpoints" ? "checkpoint" : "encoder", both = c.what === "both";
@@ -331,23 +833,24 @@ function draw(st) {
     ' <span class="muted">(' + picked + " of " + c.rows.length + " rows)</span>" + (both ? axisTally(c, picks) : "");
   // 0.90.0: in a crossed comparison a gap before each new encoder's block
   const gap = l => both && c.letters.indexOf(l) > 0 && c.letters[c.letters.indexOf(l) - 1].slice(1) !== l.slice(1) ? ' style="padding-left:22px"' : "";
-  const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + "</div>" : "");
+  const head = l => esc(l) + (c.names ? '<div class="name">' + esc(c.names[l]) + '</div><button class="small" onclick="showSent(\'' + esc(l) + '\')" title="The settings and the prompt this one was made with">What was sent</button>' : "");
   // 0.93.0: crosses on the spot of a flaw, set in the full-size view (a click on the image), kept like the picks
   const flaws = c.flaws || {};
   const cross = (row, l) => (flaws[row.key + "|" + l] || []).map(([x, y, w], i) =>
     '<span class="spot" title="' + (i + 1) + (w ? " " + esc(w) : "") + '" style="left:' + (x * 100) + "%; top:" + (y * 100) + '%"><i class="n">' + (i + 1) + "</i></span>").join("");
   const cell = (row, l) => { const r = done[row.key + "|" + l];
-    if (!r) return "<td" + gap(l) + '><div class="wait"' + (row.size ? ' style="aspect-ratio:' + Number(row.size[0]) + " / " + Number(row.size[1]) + '"' : "") + ">…</div></td>";
-    const on = picks[row.key] === l, url = imgUrl(r), at = "'" + esc(row.key) + "','" + esc(l) + "'";
+    if (!r) return "<td" + gap(l) + '><div class="wait"' + (row.size ? ' style="aspect-ratio:' + Number(row.size[0]) + " / " + Number(row.size[1]) + '"' : "") + ">" + ((c.failed || []).includes(row.key + "|" + l) ? "not made (an error)" : "…") + "</div></td>";
+    const on = picks[row.key] === l, at = "'" + esc(row.key) + "','" + esc(l) + "'", slot = '<span class="slot" data-row="' + esc(row.key) + '" data-letter="' + esc(l) + '"></span>';
     if (!picking) return "<td" + gap(l) + '><div class="cell' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
-      '<img src="' + url + '" onload="ratio(this)" title="Full size (arrow keys to go through them)" onclick="openAt(' + at + ')">' + cross(row, l) + "</div></td>";
+       slot + cross(row, l) + "</div></td>";
     return "<td" + gap(l) + '><div class="cell pickable' + (on ? " picked" : "") + '">' + (on ? '<span class="badge">★ pick</span>' : "") +
-      '<img src="' + url + '" onload="ratio(this)" title="Pick this one as the best of its row" onclick="pick(' + at + ')">' +
-      '<a class="full" href="' + url + '" title="Full size: arrow keys go through them, a click on the image marks a flaw, F picks" onclick="openAt(' + at + '); return false;">⤢</a>' +
+      slot +
+      '<a class="full" href="#" title="Full size: arrow keys go through them, a click on the image marks a flaw, F picks" onclick="openAt(' + at + '); return false;">⤢</a>' +
       cross(row, l) + "</div></td>"; };
-  document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px' + (gap(l) ? "; padding-left:22px" : "") + '">' + head(l) + "</th>").join("") + "</tr>" +
-    c.rows.map(row => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + frameNote(row, "<br>") + "</td>" +
-      c.letters.map(l => cell(row, l)).join("") + "</tr>").join("") + "</table>";
+  document.getElementById("grid").innerHTML = "<table><tr><th></th>" + c.letters.map(l => '<th style="width:' + width + 'px' + (gap(l) ? "; padding-left:22px" : "") + '">' + head(l) + "</th>").join("") + na.map(x => '<th class="na">N/A<div class="name">' + esc(x.name) + "</div></th>").join("") + "</tr>" +
+    c.rows.map((row, i) => '<tr><td class="seed"><b>' + esc(row.label) + "</b><br>seed " + esc(row.seed) + (row.cfg !== undefined ? "<br><b>CFG " + esc(row.cfg) + "</b>" : "") + frameNote(row, "<br>") + "</td>" +
+      c.letters.map(l => cell(row, l)).join("") + (i ? "" : na.map(x => '<td class="na" rowspan="' + c.rows.length + '">Not made: ' + esc(x.reason) + ".</td>").join("")) + "</tr>").join("") + "</table>";
+  document.querySelectorAll("#grid .slot").forEach(s => s.replaceWith(gridImage(s.dataset.row, s.dataset.letter, done[s.dataset.row + "|" + s.dataset.letter], picking)));
   const fl = [].concat(...Object.entries(flaws).map(([k, v]) => v.map(() => k.split("|")[1]))), per = {};
   fl.forEach(l => per[l] = (per[l] || 0) + 1);
   const axisFlaws = pos => { const t = {}; fl.forEach(l => t[l[pos]] = (t[l[pos]] || 0) + 1);
@@ -358,6 +861,26 @@ function draw(st) {
     ' <span class="muted">(fewer is better)</span>' + consistency(c, done, flaws, both);
   if (lb) lbShow();
   document.getElementById("legend").innerHTML = Object.entries(c.legend || {}).map(([l, t]) => "<p><b>" + esc(l) + ":</b> " + esc(t) + "</p>").join("");
+}
+function modeText(c) {
+  return c.mode === "best" ? "Each at its best: every checkpoint was made with its own settings" + (c.cfg ? ", with the CFG of its row." : ".")
+    : c.mode === "same" ? "Same for all: every checkpoint was made with the same settings" + (c.cfg ? ", with the CFG of its row." : ".") : c.cfg ? "CFG in steps: each row has its own CFG." : "";
+}
+function gridImage(row, letter, r, picking) {
+  const key = row + "|" + letter;
+  let img = gridImgs.get(key);
+  if (!img || img.dataset.path !== r.path) {
+    const at = last.c.rows.find(x => x.key === row);
+    img = el("img", { alt: "", loading: "lazy", decoding: "async" });
+    if (at && at.size) img.style.aspectRatio = Number(at.size[0]) + " / " + Number(at.size[1]);     // its place, until it is loaded
+    // with "Each at its best" every image keeps the row's shape: a few pixels' difference would give a column away
+    img.onload = () => { if (last && last.c.mode === "best") return; img.style.aspectRatio = ""; ratio(img); };
+    img.dataset.path = r.path; img.src = imgUrl(r);
+    gridImgs.set(key, img);
+  }
+  img.title = picking ? "Pick this one as the best of its row" : "Full size (arrow keys to go through them)";
+  img.onclick = () => picking ? pick(row, letter) : openAt(row, letter);
+  return img;
 }
 // 0.90.0: in a crossed comparison the picks also added up per checkpoint (letter) and per text encoder (digit)
 function axisTally(c, picks) {
@@ -436,6 +959,7 @@ function lbRemoveSelected() {
 }
 function lbClose() { if (!lb) return; lb.box.remove(); document.removeEventListener("keydown", lbKey); lb = null; }
 function lbShow() {
+  if (!lb || !last) return;              // an image that arrives after the view was closed
   const { c, done } = last, r = done[lb.row + "|" + lb.letter];
   if (!r) return;
   const img = lb.box.querySelector("img");
@@ -458,7 +982,7 @@ function lbShow() {
   // the reasons in words under the image, so the motivation is there even where a mark is small
   lb.box.querySelector(".notes").innerHTML = spots.length ? spots.map(([x, y, w], i) => "<b>" + (i + 1) + "</b> " + (w ? esc(w) : '<span class="muted">no word</span>')).join(" &middot; ") : "";
   lb.box.querySelector(".cap").innerHTML = "<b>" + esc(lb.letter) + "</b>" + (c.names ? " " + esc(c.names[lb.letter]) : "") +
-    '<span class="muted">' + esc(row.label || "") + " &middot; seed " + esc(row.seed) + frameNote(row, " &middot; ") + "</span>" +
+    '<span class="muted">' + esc(row.label || "") + " &middot; seed " + esc(row.seed) + (row.cfg !== undefined ? " &middot; CFG " + esc(row.cfg) : "") + frameNote(row, " &middot; ") + "</span>" +
     (picked ? '<span class="tag" style="background:var(--accent)">\u2605 pick</span>' : "") +
     (spots.length ? '<span class="tag" style="background:var(--bad)">' + spots.length + (spots.length === 1 ? " mark" : " marks") + "</span>" : "");
 }
@@ -508,101 +1032,132 @@ function lbClickImage(e) {
   });
 }
 async function flaw(row, letter, how) {
-  try { await act("gen-compare-flaw", Object.assign({ row, letter }, how)); shown = ""; draw(await call("/api/gen/status")); return true; }
+  try { await act("gen-compare-flaw", Object.assign({ row, letter }, how)); shown = ""; draw(await call("/api/gen/compare")); return true; }
   catch (e) { document.getElementById("saved").textContent = e.message; }
 }
 async function pick(row, letter) {
   const c = last && last.c;
   if (!c) return;
   try { await act("gen-compare-pick", { row, letter: (c.picks || {})[row] === letter ? null : letter }); shown = "";
-        draw(await call("/api/gen/status")); }
+        draw(await call("/api/gen/compare")); }
   catch (e) { document.getElementById("saved").textContent = e.message; }
 }
 // 0.96.0: a test prompt made in its own frame says so, with its size
 function frameNote(row, sep) {
   return row && row.own_frame && row.size ? sep + '<span title="This test prompt was made in the frame it was written for">' +
-    Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", own frame</span>" : "";
+    (last && last.c.mode === "best" ? "" : Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", ") + "own frame</span>" : "";
 }
 // A place still waiting has the shape of the images that are there already
 function ratio(img) { document.documentElement.style.setProperty("--ratio", img.naturalWidth + " / " + img.naturalHeight); }
+let pollTimer = null;
 async function poll() {
-  try { draw(await call("/api/gen/status")); } catch (e) { document.getElementById("progress").textContent = e.message; }
-  setTimeout(poll, document.hidden ? 6000 : 2000);
+  clearTimeout(pollTimer);
+  try { const was = state && state.tunnel_ready; state = await call("/api/gen/compare"); draw(state); drawGo();
+    if (!was && state.tunnel_ready && !opts) loadOptions(); }
+  catch (e) { document.getElementById("progress").textContent = e.message; }
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, document.hidden ? 6000 : 2000);
 }
-window.addEventListener("resize", () => { shown = ""; if (last) poll(); });
+window.addEventListener("resize", () => { if (last) { shown = ""; poll(); } });      // asks again: the state kept here can be older than a reveal
 async function reveal() {
   if (document.getElementById("reveal").disabled) return;
   const w = last && last.c.what;
   if (!confirm("Show which " + (w === "both" ? "checkpoint and encoder are behind each code" : (w === "checkpoints" ? "checkpoint" : "encoder") + " is which letter") + "? Your picks stay as they are from then on (you can hide the names again).")) return;
-  try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {}
+  try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/compare")); } catch (e) {}
 }
-async function hideNames() { try { await act("gen-compare-hide"); shown = ""; draw(await call("/api/gen/status")); } catch (e) {} }
+async function hideNames() { try { await act("gen-compare-hide"); shown = ""; draw(await call("/api/gen/compare")); } catch (e) {} }
 // 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
 const SHEET_MAX = 50e6;     // pixels; 16 images of 832 x 1216 are 16 million
+// 1.3.0: a browser gives an empty picture, without a word, for a canvas past its own limits; these stay below those
+const SHEET_SIDE = 32000, SHEET_AREA = 110e6;
+const loadImage = r => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = imgUrl(r); });
 let saving = false;
 async function saveGrid(judged) {
   if (!last || saving) return;
   const btn = document.getElementById(judged ? "savejudged" : "save"), label = btn.textContent, note = document.getElementById("saved");
   saving = true; btn.disabled = true; btn.textContent = "Making the image…"; note.textContent = "";
   try {
-    const { c, done } = last, imgs = {};
-    await Promise.all(Object.entries(done).map(([k, r]) => new Promise(ok => { const i = new Image();
-      i.onload = () => { imgs[k] = i; ok(); }; i.onerror = ok; i.src = imgUrl(r); })));
-    const any = Object.values(imgs)[0];
+    const { c, done } = last, size = {};
+    // 1.3.0: one image at a time (200 at once take a few GB): first only their sizes, then each one again to draw it
+    let any = null, missed = 0;
+    for (const [k, r] of Object.entries(done)) { const im = await loadImage(r);
+      if (im) { size[k] = [im.naturalWidth, im.naturalHeight]; any = any || { naturalWidth: im.naturalWidth, naturalHeight: im.naturalHeight }; im.src = ""; } }
     if (!any) { note.textContent = "No image could be read."; return; }
     const cols = c.letters.length;
     // 0.96.0: a test in its own frame makes rows of another shape: every row as high as its own images, every column
     // as wide as the widest image, each image at its own shape (until 0.95.0 all were drawn in the first one's shape)
+    // 1.3.0: with "Each at its best" the images of a row get one width, as a size of its own would give a column away
+    const drawn = {};
     const rowNat = c.rows.map(row => { let w = 0, h = 0;
-      c.letters.forEach(l => { const im = imgs[row.key + "|" + l]; if (im) { w = Math.max(w, im.naturalWidth); h = Math.max(h, im.naturalHeight); } });
+      const wide = Math.max(0, ...c.letters.map(l => (size[row.key + "|" + l] || [0])[0]));
+      c.letters.forEach(l => { const s = size[row.key + "|" + l]; if (!s) return;
+        const d = drawn[row.key + "|" + l] = c.mode === "best" && row.size ? [wide, wide * row.size[1] / row.size[0]] : s; w = Math.max(w, d[0]); h = Math.max(h, d[1]); });
       return w ? [w, h] : (row.size ? [Number(row.size[0]), Number(row.size[1])] : [any.naturalWidth, any.naturalHeight]); });
     const natW = Math.max(...rowNat.map(x => x[0])), natH = rowNat.reduce((sum, x) => sum + x[1], 0);
-    const scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * natW * natH)));
-    const cw = Math.round(natW * scale), rowH = rowNat.map(x => Math.round(x[1] * scale));
-    const u = Math.max(1, cw / 400);                     // letters and labels grow with the images
-    const pad = Math.round(8 * u), left = Math.round(130 * u), top = Math.round((c.names ? 46 : 30) * u);
     const cv = document.createElement("canvas");
-    cv.width = left + cols * (cw + pad);
     let g = cv.getContext("2d");
     const wrap = (text, max) => { const out = []; let line = "";
       String(text).split(" ").forEach(w => { const t = line ? line + " " + w : w;
         if (g.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; });
       if (line) out.push(line); return out; };
-    g.font = Math.round(13 * u) + "px sans-serif";
-    const legend = [];
-    Object.entries(c.legend || {}).forEach(([l, t]) => legend.push(...wrap(l + ": " + t, cv.width - Math.round(24 * u))));
     // 0.95.0: in "Save with my picks and marks" every image gets its marks' reasons in words underneath, so a row is
     // as much higher as its longest list of reasons needs
     const notesOf = (row, l) => ((c.flaws || {})[row.key + "|" + l] || []).map(([fx, fy, w], i) => (i + 1) + " " + (w || "\u2014")).join(" \u00b7 ");
-    const nlh = Math.round(19 * u);
-    g.font = Math.round(14 * u) + "px sans-serif";
-    const widthOf = k => imgs[k] ? Math.round(imgs[k].naturalWidth * scale) : cw;
-    const rowExtra = c.rows.map(row => !judged ? 0 : Math.max(0, ...c.letters.map(l => { const t = notesOf(row, l);
-      return t ? wrap(t, widthOf(row.key + "|" + l) - Math.round(8 * u)).length * nlh + Math.round(8 * u) : 0; })));
-    const rowY = []; let yy = top;
-    c.rows.forEach((row, i) => { rowY.push(yy); yy += rowH[i] + pad + rowExtra[i]; });
-    g.font = Math.round(13 * u) + "px sans-serif";
-    const legendTop = yy + Math.round(8 * u), lh = Math.round(19 * u);
-    cv.height = legendTop + (legend.length ? legend.length * lh + Math.round(12 * u) : 0);
+    // under the grid: how it was made, what was not made (with names only once they are shown), the test prompts
+    const reasons = {};
+    (c.na || []).forEach(x => (reasons[x.reason] = reasons[x.reason] || []).push(x.name));
+    const under = [modeText(c)].filter(Boolean).concat(Object.entries(reasons).map(([why, names]) => "N/A: " + (c.names ? names.join(", ") :
+      names.length + (names.length === 1 ? " checkpoint" : " checkpoints")) + " not made: " + why + "."), Object.entries(c.legend || {}).map(([l, t]) => l + ": " + t));
+    const layout = scale => {
+      const cw = Math.round(natW * scale), rowH = rowNat.map(x => Math.round(x[1] * scale));
+      const u = Math.max(1, cw / 400);                     // letters and labels grow with the images
+      const pad = Math.round(8 * u), left = Math.round(130 * u), top = Math.round((c.names ? 46 : 30) * u);
+      const width = left + cols * (cw + pad), legend = [];
+      g.font = Math.round(13 * u) + "px sans-serif";
+      under.forEach(t => legend.push(...wrap(t, width - Math.round(24 * u))));
+      const nlh = Math.round(19 * u);
+      g.font = Math.round(14 * u) + "px sans-serif";
+      const widthOf = k => drawn[k] ? Math.round(drawn[k][0] * scale) : cw;
+      const rowExtra = c.rows.map(row => !judged ? 0 : Math.max(0, ...c.letters.map(l => { const t = notesOf(row, l);
+        return t ? wrap(t, widthOf(row.key + "|" + l) - Math.round(8 * u)).length * nlh + Math.round(8 * u) : 0; })));
+      const rowY = []; let yy = top;
+      c.rows.forEach((row, i) => { rowY.push(yy); yy += rowH[i] + pad + rowExtra[i]; });
+      const legendTop = yy + Math.round(8 * u), lh = Math.round(19 * u);
+      return { cw, rowH, u, pad, left, width, legend, nlh, rowY, legendTop, lh, height: legendTop + (legend.length ? legend.length * lh + Math.round(12 * u) : 0) };
+    };
+    let scale = Math.min(1, Math.sqrt(SHEET_MAX / (cols * natW * natH))), at = layout(scale);
+    for (let i = 0; i < 40 && (at.width > SHEET_SIDE || at.height > SHEET_SIDE || at.width * at.height > SHEET_AREA); i++) { scale *= 0.93; at = layout(scale); }
+    const tooBig = "This comparison is too large for one image in this browser, so nothing was saved. The images themselves are in your folder.";
+    if (at.width > SHEET_SIDE || at.height > SHEET_SIDE || at.width * at.height > SHEET_AREA || at.cw < 60) { note.textContent = tooBig; return; }
+    const { cw, rowH, u, pad, left, legend, nlh, rowY, legendTop, lh } = at;
+    cv.width = at.width; cv.height = at.height;
     g = cv.getContext("2d");
+    if (!g) { note.textContent = tooBig; return; }
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
+    if (g.getImageData(cv.width - 1, cv.height - 1, 1, 1).data[3] !== 255) { note.textContent = tooBig; return; }   // an empty canvas
     g.fillStyle = "#111111"; g.textAlign = "center"; g.imageSmoothingQuality = "high";
     c.letters.forEach((l, j) => { const x = left + j * (cw + pad) + cw / 2;
       g.font = "bold " + Math.round(20 * u) + "px sans-serif"; g.fillText(l, x, Math.round(22 * u));
       if (c.names) { g.font = Math.round(13 * u) + "px sans-serif"; g.fillText(c.names[l].slice(0, 52), x, Math.round(40 * u)); } });
     g.textAlign = "left"; g.font = Math.round(13 * u) + "px sans-serif";
-    c.rows.forEach((row, i) => { const y = rowY[i];
+    for (let i = 0; i < c.rows.length; i++) { const row = c.rows[i], y = rowY[i];
       g.font = "bold " + Math.round(13 * u) + "px sans-serif";
       const label = wrap(row.label, left - Math.round(12 * u));
       label.forEach((t, k) => g.fillText(t, Math.round(6 * u), y + Math.round((18 + 17 * k) * u)));
       g.font = Math.round(13 * u) + "px sans-serif";
       g.fillText("seed " + row.seed, Math.round(6 * u), y + Math.round((18 + 17 * label.length) * u));
-      if (row.own_frame && row.size) g.fillText(Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", own frame", Math.round(6 * u),
-                                                y + Math.round((35 + 17 * label.length) * u));
-      c.letters.forEach((l, j) => { const im = imgs[row.key + "|" + l]; if (!im) return;
-        const iw = Math.round(im.naturalWidth * scale), ih = Math.round(im.naturalHeight * scale);
-        const x0 = left + j * (cw + pad) + Math.round((cw - iw) / 2); g.drawImage(im, x0, y, iw, ih);
-        if (!judged) return;
+      let below = 35 + 17 * label.length;
+      if (row.cfg !== undefined) { g.font = "bold " + Math.round(13 * u) + "px sans-serif"; g.fillText("CFG " + row.cfg, Math.round(6 * u), y + Math.round(below * u)); below += 17;
+        g.font = Math.round(13 * u) + "px sans-serif"; }
+      if (row.own_frame && row.size) g.fillText((c.mode === "best" ? "" : Number(row.size[0]) + "\u00d7" + Number(row.size[1]) + ", ") + "own frame", Math.round(6 * u),
+                                                y + Math.round(below * u));
+      for (let j = 0; j < cols; j++) { const l = c.letters[j], d = drawn[row.key + "|" + l]; if (!d) continue;
+        const im = await loadImage(done[row.key + "|" + l]); if (!im) { missed++; continue; }
+        const iw = Math.round(d[0] * scale), ih = Math.round(d[1] * scale);
+        const x0 = left + j * (cw + pad) + Math.round((cw - iw) / 2); const nw = im.naturalWidth, nh = im.naturalHeight,
+          sw = Math.min(nw, nh * d[0] / d[1]), sh = Math.min(nh, nw * d[1] / d[0]);           // the row's shape: at most a thin edge falls off
+        g.drawImage(im, (nw - sw) / 2, (nh - sh) / 2, sw, sh, x0, y, iw, ih); im.src = "";
+        if (!judged) continue;
         // 0.94.0: your picks and marks drawn on, only in "Save with my picks and marks"
         if ((c.picks || {})[row.key] === l) {
           g.save(); g.strokeStyle = "#5b4bdb"; g.lineWidth = Math.round(8 * u); g.strokeRect(x0 + g.lineWidth / 2, y + g.lineWidth / 2, iw - g.lineWidth, ih - g.lineWidth);
@@ -623,17 +1178,21 @@ async function saveGrid(judged) {
         const t = notesOf(row, l);
         if (t) { g.save(); g.fillStyle = "#d92d20"; g.font = Math.round(14 * u) + "px sans-serif";
           wrap(t, iw - Math.round(8 * u)).forEach((line, k) => g.fillText(line, x0 + Math.round(4 * u), y + rowH[i] + Math.round(16 * u) + k * nlh));
-          g.restore(); } }); });
+          g.restore(); } } }
     legend.forEach((t, k) => g.fillText(t, Math.round(12 * u), legendTop + Math.round(14 * u) + k * lh));
+    if (missed) { note.textContent = missed + " image(s) could not be read while the sheet was made, so nothing was saved. Try again."; return; }
     const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+    if (!blob) { note.textContent = tooBig; return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = "SMACLE-compare-" + c.run + (c.names ? "" : "-blind") + (judged ? "-judged" : "") + ".png"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     note.textContent = "Saved, " + cv.width + " x " + cv.height + " pixels, about " + Math.max(1, Math.round(blob.size / 1e6)) + " MB" +
-      (scale < 1 ? ": made smaller (" + Math.round(scale * 100) + "% of the images' own size) to keep the file manageable." : ", at the images' own size.");
-  } finally { saving = false; btn.disabled = false; btn.textContent = label; }
+      (scale < 1 ? ": made smaller (" + Math.round(scale * 100) + "% of the images' own size) to keep the file manageable." : c.mode === "best" ? ", the images of a row at one width." : ", at the images' own size.");
+  } catch (e) { note.textContent = "The sheet could not be made, so nothing was saved: " + e.message; }
+  finally { saving = false; btn.disabled = false; btn.textContent = label; }
 }
-poll();
+loadOptions();
+poll().then(() => { if (state && state.compare) byId("setup").open = false; });
 </script>
 </body>
 </html>
@@ -1084,43 +1643,10 @@ GEN_PAGE = r"""<!doctype html>
         <div class="muted">Seed -1 = a new random seed each time.</div>
       </section>
       <section class="card">
-        <details id="cmp-box" ontoggle="if(this.open) compareOpen()"><summary><b>Compare text encoders or checkpoints</b>
-          <span class="muted">(same settings and seeds, one or more prompts)</span></summary>
-          <div class="row" style="margin:6px 0"><label>Compare</label>
-            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="radio" name="cmp-what"
-              id="cmp-what-enc" value="encoders" checked onchange="compareOpen()"> text encoders</label>
-            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="radio" name="cmp-what"
-              id="cmp-what-ck" value="checkpoints" onchange="compareOpen()"> checkpoints</label>
-            <label style="flex-basis:auto; display:flex; gap:6px; align-items:center" title="Every ticked checkpoint with every ticked text encoder"><input type="radio" name="cmp-what"
-              id="cmp-what-both" value="both" onchange="compareOpen()"> both, crossed</label></div>
-          <div class="muted" style="margin:6px 0" id="cmp-intro"></div>
-          <div id="cmp-list"></div>
-          <div class="muted" style="margin:6px 0 10px" id="cmp-tip"></div>
-          <div><b style="font-size:13px">Prompts</b> <span class="muted">(each a row per seed in the grid; up to 6)</span></div>
-          <label style="display:flex; gap:6px; align-items:center; margin:4px 0"><input type="checkbox"
-            id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
-          <details id="cmp-tests-box" style="margin:4px 0"><summary class="muted">Test prompts from SMACLE: each tests one
-            thing</summary>
-            <div id="cmp-tests"></div>
-            <div class="muted" style="margin-top:4px">Written for anime models such as Anima (tags and sentences). The
-              negative prompt from the Prompt box goes with every prompt. "Standing" or "lying": the frame a test was
-              written for; in the other frame a head or feet can fall off the edge.</div></details>
-          <div id="cmp-frame" style="display:none; margin:6px 0; font-size:13px">
-            <div id="cmp-frame-text" style="color:var(--warn)"></div>
-            <label style="display:flex; gap:6px; align-items:center; margin-top:4px"><input type="checkbox"
-              id="cmp-own-frame" onchange="compareFrames()"> Make those in their own frame (width and height swapped:
-              the same number of pixels, so the same time)</label></div>
-          <label class="muted" for="cmp-own" style="display:block; margin-top:4px">Own prompts, one per line (optional;
-            not saved)</label>
-          <textarea id="cmp-own" rows="2" oninput="compareEstimate()"></textarea>
-          <div class="row"><label>Seeds</label><select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
-            <option>2</option><option>3</option><option selected>4</option></select>
-            <label class="muted" style="flex-basis:auto; display:flex; gap:6px; align-items:center"><input type="checkbox"
-              id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
-          <div class="muted" id="cmp-estimate"></div>
-          <div class="row" style="margin-top:6px"><span class="grow muted">The result opens in a screen of its own.</span>
-            <button class="primary" id="cmp-go" onclick="compareStart()">Compare</button></div>
-        </details>
+        <h2>Compare checkpoints, text encoders or CFG values</h2>
+        <div class="row"><span class="grow muted">One or more prompts through all your checkpoints, side by side and blind if you
+          like. It has a page of its own, which starts with the prompt and settings of this screen.</span>
+          <button class="primary" onclick="compareOpenPage()">Open the comparison page</button></div>
         <div class="muted" id="cmp-status" style="margin-top:4px"></div>
       </section>
       <section class="card">
@@ -1499,7 +2025,6 @@ function scaleText() {
   warn.textContent = bw > 4096 || bh > 4096 ? "Too big: at most 4096 per side."
     : "Above about \u00d71.5 many models can start to repeat things (a second figure, an extra head). More room, but a try: an unwanted image is simply deleted.";
   hiresText();
-  compareFrames();
 }
 // 1.0.0 (the author, 13 Dec 2026: a Scale left from an earlier session went unnoticed): a Scale that is not x1.00 is
 // said plainly, with the real size, under the size and in the Model card, so a change of model shows it too. Nothing
@@ -1636,53 +2161,9 @@ async function reloadLists(quiet) {
 }
 // Starting points per base model. Where a model card gives settings, the text says so and links it;
 // the others are plain starting points, not official advice. Your model's own page always comes first.
-const PONY_CARD = "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL";
-const NOOB_CARD = "https://huggingface.co/Laxhar/noobai-XL-1.0";
-const ILLUSTRIOUS_CARD = "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0";
-const KREA_TURBO_CARD = "https://huggingface.co/krea/Krea-2-Turbo";
-const MOSS_CARD = "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT";
-const ANIMA_CARD = "https://huggingface.co/circlestone-labs/Anima";
-const PRESETS_BY_BASE = {
-  "Illustrious": [
-    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 5.5, clip: 2, src: ILLUSTRIOUS_CARD,
-      why: "Illustrious's model card (v0.1): Euler a, 20-28 steps, CFG 5-7.5. CLIP skip 2 and the scheduler come from the community, not the card. Check your model's page for the maker's own settings." },
-    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 28, cfg: 5, clip: 2,
-      why: "Not ancestral: no fresh noise every step, so the image settles as steps go up (Euler a keeps changing)." }],
-  "NoobAI": [
-    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 28, cfg: 5, clip: 2, src: NOOB_CARD,
-      why: "NoobAI-XL's model card (1.0, based on Illustrious): Euler a, 25-30 steps, CFG 5-6. CLIP skip 2 and the scheduler come from the community. NoobAI also has V-prediction versions; check your model's page." }],
-  "Pony": [
-    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 7, clip: 2, src: PONY_CARD,
-      why: "Pony's model card: Euler a, 25 steps, CLIP skip 2, about 1024 px, score tags (score_9, score_8_up, …), no negative prompt needed. The card gives no CFG or scheduler; 7 is a guess." }],
-  "SDXL 1.0": [
-    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 30, cfg: 7, clip: 1,
-      why: "A starting point, not an official recommendation: check your model's page." },
-    { name: "Euler a, normal", sampler: "euler_ancestral", scheduler: "normal", steps: 25, cfg: 6, clip: 1,
-      why: "Ancestral: fresh noise every step, so the image keeps changing when you change the number of steps." }],
-  "SD 1.5": [
-    { name: "DPM++ 2M, Karras", sampler: "dpmpp_2m", scheduler: "karras", steps: 25, cfg: 7, clip: 1,
-      why: "A starting point, not an official recommendation: check your model's page, also for CLIP skip." }],
-  "Anima": [
-    { name: "er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 35, cfg: 4.5, clip: 1, src: ANIMA_CARD,
-      why: "Anima's model card: er_sde is 'a reasonable default', 30-50 steps, CFG 4-5 (it names no scheduler). " +
-           "Its negative prompt: worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration." },
-    { name: "er_sde, beta57", sampler: "er_sde", scheduler: "beta57", steps: 35, cfg: 4.5, clip: 1, r4l: true, src: ANIMA_CARD,
-      why: "Anima's model card suggests the beta57 scheduler (from RES4LYF) for a more realistic or painterly look and better textures." },
-    { name: "res_multistep, beta57", sampler: "res_multistep", scheduler: "beta57", steps: 35, cfg: 4.5, clip: 1, r4l: true,
-      why: "Not from the model card: a combination from the community (res_multistep with RES4LYF's beta57)." },
-    { name: "Turbo: er_sde, normal", sampler: "er_sde", scheduler: "normal", steps: 10, cfg: 1, clip: 1, src: ANIMA_CARD,
-      why: "Only for Anima Turbo. Its model card: CFG 1 and 8-12 steps." }],
-  // 0.97.0: Krea 2 and MOSS Image
-  "Krea 2": [
-    { name: "Turbo: er_sde, simple", sampler: "er_sde", scheduler: "simple", steps: 8, cfg: 1, clip: 1, src: KREA_TURBO_CARD,
-      why: "Krea 2 Turbo's model card: 8 steps, guidance 0 (not explained), no sampler or scheduler. er_sde, simple and CFG 1 come from the community (a ComfyUI package)." },
-    { name: "Raw: er_sde, simple", sampler: "er_sde", scheduler: "simple", steps: 52, cfg: 3.5, clip: 1,
-      why: "From the community, not an official card: 52 steps, CFG 3.5 for Krea 2 Raw. er_sde, simple is SMACLE's own choice." }],
-  "MOSS Image": [
-    { name: "Euler, simple", sampler: "euler", scheduler: "simple", steps: 50, cfg: 3, clip: 1, src: MOSS_CARD,
-      why: "MOSS Image's model card (SFT): flow-matching Euler, 50 steps, CFG 3, shift 5 (ComfyUI's own model already uses 5), 1024 x 1024, sizes in multiples of 16, negative prompt empty. The card names no scheduler: simple is SMACLE's own choice." }],
-};
-const NEEDS_OWN_FLOW = ["Anima", "Flux", "ZImage", "Qwen", "Wan", "HiDream", "Chroma", "Lumina", "SD 3", "Krea", "MOSS"];
+// 1.3.0: the settings themselves stand in smacle.py (BASE_PRESETS, NEEDS_OWN_FLOW), as the comparison uses them too
+const PRESETS_BY_BASE = __PRESETS_BY_BASE__;
+const NEEDS_OWN_FLOW = __NEEDS_OWN_FLOW__;
 function baseKey(base) {
   if (!base) return null;
   if (PRESETS_BY_BASE[base]) return base;
@@ -1825,8 +2306,6 @@ function modelInfo() {
   const k = (opts.known || {})[name];
   document.getElementById("presets").style.display = "none";
   document.getElementById("notes").style.display = "none";
-  const box = document.getElementById("cmp-box");
-  if (cmpTipBase === null && box && box.open && opts) compareOpen();   // 0.97.0: the Compare tips follow the model
   if (!k) {
     el.innerHTML = 'Base model unknown. <button onclick="identify()">Identify via Civitai</button>';
     qpMaybe(null);
@@ -2160,171 +2639,27 @@ async function saveFolder() {
   } catch (e) {}
 }
 async function stopGen() { try { await act("gen-stop"); } catch (e) {} }
-// Compare text encoders (0.87.0): the same prompt and settings, the same seeds, one image per encoder and seed
-// 0.89.0: text encoders or checkpoints; the ticks of each are kept apart
-const cmpTicks = { encoders: new Set(), checkpoints: new Set() };
-let cmpShownWhat = "";
-function compareWhat() { return document.getElementById("cmp-what-both").checked ? "both" :
-  document.getElementById("cmp-what-ck").checked ? "checkpoints" : "encoders"; }
-// 0.90.0: "both" shows both lists; every tick box carries its kind, so the ticks carry over between the three choices
-function compareTicked(kind) { return [...document.querySelectorAll('#cmp-list input[data-kind="' + kind + '"]:checked')].map(i => i.value); }
-function compareOpen() {
-  const what = compareWhat(), list = document.getElementById("cmp-list");
-  ["encoders", "checkpoints"].forEach(k => { if (list.querySelector('input[data-kind="' + k + '"]')) cmpTicks[k] = new Set(compareTicked(k)); });
-  cmpShownWhat = what;
-  const turbo = new RegExp("(^|[^a-z])(" + ((opts && opts.turbo_words) || []).join("|") + ")([^a-z]|$)", "i");
-  const one = kind => { const names = (opts && (kind === "encoders" ? opts.text_encoders : opts.checkpoints)) || [], was = cmpTicks[kind];
-    return names.length ? names.map(t => '<label style="display:flex; gap:6px; align-items:flex-start; margin:2px 0">' +
-      '<input type="checkbox" data-kind="' + kind + '" style="flex:none; margin-top:3px" value="' + esc(t) + '"' + (was.has(t) ? " checked" : "") +
-      // 0.97.0: a ticked checkpoint can change which base models the tips offer, so the card is drawn again
-      ' onchange="' + (kind === "checkpoints" ? "compareOpen()" : "compareEstimate()") + '"><span>' + esc(t) + (kind === "checkpoints" && turbo.test(t) ? '<br><span class="muted" ' +
-      'style="font-size:12px">name says turbo or distilled: usually wants its own steps and CFG, often CFG 1</span>' : "") +
-      "</span></label>").join("")
-      : '<span class="muted">No ' + (kind === "encoders" ? "text encoders" : "checkpoints") + " on the instance yet.</span>"; };
-  const head = t => '<div class="muted" style="margin-top:6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em">' + t + "</div>";
-  list.innerHTML = what === "both" ? head("Checkpoints: A, B, C, D") + one("checkpoints") + head("Text encoders: 1, 2, 3, 4") + one("encoders") : one(what);
-  document.getElementById("cmp-intro").textContent = what === "encoders"
-    ? "Tick two or more (at most 6). Everything else comes from this screen; every encoder gets the same prompts and the " +
-      "same seeds (your seed and the next ones, or random ones with seed -1), one image each."
-    : what === "checkpoints"
-    ? "Tick two or more (at most 12). Everything else comes from this screen, the same for every checkpoint: text encoder, " +
-      "VAE, sampler, scheduler, steps, CFG, size, prompts and seeds; one image each."
-    : "Tick 2 to 4 checkpoints and 2 to 4 text encoders: every checkpoint is made with every encoder, the rest from this " +
-      "screen. In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
-  // 0.90.1 (the author: "a bit of a wall of text"): the tip in short blocks, the settings in bold, the negative prompt
-  // selected whole with one click
-  const tipPart = html => '<div style="margin-top:6px">' + html + "</div>";
-  // 0.97.0: tips per base model (from the model on this screen, or chosen by hand); shipped text from the server
-  // (the author, live test of 0.97.0) the list offers only the base models that matter here, see cmpBases()
-  const tips = (opts && opts.compare_tips) || {}, base = cmpBase(), tip = base ? tips[base] : null;
-  const offered = cmpBases(), shown = base && !offered.includes(base) ? offered.concat([base]) : offered;
-  const choose = '<div style="margin-bottom:4px">Tips for: <select onchange="cmpSetBase(this.value)">' +
-    shown.map(k => '<option value="' + esc(k) + '"' + (k === base ? " selected" : "") + ">" + esc(k) + "</option>").join("") +
-    '<option value=""' + (base ? "" : " selected") + ">Other / not sure</option></select>" +
-    (cmpTipBase === null && base && base === cmpScreenBase() ? ' <span class="muted">(from the model on this screen)</span>' : "") + "</div>";
-  const baseTips = tip ? tip.lines.map(tipPart).join("") + tipPart('<a href="' + esc(tip.src) + '" target="_blank">model card &#8599;</a>')
-    : ((opts && opts.compare_tip_neutral) || []).map(tipPart).join("");
-  document.getElementById("cmp-tip").innerHTML = choose + (what === "encoders"
-    ? "<b>Tip:</b> tick the text encoder the model was made with as well, as a reference." +
-      tipPart("Encoders of one kind often differ only a little; several prompts and seeds show it better than one image.") + baseTips
-    : "<b>Tip:</b> tick the base model as well, as a reference, and use the base model's settings above." + baseTips +
-      tipPart("<b>Turbo or distilled</b> checkpoints want their own steps and CFG: compare those apart.") +
-      (what === "both" ? tipPart("<b>Crossing grows fast:</b> 4 \u00d7 4 is 16 images per prompt and seed.") : ""));
-  const box = document.getElementById("cmp-tests"), was2 = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
-  const kind = what === "encoders" ? "encoders" : "checkpoints";
-  const tests = (opts && opts.compare_tests) || [], mine = tests.filter(x => x[2] === kind), other = tests.filter(x => x[2] !== kind);
-  const test = ([name, text, _kind, frame]) => '<label style="display:flex; gap:6px; align-items:flex-start; margin:4px 0"><input type="checkbox" ' +
-    'style="flex:none; margin-top:3px" value="' + esc(name) + '"' + (was2.has(name) ? " checked" : "") + ' onchange="compareEstimate()"><span><b>' +
-    esc(name) + "</b>" + (frame ? ' <span class="tagframe" title="Written for a ' + esc(frame) + ' image">' + esc(frame) + "</span>" : "") +
-    ' <span class="muted">' + esc(cmpTestText(text)) + "</span></span></label>";
-  box.innerHTML = head(kind === "checkpoints" ? "For checkpoints: how they look" : "For text encoders: how well they understand") +
-    mine.map(test).join("") + head("Also useful") + other.map(test).join("");
-  compareEstimate();
+// The comparison has a page of its own (1.3.0; until then it was set up in a card here). An open one is only brought to the
+// front, not loaded again: what is typed there stays.
+function compareOpenPage() {
+  const tab = window.open("", "smacle-compare");
+  if (!tab) return;
+  let there = "";
+  try { there = tab.location.pathname; } catch (e) {}
+  if (there !== "/compare") tab.location = "/compare";
+  tab.focus();
 }
-// 0.97.0: which base model the Compare card's tips and test prompts are for (null: from the model on this screen)
-let cmpTipBase = null;
-// the base model of one checkpoint, when the Compare card has tips for it ("" otherwise)
-function cmpBaseOf(name) {
-  const k = ((opts && opts.known) || {})[name], key = baseKey(k && k.base);
-  return key && ((opts && opts.compare_tips) || {})[key] ? key : "";
-}
-function cmpScreenBase() { return cmpBaseOf(document.getElementById("model").value); }
-// the base models "Tips for:" offers: those of the ticked checkpoints (when checkpoints are compared), else those in
-// the model list, else all with tips; in the order of the tips
-function cmpBases() {
-  const all = Object.keys((opts && opts.compare_tips) || {});
-  const of = names => { const found = new Set(names.map(cmpBaseOf).filter(Boolean)); return all.filter(k => found.has(k)); };
-  let found = compareWhat() === "encoders" ? [] : of(compareTicked("checkpoints"));
-  if (!found.length) found = of((opts && opts.checkpoints) || []);
-  return found.length ? found : all;
-}
-function cmpBase() {
-  if (cmpTipBase !== null) return cmpTipBase;
-  const screen = cmpScreenBase(), offered = cmpBases();
-  return !screen || offered.includes(screen) ? screen : (offered[0] || "");
-}
-function cmpSetBase(v) { cmpTipBase = v; compareOpen(); }
-// a shipped test prompt as it is sent: Anima's head swapped for the chosen base model's prefix (or none)
-function cmpTestText(text) {
-  const head = (opts && opts.compare_head) || "", pre = ((opts && opts.compare_prefixes) || {})[cmpBase()] || "";
-  return head && text.startsWith(head) ? pre + text.slice(head.length) : text;
-}
-// 0.96.0 (the author: "sometimes composition has a big effect"): a ticked test prompt written for the other frame
-// than the size on this screen gets a quiet warning, and the choice to make it in its own frame
-function compareFrames() {
-  const el = document.getElementById("cmp-frame");
-  if (!el || !opts) return;
-  const w = parseInt(document.getElementById("width").value, 10), h = parseInt(document.getElementById("height").value, 10);
-  const have = h > w ? "standing" : w > h ? "lying" : "", ticked = new Set(comparePrompts().tests);
-  const off = ((opts && opts.compare_tests) || []).filter(t => ticked.has(t[0]) && t[3] && have && t[3] !== have).map(t => t[0]);
-  el.style.display = off.length ? "" : "none";
-  if (!off.length) return;
-  const names = off.length === 1 ? off[0] : off.slice(0, -1).join(", ") + " and " + off[off.length - 1];
-  const want = have === "lying" ? "standing" : "lying", text = document.getElementById("cmp-frame-text");
-  // 0.96.1: "the other prompts" only when there are any (the screen's prompt, own prompts, tests that are not turned)
-  const p = comparePrompts();
-  const others = (p.screen ? 1 : 0) + p.own.length + p.tests.filter(t => !off.includes(t)).length;
-  text.style.color = document.getElementById("cmp-own-frame").checked ? "var(--muted)" : "var(--warn)";
-  text.textContent = document.getElementById("cmp-own-frame").checked
-    ? names + " will be made at " + h + " \u00d7 " + w + " (" + want + ", " + (off.length === 1 ? "its" : "their") + " own frame)"
-      + (others ? "; the other prompts at " + w + " \u00d7 " + h : "") + "."
-    : names + (off.length === 1 ? " is" : " are") + " written for a " + want + " image; at " + w + " \u00d7 " + h + (want === "standing" ? " a head or feet may fall off the edge." : " what stands side by side may not fit.");
-}
-function comparePrompts() {
-  return { screen: document.getElementById("cmp-screen").checked,
-           tests: [...document.querySelectorAll("#cmp-tests input:checked")].map(i => i.value),
-           own: document.getElementById("cmp-own").value.split("\n").map(l => l.trim()).filter(Boolean) };
-}
-async function compareEstimate() {
-  compareFrames();
-  const p = comparePrompts(), prompts = (p.screen ? 1 : 0) + p.tests.length + p.own.length, what = compareWhat();
-  const seeds = Number(document.getElementById("cmp-seeds").value), el = document.getElementById("cmp-estimate"), go = document.getElementById("cmp-go");
-  const nck = compareTicked("checkpoints").length, nte = compareTicked("encoders").length;
-  const enc = what === "both" ? nck * nte : what === "encoders" ? nte : nck;
-  const thing = what === "encoders" ? "encoders" : what === "checkpoints" ? "checkpoints" : "pairs";
-  const n = enc * prompts * seeds;
-  el.style.color = ""; go.dataset.tooMany = "";
-  const stop = t => { el.style.color = "var(--warn)"; go.dataset.tooMany = "1"; go.disabled = true; el.textContent = t; };
-  if (what === "both" && (nck > 4 || nte > 4)) return stop(nck + " checkpoints and " + nte + " text encoders ticked; crossed takes at most 4 of each.");
-  if (what === "both" && (nck < 2 || nte < 2) && (nck || nte)) { el.textContent = "Tick at least 2 checkpoints and 2 text encoders."; return; }
-  const most = what === "encoders" ? 6 : 12;
-  if (what !== "both" && enc > most) return stop(enc + " ticked; one comparison takes at most " + most + ".");
-  if (prompts > 6 || n > 64)
-    return stop(prompts > 6 ? prompts + " prompts; one comparison takes at most 6." : enc + " " + thing + " \u00d7 " + prompts + " prompt(s) \u00d7 " +
-      seeds + " seed(s) = " + n + " images; one comparison makes at most 64. Choose fewer seeds, prompts or " +
-      (what === "encoders" ? "encoders." : what === "checkpoints" ? "checkpoints." : "checkpoints or encoders."));
-  if (!n) { el.textContent = enc && !prompts ? "Choose at least one prompt." : ""; return; }
-  let r = {};
-  try { r = await act("gen-compare-estimate"); } catch (e) {}
-  let t = enc + " × " + prompts + " × " + seeds + " = " + n + " image" + (n === 1 ? "" : "s");
-  if (r.seconds) {
-    const sec = n * r.seconds;
-    t += ", about " + (sec < 90 ? Math.round(sec) + " s" : Math.round(sec / 60) + " min") +
-         (r.price ? " and about $" + (sec / 3600 * r.price).toFixed(2) : "") + " (a guess from your last image, " + r.seconds +
-         " s" + (r.price ? ", at $" + r.price + "/h" : "") + "; loading each " + (what === "encoders" ? "encoder" : "checkpoint") + " once comes on top).";
-  } else t += ". Time and cost: a guess is possible after one image.";
-  el.textContent = t;
-}
-async function compareStart() {
-  const what = compareWhat(), crossed = { checkpoints: compareTicked("checkpoints"), encoders: compareTicked("encoders") };
-  const tab = window.open("/compare", "smacle-compare");     // opened now, while the click still counts as yours
-  try {
-    await act("gen-compare", Object.assign({ settings: settings(), what, checkpoints: what === "encoders" ? [] : crossed.checkpoints,
-                              encoders: what === "checkpoints" ? [] : crossed.encoders, seeds: Number(document.getElementById("cmp-seeds").value),
-                              blind: document.getElementById("cmp-blind").checked,
-                              own_frame: document.getElementById("cmp-own-frame").checked, base: cmpBase() }, comparePrompts()));
-  } catch (e) { if (tab) tab.close(); return; }
-  document.getElementById("go").disabled = true; document.getElementById("stop").disabled = false;
-  document.getElementById("status").textContent = "Sent to ComfyUI…";
-  poll();
-}
+// That page asks this one for its fields and gets them straight from tab to tab: nothing is stored or sent anywhere
+const compareTab = "BroadcastChannel" in window ? new BroadcastChannel("smacle-generate") : null;
+function tellCompare() { if (compareTab && qpLoaded) compareTab.postMessage({ settings: settings() }); }
+if (compareTab) compareTab.onmessage = e => { if (e.data && e.data.ask) tellCompare(); };
+document.addEventListener("change", tellCompare);
 function renderCompare(st) {
-  document.getElementById("cmp-go").disabled = st.running || !st.tunnel_ready || !!document.getElementById("cmp-go").dataset.tooMany;
   const c = st.compare, el = document.getElementById("cmp-status");
   if (!c) { el.innerHTML = ""; return; }
-  const n = st.results.filter(r => r.cmp && r.cmp.run === c.run).length;
+  const n = c.made;
   el.innerHTML = (n >= c.total ? "All " + c.total + " done &#10003;" : c.waiting ? n + " of " + c.total + " done" : "Stopped at " + n +
-    " of " + c.total) + " &middot; " + '<a href="/compare" target="smacle-compare">Open the comparison</a>';
+    " of " + c.total) + " &middot; " + '<a href="/compare" onclick="compareOpenPage(); return false">Open the comparison</a>';
 }
 document.addEventListener("DOMContentLoaded", () => { const p = document.getElementById("previewmode"); if (p) p.value = previewMode; });
 function show(r) {

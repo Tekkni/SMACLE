@@ -73,6 +73,7 @@ import contextlib
 import datetime
 import hashlib
 import http.server
+import itertools
 import secrets
 import re
 import shlex
@@ -86,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.2.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.3.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2679,6 +2680,10 @@ def ui_gen_options():
             "turbo_words": list(TURBO_WORDS),
             "compare_head": COMPARE_TEST_HEAD, "compare_prefixes": COMPARE_TEST_PREFIX, "compare_tips": COMPARE_TIPS,
             "compare_tip_neutral": COMPARE_TIP_NEUTRAL,
+            # 1.3.0: per checkpoint its type and whether it needs its own text encoder (the comparison's page)
+            "compare_info": compare_info(_choices(info, "CheckpointLoaderSimple", "ckpt_name")),
+            "compare_limits": {"encoders": COMPARE_MAX_ENCODERS, "cross": COMPARE_MAX_CROSS, "prompts": COMPARE_MAX_PROMPTS,
+                               "images": COMPARE_MAX_IMAGES, "ask": COMPARE_ASK_IMAGES},
             # 0.99.0: the advice for the opt-in tick, the all-in-one pattern, and the shipped default prompts (a box
             # that still holds one of those counts as the user's own text being absent)
             "quality_prompts": QUALITY_PROMPTS, "aio_pattern": AIO_PATTERN,
@@ -3456,6 +3461,15 @@ def _keep_prompts_out_of_log(o):
             _prompt_texts[text] = label
 
 
+def _drop_old_jobs(kept, most):
+    """The oldest go first, but never a job that is still waiting or running (1.3.0: a comparison can be 200 jobs, and a
+    waiting job whose entry was dropped would lose its image). With _gen_lock held."""
+    if len(kept) > most:
+        busy = set(_gen["ours"])
+        for pid in [p for p in kept if p not in busy][:len(kept) - most]:
+            del kept[pid]
+
+
 def _queue_job(o, seed, n, cmp=None):
     """Send one generation to ComfyUI; returns its prompt id. `cmp` marks it as part of a comparison."""
     prefix = "%s_%s_%d" % (GEN_PREFIX, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), n)
@@ -3476,8 +3490,7 @@ def _queue_job(o, seed, n, cmp=None):
         # 0.91.0 (the author: "nowhere is it kept which instance was fastest"): what the speed line in the log names
         spec = _gen.setdefault("spec", {})
         spec[pid] = _speed_spec(o)
-        while len(spec) > 200:
-            del spec[next(iter(spec))]
+        _drop_old_jobs(spec, 200)
         _gen["jobs"][pid] = _post_job(o, graph)
         while len(_gen["jobs"]) > POST_JOBS_KEPT:
             del _gen["jobs"][next(iter(_gen["jobs"]))]
@@ -3486,8 +3499,7 @@ def _queue_job(o, seed, n, cmp=None):
         if o.get("ws_save"):
             _gen["ws_saves"][pid] = {"node": "8", "prefix": prefix, "graph": graph, "n": 0,
                                      "meta": o.get("keep_meta", True)}
-            while len(_gen["ws_saves"]) > 200:          # old jobs: finished long ago
-                del _gen["ws_saves"][next(iter(_gen["ws_saves"]))]
+            _drop_old_jobs(_gen["ws_saves"], 200)
     return pid
 
 
@@ -3527,13 +3539,14 @@ COMPARE_MAX_SEEDS = 4
 # 131 at 82a973c); a winner picked per row before the names are shown, as people pick the image that fits a prompt
 # best in Hugging Face's PartiPrompts comparisons (diffusers' "Evaluating Diffusion Models").
 COMPARE_MAX_PROMPTS = 6
-COMPARE_MAX_IMAGES = 64
+COMPARE_MAX_IMAGES = 200       # 1.3.0 (64 before): the author wants one prompt through all his checkpoints
+COMPARE_ASK_IMAGES = 64        # above this Start asks once more, with the number
 # 0.89.0 (the author, 5 December 2026: "one prompt through all checkpoints, against the base Anima"): checkpoints can
 # be compared the same way, with the text encoder, VAE, sampler and the rest held still. More columns there, since
 # people keep many checkpoints of one kind. Community comparisons of Anima checkpoints keep er_sde + simple for every
 # model for comparability and give turbo/distilled ones their own steps and CFG (SOURCE_REFERENCES 77-78).
-COMPARE_MAX_CHECKPOINTS = 12
-COMPARE_LETTERS = "ABCDEFGHIJKL"
+# 1.3.0: no limit on the number of checkpoints any more, only on the number of images.
+COMPARE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 # 0.90.0 (the author, 6 December 2026: "it would be nice if these worked together"): checkpoints and text encoders
 # crossed, every checkpoint with every encoder. A letter per checkpoint and a digit per encoder ("C2"), so a pick says
 # both; at most 4 of each, as 16 images in a row is about what a person can still judge fairly.
@@ -3677,6 +3690,90 @@ QUALITY_PROMPTS = {
                    "positive_from": "the model card: no quality tags", "negative": "",
                    "negative_from": "the model card: empty by default"},
 }
+# Starting settings per base model, for Generate's list and (1.3.0) for "Each at its best" in the comparison. Where a model
+# card gives settings the text says so and links it (src); the others are plain starting points, not official advice.
+# r4l: needs RES4LYF. Moved here from the page's script in 1.3.0; smacle.py fills the page's __PRESETS_BY_BASE__ with it.
+BASE_PRESETS = {
+    "Illustrious": [
+        {"name": "Euler a, normal", "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 5.5, "clip": 2,
+         "src": "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0",
+         "why": "Illustrious's model card (v0.1): Euler a, 20-28 steps, CFG 5-7.5. CLIP skip 2 and the "
+                "scheduler come from the community, not the card. Check your model's page for the maker's own"
+                " settings."},
+        {"name": "DPM++ 2M, Karras", "sampler": "dpmpp_2m", "scheduler": "karras", "steps": 28, "cfg": 5, "clip": 2,
+         "why": "Not ancestral: no fresh noise every step, so the image settles as steps go up (Euler a keeps"
+                " changing)."}],
+    "NoobAI": [
+        {"name": "Euler a, normal", "sampler": "euler_ancestral", "scheduler": "normal", "steps": 28, "cfg": 5, "clip": 2,
+         "src": "https://huggingface.co/Laxhar/noobai-XL-1.0",
+         "why": "NoobAI-XL's model card (1.0, based on Illustrious): Euler a, 25-30 steps, CFG 5-6. CLIP skip"
+                " 2 and the scheduler come from the community. NoobAI also has V-prediction versions; check "
+                "your model's page."}],
+    "Pony": [
+        {"name": "Euler a, normal", "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 7, "clip": 2,
+         "src": "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL",
+         "why": "Pony's model card: Euler a, 25 steps, CLIP skip 2, about 1024 px, score tags (score_9, "
+                "score_8_up, …), no negative prompt needed. The card gives no CFG or scheduler; 7 is a guess."}],
+    "SDXL 1.0": [
+        {"name": "DPM++ 2M, Karras", "sampler": "dpmpp_2m", "scheduler": "karras", "steps": 30, "cfg": 7, "clip": 1,
+         "why": "A starting point, not an official recommendation: check your model's page."},
+        {"name": "Euler a, normal", "sampler": "euler_ancestral", "scheduler": "normal", "steps": 25, "cfg": 6, "clip": 1,
+         "why": "Ancestral: fresh noise every step, so the image keeps changing when you change the number of"
+                " steps."}],
+    "SD 1.5": [
+        {"name": "DPM++ 2M, Karras", "sampler": "dpmpp_2m", "scheduler": "karras", "steps": 25, "cfg": 7, "clip": 1,
+         "why": "A starting point, not an official recommendation: check your model's page, also for CLIP "
+                "skip."}],
+    "Anima": [
+        {"name": "er_sde, normal", "sampler": "er_sde", "scheduler": "normal", "steps": 35, "cfg": 4.5, "clip": 1,
+         "src": "https://huggingface.co/circlestone-labs/Anima",
+         "why": "Anima's model card: er_sde is 'a reasonable default', 30-50 steps, CFG 4-5 (it names no "
+                "scheduler). Its negative prompt: worst quality, low quality, score_1, score_2, score_3, "
+                "artist name, blurry, jpeg artifacts, chromatic aberration."},
+        {"name": "er_sde, beta57", "sampler": "er_sde", "scheduler": "beta57", "steps": 35, "cfg": 4.5, "clip": 1, "r4l": True,
+         "src": "https://huggingface.co/circlestone-labs/Anima",
+         "why": "Anima's model card suggests the beta57 scheduler (from RES4LYF) for a more realistic or "
+                "painterly look and better textures."},
+        {"name": "res_multistep, beta57", "sampler": "res_multistep", "scheduler": "beta57", "steps": 35, "cfg": 4.5, "clip": 1, "r4l": True,
+         "why": "Not from the model card: a combination from the community (res_multistep with RES4LYF's "
+                "beta57)."},
+        {"name": "Turbo: er_sde, normal", "sampler": "er_sde", "scheduler": "normal", "steps": 10, "cfg": 1, "clip": 1,
+         "src": "https://huggingface.co/circlestone-labs/Anima",
+         "why": "Only for Anima Turbo. Its model card: CFG 1 and 8-12 steps."}],
+    "Krea 2": [
+        {"name": "Turbo: er_sde, simple", "sampler": "er_sde", "scheduler": "simple", "steps": 8, "cfg": 1, "clip": 1,
+         "src": "https://huggingface.co/krea/Krea-2-Turbo",
+         "why": "Krea 2 Turbo's model card: 8 steps, guidance 0 (not explained), no sampler or scheduler. "
+                "er_sde, simple and CFG 1 come from the community (a ComfyUI package)."},
+        {"name": "Raw: er_sde, simple", "sampler": "er_sde", "scheduler": "simple", "steps": 52, "cfg": 3.5, "clip": 1,
+         "why": "From the community, not an official card: 52 steps, CFG 3.5 for Krea 2 Raw. er_sde, simple "
+                "is SMACLE's own choice."}],
+    "MOSS Image": [
+        {"name": "Euler, simple", "sampler": "euler", "scheduler": "simple", "steps": 50, "cfg": 3, "clip": 1,
+         "src": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT",
+         "why": "MOSS Image's model card (SFT): flow-matching Euler, 50 steps, CFG 3, shift 5 (ComfyUI's own "
+                "model already uses 5), 1024 x 1024, sizes in multiples of 16, negative prompt empty. The "
+                "card names no scheduler: simple is SMACLE's own choice."}],
+}
+# Base models that need their own text encoder (and often VAE) next to the checkpoint (by the start of their name)
+NEEDS_OWN_FLOW = ("Anima", "Flux", "ZImage", "Qwen", "Wan", "HiDream", "Chroma", "Lumina", "SD 3", "Krea", "MOSS")
+
+
+def base_key(base):
+    """The key of a base model in BASE_PRESETS and in the saved settings per type, as the page's baseKey(): None when it
+    has none."""
+    base = base or ""
+    if base in BASE_PRESETS:
+        return base
+    for key in BASE_PRESETS:
+        if base.startswith(key):
+            return key
+    for pattern, key in ((r"Krea\s*2", "Krea 2"), (r"MOSS", "MOSS Image")):
+        if re.match(pattern, base, re.I):
+            return key
+    return "SDXL 1.0" if base.startswith("SDXL") else "SD 1.5" if base.startswith("SD 1") else None
+
+
 # 0.99.0: an all-in-one file (it carries its own text encoder and VAE) by its file name or Civitai name: "aio" as a word
 # of its own, or "all in one" with spaces, dashes or underscores. The same text works as a pattern in the page's script.
 AIO_PATTERN = r"(?:^|[^A-Za-z0-9])(?:aio|all[ _-]in[ _-]one)(?:[^A-Za-z0-9]|$)"
@@ -3733,19 +3830,250 @@ def _compare_prompts(body, o):
     return rows
 
 
-def _compare_items(body, what, word, least, most):
+def _compare_items(body, what, word, least, most=None):
     items = []
     for e in body.get(what) or []:
         if isinstance(e, str) and e and e not in items:
             items.append(e)
     if len(items) < least:
         raise UiError("Tick at least two %s to compare." % word)
-    if len(items) > most:
+    if most and len(items) > most:
         raise UiError("Compare at most %d %s at a time." % (most, word))
     return items
 
 
-def ui_gen_compare(body):
+def _compare_letter(i):
+    """A to Z, then AA, AB, ... (1.3.0: more than 26 checkpoints)."""
+    text = ""
+    i += 1
+    while i:
+        i, rest = divmod(i - 1, 26)
+        text = COMPARE_LETTERS[rest] + text
+    return text
+
+
+# 1.3.0 (the author, 27 December 2026: "one prompt through all checkpoints", with CFG in steps, and much more later): a
+# comparison is a set of COLUMNS (what is compared) times ROWS (what every column is made with). A column and a row each
+# carry the job fields they set; _compare_job puts them together over the screen's settings. A new axis is one more
+# entry in _compare_axes (rows) or another way to make columns; the grid, the picks and the sheet only see rows and columns.
+#
+# Checkpoints of several types: the page sends a block per type ("groups") with that type's text encoder, encoder type,
+# VAE and the texts that go before the prompts. SMACLE itself looks up which type a checkpoint is, so an encoder can
+# only reach checkpoints of the type it was chosen for. Rule 5: only what stands in those boxes on the screen is added.
+COMPARE_UNKNOWN = "Unknown"
+COMPARE_FROM_CHECKPOINT = "@checkpoint"      # "From the checkpoint", chosen; "" = nothing chosen yet
+COMPARE_MODES = {"best": "Each at its best", "same": "Same for all"}
+COMPARE_MAX_CFG = 10                         # steps on the CFG axis
+_TURBO = re.compile(r"(?:^|[^a-z])(?:%s)(?:[^a-z]|$)" % "|".join(TURBO_WORDS), re.I)
+# the safety tag in a type's test-prompt start: it stays when a type's own box takes the place of that start
+_COMPARE_SAFE = {"Anima": "safe", "NoobAI": "safe", "Pony": "rating_safe"}
+
+
+def _checkpoint_type(name, known):
+    """A checkpoint's type and what that means for a comparison, from what this PC knows; nothing is asked online."""
+    info = known.get(name) or {}
+    base = info.get("base") or ""
+    own = base.startswith(NEEDS_OWN_FLOW)
+    aio = own and is_aio(name, info.get("name"))
+    return {"type": base_key(base) or base or COMPARE_UNKNOWN, "needs": own and not aio, "aio": aio,
+            "turbo": bool(_TURBO.search(name) or _TURBO.search(info.get("name") or ""))}
+
+
+def _saved_for(name, group, presets):
+    """("model" or "type", the values) of the custom checkpoint settings that hold for this checkpoint, else (None, {})."""
+    for key in (checkpoint_key(name, _tunnel["instance"]), "name:" + name):
+        if (presets["models"].get(key) or {}).get("values"):
+            return "model", presets["models"][key]["values"]
+    entry = presets["types"].get(group) if group != COMPARE_UNKNOWN else None
+    return ("type", entry["values"]) if (entry or {}).get("values") else (None, {})
+
+
+def compare_info(names):
+    known, presets, found = known_checkpoints(), checkpoint_presets(), {}
+    for name in names:
+        kind = _checkpoint_type(name, known)
+        found[name] = dict(kind, saved=_saved_for(name, kind["type"], presets)[0])
+    return found
+
+
+_ksampler_lists = {"at": 0.0, "instance": None, "lists": ([], [])}
+
+
+def _sampler_lists():
+    """The samplers and schedulers of ComfyUI on the instance, asked at most every 30 s; empty lists when not known."""
+    kept = _ksampler_lists
+    if kept["instance"] != _tunnel["instance"] or time.time() - kept["at"] > 30 or not kept["lists"][0]:
+        try:
+            info = comfy_request("/object_info/KSampler")
+        except UiError:
+            info = {}
+        kept.update(at=time.time(), instance=_tunnel["instance"],
+                    lists=(_choices(info, "KSampler", "sampler_name"), _choices(info, "KSampler", "scheduler")))
+    return kept["lists"]
+
+
+def _size_at(pixels, width, height):
+    """The size with this many pixels in the frame of width x height, each side a multiple of 16."""
+    side = lambda n: max(64, int(n / 16 + 0.5) * 16)
+    return side((pixels * width / height) ** 0.5), side((pixels * height / width) ** 0.5)
+
+
+def _best_settings(name, kind, o, presets):
+    """"Each at its best": (the fields to set, where they come from, notes). What the user saved for this model, else for
+    its type, else SMACLE's starting settings for the type, else the screen's. The size keeps the screen's frame, at the
+    number of pixels that was saved; without a saved size it is the screen's."""
+    group, notes = kind["type"], []
+    scope, saved = _saved_for(name, group, presets)
+    values = {k: saved[k] for k in ("sampler", "scheduler", "steps", "cfg", "clip_skip") if saved.get(k) not in (None, "")}
+    if scope:
+        source = "your saved settings for " + ("this model" if scope == "model" else "the type " + group)
+        if scope == "type" and kind["turbo"]:
+            notes.append("The name says turbo or distilled; the settings you saved for the type may not suit it.")
+        try:
+            w, h, scale = int(saved["width"]), int(saved["height"]), float(saved.get("scale") or 1)
+            sw, sh = int(o["width"]), int(o["height"])
+            exact = scale == 1 and w * sh == h * sw and not (w % 8 or h % 8)
+            values["width"], values["height"] = (w, h) if exact else _size_at(w * h * scale * scale, sw, sh)
+            values["scale"] = 1
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            pass                                      # no usable size saved: the screen's
+    else:
+        starts = BASE_PRESETS.get(group) or []
+        turbo = [p for p in starts if p["name"].startswith("Turbo")]
+        rest = [p for p in starts if p not in turbo]
+        start = next(iter((turbo or rest) if kind["turbo"] else (rest or turbo)), None)
+        if start:
+            values = {"sampler": start["sampler"], "scheduler": start["scheduler"], "steps": start["steps"],
+                      "cfg": start["cfg"], "clip_skip": start["clip"]}
+            source = "SMACLE's starting settings for %s (%s)" % (group, start["name"])
+            if kind["turbo"] and not turbo:
+                notes.append("The name says turbo or distilled, and SMACLE has no starting settings for that: check its page.")
+        else:
+            source = "the settings from SMACLE Generate (nothing saved, and SMACLE has no starting settings for this type)"
+    for key, there in zip(("sampler", "scheduler"), _sampler_lists()):
+        if there and key in values and values[key] not in there:
+            notes.append("The %s %s is not on this instance, so %s from SMACLE Generate is used." % (key, values[key], o.get(key)))
+            del values[key]
+    return values, source, notes
+
+
+def _box(part, key):
+    text = part.get(key)
+    return text[:20000] if isinstance(text, str) else ""
+
+
+def _type_parts(kind, part):
+    """A type's own text encoder, encoder type and VAE for one checkpoint: (the fields to set, what is still missing). An
+    all-in-one file always uses its own."""
+    if kind["aio"]:
+        return {"text_encoder": "", "te_type": "", "vae": ""}, []
+    te, te_type, vae = (_box(part, k) for k in ("text_encoder", "te_type", "vae"))
+    missing = []
+    if kind["needs"]:
+        missing = [word for word, gone in (("text encoder", not te), ("encoder type", te not in ("", COMPARE_FROM_CHECKPOINT)
+                                                                       and not te_type), ("VAE", not vae)) if gone]
+    te, vae = ("" if x == COMPARE_FROM_CHECKPOINT else x for x in (te, vae))
+    return {"text_encoder": te, "te_type": te_type if te else "", "vae": vae}, missing
+
+
+def _type_prompts(body, o, group, before):
+    """The comparison's prompts for one type: what stands in its box "goes before your prompt", an empty line, the prompt.
+    A test prompt has a start of its own per type (COMPARE_TEST_PREFIX); text in the box takes its place, so there are
+    never two, and only the safety tag stays."""
+    rows, tests = _compare_prompts(dict(body, base=group), o), dict(COMPARE_TESTS)
+    before = before.strip()
+    if not before:
+        return rows
+    safe = _COMPARE_SAFE.get(group, "")
+    if re.search(r"(?<!\w)%s(?!\w)" % re.escape(safe), before):
+        safe = ""
+    return [(label, before + "\n\n" + ((safe + ", " if safe else "") + tests[label][len(COMPARE_TEST_HEAD):]
+                                      if label in tests else text)) for label, text in rows]
+
+
+def _cfg_steps(axis):
+    """The values of the CFG axis from {"from", "to", "step"}, or [] when it is off."""
+    if not axis:
+        return []
+    try:
+        start, end, step = (float(axis[k]) for k in ("from", "to", "step"))
+    except (KeyError, TypeError, ValueError):
+        raise UiError("CFG in steps: from, to and step must be numbers.")
+    if not (0 < start <= end <= 30):
+        raise UiError("CFG in steps: from and to must be above 0 and at most 30, and from not above to.")
+    if not 0.05 <= step <= 30:
+        raise UiError("CFG in steps: the step must be at least 0.05.")
+    count = int((end - start) / step + 1e-6) + 1
+    if count > COMPARE_MAX_CFG:
+        raise UiError("CFG in steps: that is %d values; at most %d. Choose a larger step." % (count, COMPARE_MAX_CFG))
+    values = [round(start + i * step, 2) for i in range(count)]
+    if values[0] <= 0:
+        raise UiError("CFG in steps: from must be at least 0.01.")
+    return values
+
+
+def _compare_axes(prompts, seeds, cfgs):
+    """The row axes, outermost first: [(name, its values)]. A row is one value of each."""
+    return [("prompt", list(range(len(prompts)))), ("seed", seeds)] + ([("cfg", cfgs)] if cfgs else [])
+
+
+def _compare_job(o, column, row, own_frame=False):
+    """The settings of one image: the screen's, then what the column sets, then what the row sets."""
+    job = dict(o, **column["set"])
+    label, job["positive"] = column["prompts"][row["prompt"]]
+    if label in dict(COMPARE_TESTS):
+        job["width"], job["height"] = _test_size(label, int(job["width"]), int(job["height"]), own_frame)
+    if "cfg" in row:                         # also for hires fix: a pass with a CFG of its own would not follow the row
+        job["cfg"] = row["cfg"]
+        job["hires"] = [dict(p, cfg="") if isinstance(p, dict) else p for p in job.get("hires") or []]
+    return job
+
+
+def _type_columns(body, o, names, cfgs):
+    """A column per checkpoint, each with its own type's parts and texts. "na": why it is not made, else None."""
+    mode = body.get("mode") or "same"
+    if mode not in COMPARE_MODES:
+        raise UiError("Choose \"Each at its best\" or \"Same for all\".")
+    groups = body.get("groups")
+    known, presets, columns = known_checkpoints(), checkpoint_presets(), []
+    for name in names:
+        kind = _checkpoint_type(name, known)
+        part = groups.get(kind["type"]) if isinstance(groups, dict) else None
+        part = part if isinstance(part, dict) else {}
+        values, source, notes = _best_settings(name, kind, o, presets) if mode == "best" else (
+            {}, "the settings from SMACLE Generate, the same for all", [])
+        parts, missing = _type_parts(kind, part)
+        negative = [t for t in (_box(part, "negative").strip(), (o.get("negative") or "").strip()) if t]
+        column = {"name": name, "type": kind["type"], "source": source, "notes": notes, "na": None, "before": _box(part, "before"),
+                  "set": dict(values, **parts, model=name, negative="\n\n".join(negative))}
+        if missing:
+            column["na"] = "%s needs its own %s, and none was chosen" % (kind["type"], " and ".join(
+                [", ".join(missing[:-1]), missing[-1]] if len(missing) > 1 else missing))
+        else:
+            try:
+                for cfg in cfgs or [None]:
+                    probe = dict(column, prompts=[("", "")])
+                    _check_gen_settings(_compare_job(o, probe, {"prompt": 0} if cfg is None else {"prompt": 0, "cfg": cfg}))
+            except UiError as err:
+                column["na"] = "its settings cannot be used: %s" % err
+        columns.append(column)
+    return columns
+
+
+def _one_type_only(names, known=None):
+    """Crossed: every encoder goes to every checkpoint, so the checkpoints must be of one type when one of them needs its
+    own text encoder. (Checkpoints of a type SMACLE does not know are let through.)"""
+    known = known or known_checkpoints()
+    kinds = [_checkpoint_type(n, known) for n in names]
+    types = sorted({k["type"] for k in kinds} - {COMPARE_UNKNOWN})
+    if len(types) > 1 and any(k["needs"] or k["aio"] for k in kinds):
+        raise UiError("Crossed: a text encoder fits one type of checkpoint, and these are %s. Tick checkpoints of one type."
+                      % " and ".join([", ".join(types[:-1]), types[-1]]))
+
+
+def _compare_plan(body):
+    """Everything a comparison will make, worked out but not sent: columns, rows and the number of images. The page shows it
+    before Start and ui_gen_compare sends exactly this."""
     o = dict(body.get("settings") or {})
     what = body.get("what") or "encoders"
     if what not in ("encoders", "checkpoints", "both"):
@@ -3753,12 +4081,13 @@ def ui_gen_compare(body):
     if what == "both":
         cks = _compare_items(body, "checkpoints", "checkpoints", 2, COMPARE_MAX_CROSS)
         tes = _compare_items(body, "encoders", "text encoders", 2, COMPARE_MAX_CROSS)
+        _one_type_only(cks)
         word = "checkpoints or text encoders"
     elif what == "encoders":
         tes = _compare_items(body, "encoders", "text encoders", 2, COMPARE_MAX_ENCODERS)
         cks, word = [o.get("model")], "text encoders"
     else:
-        cks = _compare_items(body, "checkpoints", "checkpoints", 2, COMPARE_MAX_CHECKPOINTS)
+        cks = _compare_items(body, "checkpoints", "checkpoints", 2)
         tes, word = [o.get("text_encoder")], "checkpoints"
     try:
         count = int(body.get("seeds", COMPARE_MAX_SEEDS))
@@ -3766,18 +4095,106 @@ def ui_gen_compare(body):
         count = 0
     if not 1 <= count <= COMPARE_MAX_SEEDS:
         raise UiError("Choose 1 to %d seeds." % COMPARE_MAX_SEEDS)
+    cfgs = _cfg_steps(body.get("cfg"))
     o.update({k: v for k, v in (("model", cks[0]), ("text_encoder", tes[0])) if v is not None}, batch_size=1, batch_count=1)
     _check_gen_settings(o)
     prompts = _compare_prompts(body, o)
-    # 0.96.0: a test prompt in the frame it was written for, when asked; never the screen's or an own prompt
-    own_frame, w0, h0 = bool(body.get("own_frame")), int(o["width"]), int(o["height"])
-    tests = dict(COMPARE_TESTS)
-    sizes = [_test_size(label, w0, h0, own_frame) if label in tests else (w0, h0) for label, _text in prompts]
-    pairs = [(ck, te) for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
-    total = len(pairs) * len(prompts) * count
+    by_type = what == "checkpoints" and isinstance(body.get("groups"), dict)      # 1.3.0; without it one set for all
+    if by_type:
+        columns = _type_columns(body, o, cks, cfgs)
+        for column in columns:
+            column["prompts"] = _type_prompts(body, o, column["type"] if column["type"] in COMPARE_TIPS else "", column["before"])
+    else:
+        columns = [{"name": ck + " + " + te if what == "both" else ck if what == "checkpoints" else te, "ck": ck, "te": te,
+                    "source": "the settings from SMACLE Generate", "notes": [], "na": None, "prompts": prompts,
+                    "set": {k: v for k, v in (("model", ck), ("text_encoder", te)) if v is not None}}
+                   for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
+        for cfg in cfgs:
+            _check_gen_settings(_compare_job(o, columns[0], {"prompt": 0, "cfg": cfg}))
+    run, na = [c for c in columns if not c["na"]], [c for c in columns if c["na"]]
+    if not run:
+        raise UiError("None of the ticked checkpoints can be made: %s." % "; ".join(sorted({c["na"] for c in na})))
+    total = len(run) * len(prompts) * count * max(1, len(cfgs))
     if total > COMPARE_MAX_IMAGES:
-        raise UiError("That is %d images; one comparison makes at most %d. Choose fewer %s, prompts or seeds."
-                      % (total, COMPARE_MAX_IMAGES, word))
+        raise UiError("That is %d images; one comparison makes at most %d. Choose fewer %s, prompts%s or seeds."
+                      % (total, COMPARE_MAX_IMAGES, word, ", CFG values" if cfgs else ""))
+    return {"o": o, "what": what, "mode": (body.get("mode") or "same") if by_type else None, "columns": run, "na": na,
+            "prompts": prompts, "count": count, "cfgs": cfgs, "total": total, "own_frame": bool(body.get("own_frame")),
+            "word": word, "cks": cks, "tes": tes}
+
+
+def _job_summary(jobs):
+    """What was (or will be) sent for one column, as [label, text] lines for the screen."""
+    first, unique = jobs[0], lambda texts: ", ".join(dict.fromkeys(texts))
+    te = first.get("text_encoder")
+    lines = [["Checkpoint", str(first.get("model"))],
+             ["Sampler and scheduler", "%s, %s" % (first.get("sampler"), first.get("scheduler"))],
+             ["Steps", str(first.get("steps"))], ["CFG", unique("%g" % float(j["cfg"]) for j in jobs)],
+             ["Size", unique("%d x %d" % gen_size(j) for j in jobs)],
+             ["Text encoder", "%s (encoder type %s)" % (te, first.get("te_type") or "stable_diffusion") if te
+              else "from the checkpoint"], ["VAE", first.get("vae") or "from the checkpoint"]]
+    if not te:
+        lines.insert(4, ["CLIP skip", str(first.get("clip_skip", 1))])
+    for lora in first.get("loras") or []:
+        lines.append(["LoRA", "%s, weight %g" % (lora["name"], float(lora.get("weight", 1.0)))])
+    for i, hp in enumerate(hires_passes(first)):
+        lines.append(["Hires fix, pass %d" % (i + 1), "x%g, denoise %g, %d steps" % (hp["factor"], hp["denoise"], hp["steps"])])
+    if first.get("upscaler"):
+        lines.append(["Upscaled with", str(first["upscaler"])])
+    return lines
+
+
+def ui_gen_compare_plan(body):
+    """For the page, before Start: per ticked checkpoint what it will be made with (or why not), the number of images, and
+    what stands in the way. Sends nothing, keeps nothing, logs nothing."""
+    answer = {"columns": [], "total": 0, "problem": None, "notes": []}
+    try:
+        plan = _compare_plan(body)
+        columns = plan["columns"] + plan["na"]
+        rows = [dict({"prompt": i}, **({"cfg": cfg} if plan["cfgs"] else {})) for i in range(len(plan["prompts"]))
+                for cfg in plan["cfgs"] or [None]]
+        answer.update(total=plan["total"], cfgs=plan["cfgs"], prompts=len(plan["prompts"]), made=len(plan["columns"]))
+        answer.update(ui_gen_compare_estimate())
+    except UiError as err:
+        plan, answer["problem"] = None, str(err)
+        columns = []
+        if body.get("what") == "checkpoints" and isinstance(body.get("groups"), dict):
+            try:                                     # what each checkpoint gets is worth showing before all is filled in
+                o = dict(body.get("settings") or {}, batch_size=1, batch_count=1)
+                names = _compare_items(body, "checkpoints", "checkpoints", 0)
+                _check_gen_settings(dict(o, model=(names or ["-"])[0]))
+                columns, rows = _type_columns(body, o, names, []), []
+            except UiError:
+                pass
+    if body.get("what") == "checkpoints" and isinstance(body.get("groups"), dict):
+        o = plan["o"] if plan else o
+        for c in columns:
+            entry = {"name": c["name"], "type": c["type"], "source": c["source"], "notes": c["notes"], "na": c["na"], "lines": []}
+            if not c["na"]:
+                jobs = [_compare_job(o, dict(c, prompts=c.get("prompts") or [("", "")]), row, bool(body.get("own_frame")))
+                        for row in rows or [{"prompt": 0}]]
+                entry["lines"] = _job_summary(jobs)
+                if rows:
+                    entry.update(prompts=[list(p) for p in c["prompts"]], negative=c["set"]["negative"])
+            answer["columns"].append(entry)
+        if (body.get("settings") or {}).get("loras") and len({c["type"] for c in columns}) > 1:
+            answer["notes"].append("The LoRAs from SMACLE Generate go to every checkpoint, also to another type, where they "
+                                   "usually do nothing or harm.")
+    return answer
+
+
+def ui_gen_compare(body):
+    plan = _compare_plan(body)
+    o, what, prompts, count, cfgs, total = (plan[k] for k in ("o", "what", "prompts", "count", "cfgs", "total"))
+    columns, own_frame = plan["columns"], plan["own_frame"]
+    if total > COMPARE_ASK_IMAGES and body.get("confirmed") != total:
+        raise UiError("That is %d images. Confirm the number first." % total)
+    if _compare.get("to_send"):
+        raise UiError("The comparison before this one is still being sent to ComfyUI. Wait a moment.")
+    for column in columns:
+        for _label, text in column["prompts"]:
+            _keep_prompts_out_of_log({"positive": text, "negative": column["set"].get("negative", o.get("negative"))})
+        _keep_prompts_out_of_log({"positive": column.get("before")})
     _keep_prompts_out_of_log(o)
     for _label, text in prompts:
         _keep_prompts_out_of_log({"positive": text})
@@ -3785,61 +4202,131 @@ def ui_gen_compare(body):
     base = int(o.get("seed", -1))
     base = base if base >= 0 else secrets.randbelow(2 ** 48)
     seeds = [base + i for i in range(count)]
-    rows = [dict({"key": "%d/%d" % (pi, seed), "label": label, "seed": seed},
-                 # the size the row's images are made at (Scale included), and whether it is the test's own frame
-                 size=list(gen_size(dict(o, width=sizes[pi][0], height=sizes[pi][1]))),
-                 **({"own_frame": True} if sizes[pi] != (w0, h0) else {}))
-            for pi, (label, _text) in enumerate(prompts) for seed in seeds]
+    w0, h0, tests = int(o["width"]), int(o["height"]), dict(COMPARE_TESTS)
+    rows = []
+    for values in itertools.product(*(vs for _name, vs in _compare_axes(prompts, seeds, cfgs))):
+        at = dict(zip([name for name, _vs in _compare_axes(prompts, seeds, cfgs)], values))
+        label = prompts[at["prompt"]][0]
+        # 0.96.0: a test prompt in the frame it was written for, when asked; never the screen's or an own prompt
+        size = _test_size(label, w0, h0, own_frame) if label in tests else (w0, h0)
+        row = {"key": "/".join("%g" % v if name == "cfg" else str(v) for name, v in at.items()), "label": label,
+               "seed": at["seed"],
+               # the size the row's images are made at (Scale included), and whether it is the test's own frame; with
+               # "Each at its best" only the frame, as a size of its own would give a column away
+               "size": list(gen_size(dict(o, width=size[0], height=size[1])))}
+        if "cfg" in at:
+            row["cfg"] = at["cfg"]
+        if size != (w0, h0):
+            row["own_frame"] = True
+        rows.append((at, row))
     blind = bool(body.get("blind", True))
-    ck_order, te_order = list(cks), list(tes)
-    if blind:
-        secrets.SystemRandom().shuffle(ck_order)
-        secrets.SystemRandom().shuffle(te_order)
+    axes = None
     if what == "both":
-        axes = {COMPARE_LETTERS[ck_order.index(ck)]: ck for ck in cks}
-        axes.update({str(te_order.index(te) + 1): te for te in tes})
-        code = {(ck, te): COMPARE_LETTERS[ck_order.index(ck)] + str(te_order.index(te) + 1) for ck, te in pairs}
-        names = {code[(ck, te)]: ck + " + " + te for ck, te in pairs}
+        ck_order, te_order = list(plan["cks"]), list(plan["tes"])
+        if blind:
+            secrets.SystemRandom().shuffle(ck_order)
+            secrets.SystemRandom().shuffle(te_order)
+        axes = {_compare_letter(i): ck for i, ck in enumerate(ck_order)}
+        axes.update({str(i + 1): te for i, te in enumerate(te_order)})
+        for column in columns:
+            column["code"] = _compare_letter(ck_order.index(column["ck"])) + str(te_order.index(column["te"]) + 1)
     else:
-        axes = None
-        code = {(ck, te): COMPARE_LETTERS[(ck_order.index(ck) if what == "checkpoints" else te_order.index(te))]
-                for ck, te in pairs}
-        names = {code[(ck, te)]: (ck if what == "checkpoints" else te) for ck, te in pairs}
+        if blind:
+            secrets.SystemRandom().shuffle(columns)
+        for i, column in enumerate(columns):
+            column["code"] = _compare_letter(i)
+    if blind:       # 1.3.0: made in the order of the letters, so neither the order in which the columns fill nor the
+        columns.sort(key=lambda c: _compare_order(c["code"], False))      # number in a file name says which is which
+    names = {c["code"]: c["name"] for c in columns}
     run = secrets.token_hex(4)
     with _gen_lock:
+        before = dict(_compare)
         _gen.update(error=None, value=0, max=0)
         _compare.clear()
-        _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=rows, picks={}, what=what,
-                        names=names, axes=axes, flaws={},
+        _compare.update(run=run, seeds=seeds, blind=blind, revealed=not blind, total=total, rows=[row for _at, row in rows],
+                        picks={}, what=what, names=names, axes=axes, flaws={}, mode=plan["mode"], cfg=cfgs, failed=[],
+                        # a checkpoint that is not made has no images, so its name and the reason give nothing away
+                        na=[{"name": c["name"], "reason": c["na"]} for c in plan["na"]], to_send=total, stop=False,
+                        # what was sent, for "What was sent" once the names are shown; in memory only (rule 5)
+                        sent={c["code"]: [] for c in columns}, sources={c["code"]: [c["source"]] + c["notes"] for c in columns},
                         # the shipped test prompts used, to show under the grid; never a user's own prompt
-                        legend={label: text for label, text in prompts if label in tests})
-    n = 0
-    for ck, te in pairs:
-        for pi, (_label, text) in enumerate(prompts):
-            for seed in seeds:
+                        legend={label: (tests[label][len(COMPARE_TEST_HEAD):] if plan["mode"] else text)
+                                for label, text in prompts if label in tests})
+    n, stopped = 0, False
+    try:
+        for column in columns:
+            for at, row in rows:
+                with _gen_lock:
+                    stopped = _compare.get("run") != run or _compare["stop"]
+                if stopped:
+                    break
                 n += 1
-                job = dict(o, positive=text, width=sizes[pi][0], height=sizes[pi][1])
-                job.update({k: v for k, v in (("model", ck), ("text_encoder", te)) if v is not None})
-                _queue_job(job, seed, n,
-                           cmp={"run": run, "seed": seed, "letter": code[(ck, te)], "row": "%d/%d" % (pi, seed)})
-    turned = sum(1 for size in sizes if size != (w0, h0))
+                job = _compare_job(o, column, at, own_frame)
+                pid = _queue_job(job, at["seed"], n, cmp={"run": run, "seed": at["seed"], "letter": column["code"],
+                                                          "row": row["key"]})
+                with _gen_lock:
+                    _compare["sent"][column["code"]].append(dict(job, label=row["label"]))
+                    _compare["to_send"] -= 1
+                    stopped = _compare["stop"]
+                if stopped:                           # Stop was pressed while this one was on its way
+                    _stop_jobs([pid])
+                    break
+            if stopped:
+                break
+    except UiError:                                   # refused halfway: nothing half is left behind
+        with _gen_lock:
+            mine = [pid for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == run]
+        try:
+            if mine:
+                _stop_jobs(mine)
+            with _gen_lock:
+                _compare.clear()
+                _compare.update(before)
+        except UiError:
+            pass                                      # no answer any more: the grid shows what was sent
+        raise
+    finally:
+        with _gen_lock:
+            if _compare.get("run") == run:
+                _compare["to_send"] = 0
+    turned = {row["label"] for _at, row in rows if row.get("own_frame")}
     if turned:
         print("Generate: %d test prompt(s) in their own frame, at %dx%d instead of %dx%d (before Scale)."
-              % (turned, h0, w0, w0, h0))
+              % (len(turned), h0, w0, w0, h0))
+    over = "over %d prompt(s) and %d seed(s)%s: %d job(s) sent to ComfyUI" % (
+        len(prompts), count, " and %d CFG value(s)" % len(cfgs) if cfgs else "", n)
     if what == "both":
-        print("Generate: comparing %d checkpoints x %d text encoders over %d prompt(s) and %d seed(s): %d job(s) sent to "
-              "ComfyUI%s." % (len(cks), len(tes), len(prompts), count, n, " (blind)" if blind else ""))
+        print("Generate: comparing %d checkpoints x %d text encoders %s%s."
+              % (len(plan["cks"]), len(plan["tes"]), over, " (blind)" if blind else ""))
     else:
-        print("Generate: comparing %d %s over %d prompt(s) and %d seed(s): %d job(s) sent to ComfyUI (%s%s)."
-              % (len(names), word, len(prompts), count, n,
-                 ("model " + o["model"]) if what == "encoders" else ("text encoder " + (o.get("text_encoder") or "built in")),
-                 "; blind" if blind else ""))
-    return {"queued": n, "run": run}
+        print("Generate: comparing %d %s %s (%s%s)%s."
+              % (len(names), plan["word"], over,
+                 COMPARE_MODES[plan["mode"]].lower() if plan["mode"] else ("model " + o["model"]) if what == "encoders"
+                 else ("text encoder " + (o.get("text_encoder") or "built in")), "; blind" if blind else "",
+                 "; %d not made, something is missing for their type" % len(plan["na"]) if plan["na"] else ""))
+    return {"queued": n, "run": run, "na": len(plan["na"])}
 
 
-def _compare_order(code):
-    """The order of the grid's columns: for a crossed comparison one block per encoder (A1 B1 C1, A2 B2 C2)."""
-    return (code[1:], code[0]) if len(code) > 1 else ("", code)
+def ui_gen_compare_sent(body):
+    """1.3.0: what one column was made with, once the names are shown: from the jobs as they were sent."""
+    with _gen_lock:
+        if not _compare:
+            raise UiError("There is no comparison to show.")
+        if not _compare["revealed"]:
+            raise UiError("This comparison is blind. Click \"Show which is which\" first.")
+        letter = body.get("letter")
+        jobs = list((_compare.get("sent") or {}).get(letter) or [])
+        name, source = _compare["names"].get(letter), list((_compare.get("sources") or {}).get(letter) or [])
+    if not jobs:
+        raise UiError("Unknown letter." if name is None else "Nothing was sent for this one.")
+    return {"name": name, "source": source[0], "notes": source[1:], "lines": _job_summary(jobs),
+            "prompts": [list(p) for p in dict.fromkeys((j["label"], j.get("positive") or "") for j in jobs)],
+            "negative": jobs[0].get("negative") or ""}
+
+
+def _compare_order(code, crossed):
+    """The order of the grid's columns: A to Z, AA; for a crossed comparison one block per encoder (A1 B1 C1, A2 B2 C2)."""
+    return (code[1:], code[0]) if crossed else (len(code), code)
 
 
 def ui_gen_compare_reveal():
@@ -3963,13 +4450,10 @@ def ui_gen_compare_estimate():
     return {"seconds": seconds, "price": price}
 
 
-def ui_gen_stop():
-    """Stop Generate's own jobs, and only those (1.1.4): the same ComfyUI may be running a job from Stability Matrix's
-    Inference. ComfyUI before 0.3.57 ignores the prompt_id and stops whatever runs, so the queue is read first."""
-    with _gen_lock:
-        pending = list(_gen["ours"])
-    if not pending:
-        return "SMACLE Generate has nothing to stop."
+def _stop_jobs(pending):
+    """Remove these jobs of Generate from ComfyUI's queue and stop the one that runs, and only these (1.1.4): the same
+    ComfyUI may be running a job from Stability Matrix's Inference. ComfyUI before 0.3.57 ignores the prompt_id and
+    stops whatever runs, so the queue is read first."""
     try:
         comfy_request("/queue", {"delete": pending})         # waiting jobs: remove
     except UiError:
@@ -3978,12 +4462,41 @@ def ui_gen_stop():
     for pid in [p for p in pending if p in running]:         # the running one: stop
         comfy_request("/interrupt", {"prompt_id": pid})
     with _gen_lock:
-        _gen["ours"].clear()
-        _gen.update(value=0, max=0)
+        _gen["ours"][:] = [p for p in _gen["ours"] if p not in pending]
+        if not _gen["ours"]:
+            _gen.update(value=0, max=0)
         stopped = [pid for pid in pending if pid not in _gen["done"]]   # done ones: _collect settles them
     for pid in stopped:
         _forget_job(pid, settled=True)    # the one that ran: removed from the history once ComfyUI has put it there
+
+
+def ui_gen_stop():
+    """Stop Generate's own jobs, a comparison's included, and only those."""
+    with _gen_lock:
+        pending = list(_gen["ours"])
+        sending = _compare.get("to_send")
+        if sending:
+            _compare["stop"] = True       # a comparison that is still being sent: the rest is not sent
+    if not pending and not sending:
+        return "SMACLE Generate has nothing to stop."
+    if pending:
+        _stop_jobs(pending)
     print("Generate: stopped.")
+    return "Stopped."
+
+
+def ui_gen_compare_stop():
+    """1.3.0: Stop on the comparison's page: only the latest comparison's own waiting and running jobs."""
+    with _gen_lock:
+        pending = [pid for pid in _gen["ours"] if _compare and (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]]
+        sending = _compare.get("to_send")
+        if sending:
+            _compare["stop"] = True
+    if not pending and not sending:
+        return "This comparison has nothing to stop."
+    if pending:
+        _stop_jobs(pending)
+    print("Generate: the comparison was stopped (%d job(s) of it)." % len(pending))
     return "Stopped."
 
 
@@ -4087,6 +4600,39 @@ def notice_seen(name):
         settings["notices_seen"] = seen
 
 
+def _compare_public():
+    """What the screens may know of the latest comparison (with _gen_lock held); no names while they are hidden."""
+    if not _compare:
+        return None
+    c, run = _compare, _compare["run"]
+    return {"run": run, "seeds": c["seeds"], "blind": c["blind"], "total": c["total"],
+            "letters": sorted(c["names"], key=lambda code: _compare_order(code, c.get("what") == "both")),
+            "rows": c["rows"], "picks": dict(c["picks"]), "legend": dict(c["legend"]),
+            "flaws": {k: [list(p) for p in v] for k, v in (c.get("flaws") or {}).items()},
+            "what": c.get("what", "encoders"),
+            # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
+            "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == run)
+                       + (0 if c.get("stop") else c.get("to_send") or 0),
+            "peeked": bool(c.get("peeked")),
+            "names": dict(c["names"]) if c["revealed"] else None,
+            # 0.90.0: a crossed comparison's letters and digits, by name, once shown
+            "axes": dict(c["axes"]) if c["revealed"] and c.get("axes") else None,
+            # 1.3.0: how many images are in, "best" or "same", whether CFG is stepped, what was not made and why
+            "made": sum(1 for r in _gen["results"] if (r.get("cmp") or {}).get("run") == run),
+            "mode": c.get("mode"), "cfg": bool(c.get("cfg")), "na": [dict(x) for x in c.get("na") or []],
+            "failed": list(c.get("failed") or [])}
+
+
+def ui_compare_state():
+    """For the comparison's own page: the comparison and all its images (Generate's status holds the last 60 only)."""
+    ready = bool(_tunnel["ready"]) or comfy_answers(TUNNEL_PORT)
+    with _gen_lock:
+        run = _compare.get("run")
+        return {"compare": _compare_public(), "running": bool(_gen["ours"]), "tunnel_ready": ready,
+                "results": [{"path": r["path"], "cmp": r["cmp"]} for r in _gen["results"]
+                            if run and (r.get("cmp") or {}).get("run") == run]}
+
+
 def ui_gen_status():
     ready = bool(_tunnel["ready"]) or comfy_answers(TUNNEL_PORT)
     gpu = _gpu_info() if ready else None
@@ -4104,18 +4650,7 @@ def ui_gen_status():
                 "rate": round(rate, 2) if rate else None, "eta": eta,
                 "elapsed": round(time.time() - sp["start"]) if _gen["ours"] and sp.get("start") else None,
                 "last_duration": _gen.get("last_duration"), "gpu": gpu, "attention": attention,
-                "compare": ({"run": _compare["run"], "seeds": _compare["seeds"], "blind": _compare["blind"],
-                             "total": _compare["total"], "letters": sorted(_compare["names"], key=_compare_order),
-                             "rows": _compare["rows"], "picks": dict(_compare["picks"]), "legend": dict(_compare["legend"]),
-                             "flaws": {k: [list(p) for p in v] for k, v in (_compare.get("flaws") or {}).items()},
-                             "what": _compare.get("what", "encoders"),
-                             # 0.87.2: its jobs not finished yet, so a screen can tell "busy" from "done" or "stopped"
-                             "waiting": sum(1 for pid in _gen["ours"] if (_gen["cmp"].get(pid) or {}).get("run") == _compare["run"]),
-                             "peeked": bool(_compare.get("peeked")),
-                             "names": dict(_compare["names"]) if _compare["revealed"] else None,
-                             # 0.90.0: a crossed comparison's letters and digits, by name, once shown
-                             "axes": dict(_compare["axes"]) if _compare["revealed"] and _compare.get("axes") else None}
-                            if _compare else None),
+                "compare": _compare_public(),
                 "notices_seen": [n for n in load_settings().get("notices_seen", []) if n in NOTICES]}
 
 
@@ -4135,9 +4670,17 @@ def _remove_collected(instance_id, names):
                   "or \"Delete images on instance\" can do it later." % (len(paths), out.strip()[-120:] or code))
 
 
+_collect_gate = threading.BoundedSemaphore(4)      # 1.3.0: at most four images on their way home at once, in memory too
+
+
 def _collect(pid):
     """A job finished: copy its images to this PC straight away, check each copy, and then remove
     them from the instance (requirement 2: nothing left on the rented machine)."""
+    with _collect_gate:
+        _collect_now(pid)
+
+
+def _collect_now(pid):
     on_pc, refused = [], 0
     try:
         history = comfy_request("/history/%s" % pid).get(pid, {})
@@ -4247,6 +4790,9 @@ def _on_ws_text(msg):
         with _gen_lock:
             if kind == "execution_error":
                 _gen["error"] = "ComfyUI: %s" % (data.get("exception_message") or "the generation failed").strip()
+                mine = _gen["cmp"].get(pid) or {}
+                if _compare and mine.get("run") == _compare["run"]:      # 1.3.0: the grid says which one was not made
+                    _compare.setdefault("failed", []).append("%s|%s" % (mine.get("row"), mine.get("letter")))
             if pid in _gen["ours"]:
                 _gen["ours"].remove(pid)
         _forget_job(pid, settled=True)
@@ -7636,6 +8182,9 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare-flaw": ui_gen_compare_flaw,
     "gen-compare-hide": lambda b: ui_gen_compare_hide(),
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
+    "gen-compare-plan": ui_gen_compare_plan,
+    "gen-compare-stop": lambda b: ui_gen_compare_stop(),
+    "gen-compare-sent": ui_gen_compare_sent,
     "gen-saveway": lambda b: ui_gen_saveway(b),
     "gen-remember": ui_gen_remember,
     "preset-save": ui_preset_save,
@@ -7823,6 +8372,8 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/generate":
             return self._send(200, GEN_PAGE.replace("__TOKEN__", UI_TOKEN).replace("__SESSION__", SESSION_ID)
                               .replace("__VERSION__", VERSION).replace("__DISCLAIMER__", DISCLAIMER_HTML).replace("__KOFI__", KOFI_HTML)
+                              .replace("__PRESETS_BY_BASE__", json.dumps(BASE_PRESETS))
+                              .replace("__NEEDS_OWN_FLOW__", json.dumps(NEEDS_OWN_FLOW))
                               .replace("__KOBOLD_GEN__", _kobold.GEN_HTML if _kobold else ""), "text/html")   # 1.0.0: chat column (smacle_kobold.py)
         route, _, query = self.path.partition("?")
         if route == "/api/models":
@@ -7841,6 +8392,8 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
             return self._json(ui_gen_options)
         if route == "/api/gen/status":
             return self._json(ui_gen_status)
+        if route == "/api/gen/compare":
+            return self._json(ui_compare_state)
         if route == "/api/gen/preview":
             image = _gen["preview"]
             return self._send(200, image, "image/jpeg") if image else self._send(404, "{}")

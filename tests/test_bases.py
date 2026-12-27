@@ -6,7 +6,7 @@ from _helpers import check, finish, fresh_home, load
 
 fresh_home()
 sm = load()
-G = sm.GEN_PAGE
+G, C = sm.GEN_PAGE, sm.COMPARE_PAGE      # 1.3.0: the comparison is set up on its own page
 SIX = ["Illustrious", "Anima", "Pony", "NoobAI", "Krea 2", "MOSS Image"]
 
 # 1. A tip block with a source for each of the six; the developer's view: which known base models have none
@@ -16,7 +16,7 @@ missing = [b for b in sm.POPULAR_BASES if b not in tips]
 check(have == SIX, "a tip block with a source for each of the six base models (have: %s)" % have)
 print("     (for developers) popular base models without a tip block of their own: %s" % (", ".join(missing) or "none"))
 neutral = getattr(sm, "COMPARE_TIP_NEUTRAL", [])
-check(neutral and any("page" in line for line in neutral) and "Other / not sure" in G and "Tips for:" in G,
+check(neutral and any("page" in line for line in neutral) and "Other / not sure" in C and "Tips for:" in C,
       "an unknown base model gets a neutral block (look at your model's page), and the card says 'Tips for:' with a choice")
 
 # 2. Anima's tip keeps its content (model card settings, scheduler simple, the card's negative prompt)
@@ -58,7 +58,8 @@ check(rows_pony == [("Colours", "score_9, score_8_up, score_7_up, rating_safe, "
 for name, src in (("Krea 2", "https://huggingface.co/krea/Krea-2-Turbo"), ("MOSS Image", "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"),
                   ("NoobAI", "https://huggingface.co/Laxhar/noobai-XL-1.0"),
                   ("Illustrious", "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0")):
-    check(('"%s": [' % name) in G and src in G, "settings for %s, with its model card %s" % (name, src))
+    check(any(p.get("src") == src for p in sm.BASE_PRESETS.get(name, [])) and "__PRESETS_BY_BASE__" in G,   # 1.3.0: in smacle.py
+          "settings for %s, with its model card %s" % (name, src))
 check(re.search(r"/\^Krea", G) and re.search(r"/\^MOSS", G) and "/krea2/" in G and "/moss/" in G,
       "Krea 2 and MOSS are recognised by their base model's name, and their text encoder type suggested")
 
@@ -66,13 +67,13 @@ check(re.search(r"/\^Krea", G) and re.search(r"/\^MOSS", G) and "/krea2/" in G a
 # else those in the model list, else all six; always "Other / not sure" and the current choice. A text check of the
 # page (not run in a browser): the list comes from cmpBases(), ticking a checkpoint redraws the card, the default
 # falls back to the first base offered, and the general tip no longer names Anima.
-check("function cmpBases" in G and "Object.keys(tips).map(k =>" not in G
-      and 'data-kind="\' + kind + \'"' in G and "kind === \"checkpoints\" ? \"compareOpen()\" : \"compareEstimate()\"" in G,
+check("function cmpBases" in C and "Object.keys(tips).map(k =>" not in C
+      and "box.dataset.kind = kind" in C and "function ticksChanged() { drawCounts(); drawTips(); compareEstimate(); }" in C,
       "the list of bases comes from cmpBases(), and ticking a checkpoint redraws the card")
-check("offered.includes(screen)" in G and "offered[0]" in G,
+check("offered.includes(screen)" in C and "offered[0]" in C,
       "by default the screen's model's base, or the first base offered when that one is not in the list")
-check("for Anima: Anima's own checkpoint" not in G
-      and "<b>Tip:</b> tick the base model as well, as a reference, and use the base model's settings above." in G,
+check("for Anima: Anima's own checkpoint" not in C
+      and "<b>Tip:</b> tick the base model as well, as a reference." in C,
       "the general tip names no base model; the block per base model has the specifics")
 
 # 6. 0.99.0 (the author, 13 December 2026). A. All-in-one files carry their own text encoder and VAE: no suggestions, a

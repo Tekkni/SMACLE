@@ -51,10 +51,12 @@ finally:
     builtins.print = orig
 check(r["queued"] == 12 and len(sent) == 12, "3 encoders x 4 seeds: 12 jobs")
 order = [(g["11"]["inputs"]["clip_name"], g["6"]["inputs"]["seed"]) for g in sent]
-check(order == [(te, s) for te in TES for s in (1000, 1001, 1002, 1003)],
+# 1.3.0: a blind comparison is made in the order of the letters, not of the ticks (that order gave the names away)
+by_letter = [te for te, _s in order][::4]
+check(sorted(by_letter) == sorted(TES) and order == [(te, s) for te in by_letter for s in (1000, 1001, 1002, 1003)],
       "one encoder after the other (each loaded once), every encoder with the same seeds: your seed and the next ones")
 check(all(g["5"]["inputs"]["batch_size"] == 1 for g in sent), "one image per job, whatever batch size the screen has")
-check(sent[-1]["11"]["class_type"] == "CLIPLoaderGGUF" and sent[0]["11"]["class_type"] == "CLIPLoader",
+check(all(g["11"]["class_type"] == ("CLIPLoaderGGUF" if g["11"]["inputs"]["clip_name"].endswith(".gguf") else "CLIPLoader") for g in sent),
       "a .gguf encoder in the comparison is loaded with its own loader")
 check(sm.load_settings()["generate"] == {"text_encoder": "mine.safetensors"},
       "the screen's saved settings are not changed by a comparison")
@@ -95,13 +97,15 @@ check(sm.ui_gen_compare_estimate() == {"seconds": 35.1, "price": None}, "without
 
 # The screen
 G = sm.GEN_PAGE
-check('id="cmp-box"' in G and 'id="cmp-blind" checked' in G and "<option selected>4</option>" in G and "compareStart()" in G,
-      "Generate has the comparison card: encoders to tick, 4 seeds and blind by default")
-check("a guess from your last image" in G, "the guess before a comparison")
+C = sm.COMPARE_PAGE      # 1.3.0: set up on the comparison's own page; Generate has a button to it
+check('id="setup"' in C and 'id="cmp-blind" checked' in C and "<option selected>4</option>" in C and "compareStart()" in C
+      and 'onclick="compareOpenPage()"' in G and 'id="cmp-box"' not in G,
+      "the comparison's page sets one up: encoders to tick, 4 seeds and blind by default; Generate has a button to it")
+check("a guess from your last image" in C, "the guess before a comparison")
 # 0.87.1 (the author): the grid has a screen of its own; in Generate's right-hand column it did not fit
-check('id="cmp-card"' not in G and 'window.open("/compare", "smacle-compare")' in G
-      and '<a href="/compare" target="smacle-compare">Open the comparison</a>' in G and 'id="cmp-status"' in G,
-      "Generate opens the comparison's own screen when it starts, and keeps a line with progress and a link")
+check('id="cmp-card"' not in G and 'window.open("", "smacle-compare")' in G
+      and '<a href="/compare" onclick="compareOpenPage(); return false">Open the comparison</a>' in G and 'id="cmp-status"' in G,
+      "Generate opens the comparison's own page (an open one is not loaded again), and keeps a line with progress and a link")
 C = sm.COMPARE_PAGE
 check("reveal()" in C and '"gen-compare-reveal"' in C and "saveGrid()" in C and '"-blind"' in C and "No comparison yet" in C
       and "__DISCLAIMER__" in C and "__TOKEN__" in C and "document.hidden" in C,
@@ -133,7 +137,7 @@ finally:
 tests = dict(sm.COMPARE_TESTS)
 want = ["a secret prompt text", tests["Colours"], tests["Counting"], "my own secret line", "another own line"]
 got = [(g["11"]["inputs"]["clip_name"], g["3"]["inputs"]["text"], g["6"]["inputs"]["seed"]) for g in sent]
-check(r["queued"] == 20 and got == [(te, p, s) for te in TES[:2] for p in want for s in (1000, 1001)],
+check(r["queued"] == 20 and got == [(te, p, s) for te in (got[0][0], got[-1][0]) for p in want for s in (1000, 1001)],
       "2 encoders x 5 prompts x 2 seeds: each encoder once, then prompt by prompt, every prompt with the same seeds")
 check(all(g["4"]["inputs"]["text"] == "blurry" for g in sent), "the negative prompt above goes with every prompt")
 st = sm.ui_gen_status()["compare"]
@@ -159,7 +163,9 @@ def why(body):
 
 sent.clear()
 check("at most 6 prompts" in why({"own": ["x%d" % i for i in range(6)]})
-      and "at most 64" in why({"encoders": TES + ["d", "e", "f"], "seeds": 4, "tests": ["Colours", "Counting"]})
+      and "72 images. Confirm" in why({"encoders": TES + ["d", "e", "f"], "seeds": 4, "tests": ["Colours", "Counting"]})
+      and "at most 200" in why({"encoders": TES + ["d", "e", "f"], "seeds": 4, "tests": ["Colours", "Counting"],
+                                "cfg": {"from": 3, "to": 5, "step": 1}})
       and "Prompt box is empty" in why({"settings": dict(O, positive="  ")})
       and "Unknown test prompt" in why({"tests": ["Nope"]})
       and "at least one prompt" in why({"screen": False}) and not sent,
@@ -208,9 +214,9 @@ except sm.UiError:
 check(hide_refused, "nor names to hide")
 # 0.97.0: the tips per base model are shipped data the page shows (COMPARE_TIPS), no longer text inside the page
 GT = G + " ".join(line for tip in sm.COMPARE_TIPS.values() for line in tip["lines"])
-check('id="cmp-screen" checked' in G and 'id="cmp-tests"' in G and 'id="cmp-own"' in G and "comparePrompts()" in G
-      and "opts.compare_tests" in G and "<b>Tip:</b> tick the text encoder the model was made with" in G and "user-select:all" in GT and "at most 64" in G,
-      "Generate's card: the prompt above, the test prompts, own prompts, the tip, and the limit before starting")
+check('id="cmp-screen" checked' in C and 'id="cmp-tests"' in C and 'id="cmp-own"' in C and "comparePrompts()" in C
+      and "opts.compare_tests" in C and "<b>Tip:</b> tick the text encoder the model was made with" in C and "user-select:all" in GT and "p.problem" in C,
+      "setting up: the prompt above, the test prompts, own prompts, the tip, and the limit before starting")
 check('"gen-compare-pick"' in C and "pick(" in C and "leaves your picks off" in C and 'id="legend"' in C and "Your blind picks" in C
       and "c.rows.forEach" in C and "c.legend" in C and "gen-compare-pick" in sm.UI_ACTIONS,
       "the comparison's screen: picks and their tally, the test prompts under the grid, and the sheet by rows")
@@ -269,14 +275,14 @@ def ck_why(body):
 
 sent.clear()
 check("at least two checkpoints" in ck_why({"what": "checkpoints", "checkpoints": CKS[:1]})
-      and "at most 12 checkpoints" in ck_why({"what": "checkpoints", "checkpoints": ["c%d" % i for i in range(13)]})
+      and "at most 200" in ck_why({"what": "checkpoints", "checkpoints": ["c%d" % i for i in range(201)]})
       and "Compare text encoders or checkpoints" in ck_why({"what": "loras", "loras": CKS})
       and "at most 6 text encoders" in ck_why({"encoders": ["e%d" % i for i in range(7)]}) and not sent,
       "too few or too many checkpoints, or something else to compare: refused, nothing sent")
-check('id="cmp-what-ck"' in G and "opts.turbo_words" in G and "For checkpoints: how they look" in G
-      and "crossed.checkpoints" in G and "Compare text encoders or checkpoints" in G and "qwen_image_vae" in GT
+check('id="cmp-what-ck"' in C and "info.turbo" in C and "For checkpoints: how they look" in C
+      and 'compareTicked("checkpoints")' in C and "qwen_image_vae" in GT
       and "score_1, score_2, score_3, artist name, " in GT and "chromatic aberration" in GT and "SMACLE adds " in GT,
-      "Generate's card: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
+      "setting up: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
 check("function openAt(row, letter)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("openAt(") >= 4,
       "0.89.4: full size floats over the comparison's screen, as in Generate, instead of opening a tab")
 check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
@@ -291,7 +297,8 @@ try:
 finally:
     builtins.print = orig
 got = [(g["1"]["inputs"]["ckpt_name"], g["11"]["inputs"]["clip_name"], g["6"]["inputs"]["seed"]) for g in sent]
-check(r["queued"] == 12 and got == [(ck, te, s) for ck in CK4 for te in TE4 for s in (1000, 1001)],
+check(r["queued"] == 12 and got == [(ck, te, s) for ck in dict.fromkeys(x[0] for x in got) for te in dict.fromkeys(x[1] for x in got)
+                                    for s in (1000, 1001)] and {x[0] for x in got} == set(CK4) and {x[1] for x in got} == set(TE4),
       "3 checkpoints x 2 encoders x 2 seeds: 12 jobs, each checkpoint loaded once, every pair with the same seeds")
 st = sm.ui_gen_status()["compare"]
 check(st["what"] == "both" and st["names"] is None and st["axes"] is None
@@ -316,11 +323,11 @@ check("at most 4 checkpoints" in ck_why({"what": "both", "checkpoints": ["c%d" %
       and "at most 4 text encoders" in ck_why({"what": "both", "checkpoints": CK4, "encoders": ["e%d" % i for i in range(5)]})
       and "at least two text encoders" in ck_why({"what": "both", "checkpoints": CK4, "encoders": TE4[:1]})
       and "at least two checkpoints" in ck_why({"what": "both", "checkpoints": CK4[:1], "encoders": TE4})
-      and "at most 64" in ck_why({"what": "both", "checkpoints": ["c%d" % i for i in range(4)],
-                                  "encoders": ["e%d" % i for i in range(4)], "seeds": 4, "tests": ["Colours"]})
-      and not sent, "crossed: 2 to 4 of each, and at most 64 images; otherwise refused, nothing sent")
-check('id="cmp-what-both"' in G and "data-kind" in G and "crossed.encoders" in G,
-      "Generate's card: a third choice, both lists ticked at once")
+      and "at most 200" in ck_why({"what": "both", "checkpoints": ["c%d" % i for i in range(4)],
+                                   "encoders": ["e%d" % i for i in range(4)], "seeds": 4, "tests": ["Colours", "Scenery", "Overlap"]})
+      and not sent, "crossed: 2 to 4 of each, and at most 200 images; otherwise refused, nothing sent")
+check('id="cmp-what-both"' in C and "data-kind" in C and 'compareTicked("encoders")' in C,
+      "setting up: a third choice, both lists ticked at once")
 check("c.axes" in C and "Per checkpoint" in C and "Per text encoder" in C, "the comparison's screen tallies per checkpoint and per encoder")
 # 0.92.0 (the author: "I do not look technically, but I can see what is off"): a red cross per image for a flaw, the
 # start of the red-cross plan; kept like the picks (fixed once the names of a blind comparison are shown)
@@ -420,19 +427,19 @@ rows = sm.ui_gen_status()["compare"]["rows"]
 check(got[:3] == [(1248, 1824), (1824, 1248), (1248, 1824)]
       and [r["size"] for r in rows] == [[1248, 1824], [1824, 1248], [1248, 1824]] and rows[1].get("own_frame"),
       "a lying test from a standing size turns too, Scale included: the row's size is the size the image is made at")
-check("function compareFrames" in G and 'id="cmp-own-frame"' in G and 'own_frame: document.getElementById("cmp-own-frame").checked' in G
-      and "a head or feet may fall off the edge" in G and "tagframe" in G and "compareFrames();" in G,
-      "Generate's card: the frame next to each test, a warning when it does not fit the size, and the tick")
+check("function compareFrames" in C and 'id="cmp-own-frame"' in C and 'own_frame: byId("cmp-own-frame").checked' in C
+      and "a head or feet may fall off the edge" in C and "tagframe" in C and "compareFrames();" in C,
+      "setting up: the frame next to each test, a warning when it does not fit the size, and the tick")
 check("function frameNote" in C and "own frame" in C and "rowH[i]" in C and "iw - g.lineWidth" in C and "aspect-ratio:" in C,
       "the comparison's screen and sheet: a row in its own frame says so, and the sheet draws each image in its own shape")
 
 # 0.96.1 (seen on 8 Dec 2026: with only Overlap ticked and "own frame" on, the card still said "the other prompts at
 # 1216 x 832"). A text check of compareFrames() in the page source, not run in a browser: the half sentence about the
 # other prompts must depend on a count of them (the screen's prompt, own prompts, and ticked tests that are not turned).
-fn = G[G.index("function compareFrames"):G.index("function comparePrompts")]
+fn = C[C.index("function compareFrames"):C.index("function comparePrompts")]
 others = re.search(r"const others = ([^;]+);", fn)
 tail = fn[fn.index("the other prompts at") - 60:fn.index("the other prompts at")] if "the other prompts at" in fn else ""
 check(others is not None and "p.screen" in others.group(1) and "p.own.length" in others.group(1)
-      and "p.tests" in others.group(1) and "off" in others.group(1) and "(others ?" in tail,
-      "Generate's card: 'the other prompts at ...' only when there are other prompts (text check of the page source)")
+      and "p.tests" in others.group(1) and "off" in others.group(1) and "(others && !own ?" in tail,
+      "setting up: 'the other prompts at ...' only when there are other prompts (text check of the page source)")
 finish()
