@@ -7,6 +7,31 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.4.0 - 27 December 2026
+The comparison page is easier to read and judge (round 2 of the XYZ plan).
+- New: **Side by side** or **Below each other** above the grid, for the blocks of a crossed comparison, or for the
+  prompts (or seeds). The choice is kept in this browser.
+- New: on a window at least 1400 px wide the full-size view **stands beside the grid**. It says where the image is
+  (column, row, block), shows a small map you can click, and outlines the image in the grid.
+- New: **You judge on** (optional, 60 characters at most), shown while you pick, with the result and on the sheet with
+  your picks. Held in memory only, never logged or saved.
+- Changed: after "Show which is which" a short table (picks, marks, images without a mark) with only what got any, instead of
+  a long list of every pair and file name. While you pick it is one line.
+- Changed: it says that a row is one prompt with one seed (and one CFG) and that you pick the best of all its images.
+- Changed: an image is at most about three quarters of the window high, so a whole row fits; the checkpoint lists use
+  several columns; every column is equally wide, with a gap between blocks, in the saved sheet too.
+- Fixed: an upscale model's tiles were counted as a hires pass in the speed line (ComfyUI sends the same progress
+  message for them, `docs/SOURCE_REFERENCES.md` 120). SMACLE now counts only its own sampling nodes.
+- Fixed: the ticker showed the last image's time and speed while the next one was still loading (SMACLE Generate too).
+- Fixed: after **Stop this comparison** the places never made now say "not made", and rows without anything to choose
+  no longer keep "Show which is which" locked.
+- Changed: names in the grid, the tally and the caption are put in as text only.
+- Known (there before, read in the code by the coding assistant, not tried): with "Each with its own settings", a
+  checkpoint whose saved size differs by a few pixels shows its own shape at full size, which can give it away.
+- Tested: `tests/test_xyz.py` (117 checks), `tests/test_speed.py` (19), 1097 checks in the whole suite; the page and the
+  saved sheet in a headless browser against a made-up instance with plain-colour pictures.
+- Not yet seen on a real instance, or in a real browser on Windows.
+
 ## 1.3.0 - 27 December 2026
 The comparison has a page of its own, "XYZ" (the author's wish: one prompt through all checkpoints, with CFG in steps).
 - New: the Compare card in Generate is now a button to the comparison page, which holds both the set-up and the results

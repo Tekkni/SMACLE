@@ -121,7 +121,9 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   speed and time left stands under the results. Blind by default (A, B, C… in a random order until you ask), with a pick per row and their tally, and
   afterwards per column what was sent. A full-size view where the arrow keys go through the images, F picks, and a click
   puts a numbered red ring around what looks off (several per image, each with an optional word why, listed under the
-  image), counted per model, with how many images came out without a mark. Tips and test prompts follow the base model
+  image), counted per model, with how many images came out without a mark. Blocks stand side by side or below each
+  other, on a wide window the full-size view stands beside the grid and says where the image is, and you can write down
+  what you judge on. Tips and test prompts follow the base model
   (six are covered, a neutral block for others). Test prompts can be made in the frame they were written for (standing
   or lying). Saved as one sheet without names, or with your picks and marks drawn on and the reasons under each image.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
@@ -209,6 +211,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Logs page (main screen, Advanced) | not yet: tested with sample logs only |
 | Evidence in the log (0.96.3): the longer speed line, and one line when ComfyUI is up (its version, attention and preview flags, GPU; SMACLE's version and file fingerprint) | yes, seen (0.96.3, 10 December: the line once ComfyUI is up, and the speed line with encoder type, VAE, upscaler and hires). Scale in the speed line: seen 13 December. LoRAs in the speed line and the line after "Restart ComfyUI": seen in the log, read 25 December |
 | The comparison page "XYZ": all checkpoints by type, each with its own settings or the same for all, CFG in steps, up to 200 images, Stop, a dropped picture, the ticker (1.3.0) | in part, 27 December 2026: one prompt through 15 checkpoints of two types, blind; CFG in steps with "Each with its own settings"; Stop; a dropped picture (dropped by a script, not from Explorer); the ticker. Text encoder comparisons not yet seen |
+| Comparison page round 2: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", no upscaler tiles in the speed line (1.4.0) | not yet seen on a real instance; tested with a simulated instance (27 December 2026) |
 | "Discord post" and "Tweakers post" under an image (1.2.0) | seen on 26 December 2026, both posts pasted into the real Discord and Tweakers (one checkpoint, no LoRAs) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |

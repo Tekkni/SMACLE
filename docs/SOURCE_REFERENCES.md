@@ -399,6 +399,12 @@ GitHub's scan may run another version.
 | 118 | Gathering of Tweakers codes: `[b]`, `[list]` with `[li]` or `[*]`, `[url=...]` (quoted when the value holds spaces, commas or quotes), `[quote]`, `[norml]` (alias `[plain]`: codes inside are not processed; no short close), `[nosmilies]`, a backslash before a tag stops it, `[~"name"]` notifies a user. `[b]`, `[url=...]`, `[list]` with `[li]` and `[quote]` seen rendered in the author's post of 26 December; the others not tried. | gathering.tweakers.net/forum/faq/ubb, the help page (read by the assistant in the built-in browser); not the forum's code |
 | 119 | A Discord message's content is at most 2000 characters. That the app allows 4000 with Nitro was not looked up. | docs.discord.com/developers/resources/message (a stored copy of 25 December) |
 
+## ComfyUI's progress messages (public repository comfyanonymous/ComfyUI at `42fcf29`; read 27 December 2026, not run)
+
+| # | Finding | File and line |
+|---|---|---|
+| 120 | Every progress bar, not only the sampler's, is sent as a "progress" message with `value`, `max`, `prompt_id` and `node`. An upscale model makes one with a step per tile (512, overlap 32): 832 x 1216 gives 2 x 3 = 6. | `main.py` 513-517; `comfy_extras/nodes_upscale_model.py` 93-94; `comfy/utils.py` 1177-1180 |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

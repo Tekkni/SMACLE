@@ -184,7 +184,7 @@ break it unnoticed. Those named tests are not written yet.
 
 ## State on 27 December 2026
 
-SMACLE 1.3.0 (1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type, CFG in steps, a dropped picture and the ticker; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
+SMACLE 1.4.0 (1.4.0, 27 Dec: the comparison page: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", and fixes for the speed line, the ticker and Stop; 1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type, CFG in steps, a dropped picture and the ticker; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
 Generate, a text to copy; 1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
@@ -270,6 +270,11 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   ticked checkpoints (else those on the instance), by default the screen's model, "Other / not sure" gives a neutral block): Anima's head on the test prompts is swapped for
   the chosen model's prefix or left off (`COMPARE_TEST_PREFIX`, `COMPARE_TIPS`), and Generate's starting settings
   have entries for the same six; each says what is from the model's card and what is the community's. Seen in part on 13 Dec (see below).
+  Since 1.4.0 (tested with a simulated instance only): blocks side by side or below each other (kept in localStorage),
+  the full-size view beside the grid from 1400 px (`BESIDE`) with a position map, a short tally table (one line while
+  picking), "You judge on" (`COMPARE_MAX_JUDGE`, memory only), an image at most 76% of the window high, names put in as
+  text only. The speed line counts progress from SMACLE's own KSampler nodes only, as ComfyUI sends the same message for
+  an upscale model's tiles (SOURCE_REFERENCES 120).
 - **Custom checkpoint settings** (in Generate; built 13 Dec, versioned in 1.0.0). A click on Save keeps sampler, scheduler,
   steps, CFG, CLIP skip, width and height per model type and per model on this PC; a click on Apply fills them in; a change
   of model only updates the card's line ("we change nothing, we notify"). The buttons say what they forget ("Forget (this
@@ -392,7 +397,7 @@ picture's workflow text, not from Explorer; both prompts identical by SHA256, se
 "Take Generate's prompts and settings again"; CFG 4, 4.5 and 5 over 3 checkpoints with "Each with its own settings";
 Stop at 7 of 9 (2 jobs removed); the ticker; the Illustrious image normal with its own starting settings.
 
-**Not yet seen on a real instance:** of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
+**Not yet seen on a real instance:** 1.4.0 (the whole of it); of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
 dropped picture of a blind comparison, the ticker's percentage during a blind "Each with its own settings" run; of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
 takes on the instance; "Visit this link"); 1.0.0's KoboldCpp build (whether Lite takes sampler settings out of a story file or accepts a loose card, that the file is gone once KoboldCpp answers, the card in a real browser, the automatic stop with KoboldCpp); 0.99.0 in part (the opt-in quality prompts and the all-in-one note are seen, see above; not yet seen: Krea 2 (Anima was seen later on 13 Dec, see above); the fill-in at the moment of ticking on is seen in the assistant's own browser-pane test, page-level events only); 0.98.5's refusal of an odd image path (tested with a local handler only; package mode without the hook is seen, started by hand, on 13 Dec); how the author starts SMACLE on Windows (`smacle.bat`, read not run; 0.98.3's "is up:" line with its "pages" part is seen); 0.98.1's restarts (a GGUF switch with ComfyUI running; the preview flag on a new
 instance with attention on "auto"); 0.97.0 for Anima and Krea 2, the other bases in "Tips for:", NoobAI, Pony and MOSS Image settings applied (listed, seen), and whether Generate can choose a model that sits only in `diffusion_models/` (read in the
@@ -445,9 +450,12 @@ image route removed, one lasting SSH connection, two security read-throughs with
   step number while one runs (`/api/gen/status` sends it), and it/s and ETA on the comparison's ticker can hint; a blind
   picture moved out of the outputs folder and then dropped shows its own settings. CLIP skip is not in SMACLE's images
   made with a separate text encoder, so a drop leaves it as before.
-- Known gaps, seen 27 Dec, small: the speed line names a "hires pass" where there was only an upscale model (the sent
-  workflow has one sampler; suspicion: the upscaler's tiles are counted; older MOSS lines show an extra pass too); after "Stop this comparison" the
-  cells not made still show "…"; the comparison's ticker showed an old "elapsed" time at a start (once).
+- Seen 27 Dec with 1.3.0 and fixed in 1.4.0 (simulated, not yet seen): the "hires pass" in the speed line where there
+  was only an upscale model (cause read in ComfyUI's source, SOURCE_REFERENCES 120), "…" in cells not made after Stop,
+  and an old "elapsed" time on the ticker at a start.
+- Known, older, not fixed (read in the code by the coding assistant for 1.4.0, not tried): with "Each with its own
+  settings" a checkpoint whose saved size differs by a few pixels shows its own shape in the full-size view of a blind
+  comparison (the grid and the saved sheet hide it). Fixing it changes how mark positions are calculated.
 - Known gaps: the log line "N image(s) ... could not be copied yet" can repeat every 30 s (read in the code 25 Dec, not tried). Also **the automatic stop does not run in package mode** (20 Dec, read in `smacle.py`, not run: `auto_stop_loop` is started only at the screen server's start, line 6987; package mode starts `follow_log`, `package_clean`, `cost_ticker` and `auto_identify`, lines 7703 to 7706; the cost line says "works while SMACLE's own window is open", line 7304), so someone who generates only from Inference gets no automatic stop; it costs money, so it is the first thing to settle before a launcher uses package mode for real, and if it moves into package mode that sentence of the cost line must change with it (the author decided on 20 Dec, said in the room, review section 13: **opt-in**, off unless the user switched it on, and he chose a launch option (`--auto-stop MINUTES`, name not final; limits as on the screen, 5 to 720, checked in `smacle.py` line 2444), one console line at every start saying on or off, and a warning some minutes before the stop that is not only in the log; he also wishes to set it from inside Inference without launch options, which is Stability Matrix work and not answered. Stability Matrix's side read in its code (said, not run here) that a package cannot show a message today and that launch options are typed per-package settings; the code-review assistant's idea is a best-effort desktop notification from SMACLE itself, text fixed, no outside data, never blocking the stop. Proposed, not decided: a fixed marker line `[SMACLE] auto-stop in N min` as part of the stable contract, a way to postpone within the warning time, and fix A2 first (its starting case is handled in 1.1.2). Nothing built; how it would fit, worked out in the developers' room on 20 Dec and checked here in the code, read not run: the stop stays the user's own opt-in, `auto_stop_enabled` is off unless the user switched it on, behind the "CAREFUL" box and the "ARE YOU SURE?" question, with no new default; the screen's loop stops every running instance (`auto_stop_loop`), package mode would only watch the one instance it took itself, `iid = str(running[0]["id"])` in `_run_package`, line 7634; SMACLE never rents, so that is always an instance the user rented); token files on the instance, what is left after 1.1.4 (read and simulated by the coding assistant, not run on an instance): closing SMACLE's window with the X on Windows probably skips the clean-up, as does a crash, until the next tunnel, package-mode start or Stop; with two SMACLE windows, one connecting just as the other starts a download can leave that download without its token; removing the files as soon as the last waiting download has read them would close the first gap (proposed, not built). Messages that still report success without checking (noticed 26 Dec, not changed): `ui_fetch_outputs` ("removed them there"), `cmd_clean_outputs`, `ui_models_delete_remote`, `ui_models_stop_all`, `ui_models_cancel`. Stop in Generate: with ComfyUI older than 0.3.57 a tiny gap remains between reading the queue and the interrupt; if SMACLE is closed while a start with a story file is loading, the story file stays on the instance until the next Stop or Start; `PRESETS` has one model with "Uncensored" in its name (`gemma4-12b-q4`) in a public repository (the author, 18 Dec: it stays, the user's own choice of model); from an outside review of `smacle_kobold.py` on 18 Dec (read in the code, not run, parked for a 1.0.1 because KoboldCpp updates are backburner): (the story file after a failed start, the tunnel left open and the refused `?download=true` from that review are fixed in 1.1.3, simulated); a story file near 2 MB was never tried on a real instance; KoboldCpp's downloads send no token, so a model that needs signing in cannot be fetched; `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
   arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
@@ -469,7 +477,7 @@ Nothing here is decided unless it says so; the author picks what comes next.
 - "Both frames" (6 Dec, parked by the author, later as the user's own choice): every row once standing and once lying,
   to see which frame a model or prompt suits; doubles the images. The same seed at another size is another picture
   (other starting noise, SOURCE_REFERENCES 80), so it compares the frame, not one picture turned.
-- What to judge on, said before picking (6 Dec): with small images the author judged the looks, the assistant at
+- Done in 1.4.0 (simulated, not yet seen): what to judge on, said before picking (6 Dec): with small images the author judged the looks, the assistant at
   full size how well the prompt was followed; both fair, but they measure different things. For example "pick on:
   follows the prompt / looks best", shown with the tally.
 - A suggested selection from tests (6 Dec; less choice stress for others, "I have tested all this, now I want to reap
@@ -506,10 +514,13 @@ Nothing here is decided unless it says so; the author picks what comes next.
   benchmark people over-trust.
 - XYZ, the assistant's suggestion of 27 December, not decided: a warning when "Same for all" spans several types (the
   grey Illustrious image above).
-- XYZ, round 2 (approved as a plan on 27 December, not started): blocks stacked or side by side; the position in the
-  grid in the full-size view, beside the grid on a wide screen; a short tally instead of a wall of text; clearer wording
-  for "pick N more first"; saying beforehand what to judge on; the first column of a crossed block as wide as the rest;
-  a gap between blocks in the saved sheet; the checkpoint list of a group in more than one column.
+- XYZ, round 2 (the plan of 27 December): built in 1.4.0, not yet seen.
+- **LoRA strength as a row axis** (the author, 27 December: see how a LoRA behaves in one model and in several). Not
+  built. The assistant's sketch: one LoRA, a range of weights including 0 and negative ones (sliders), columns stay the
+  checkpoints, other LoRAs fixed; one checkpoint must then be enough; a LoRA that does not fit a type is said.
+- Compared with the grids of AUTOMATIC1111 and SwarmUI (the assistant, 27 December, a suggestion, not decided): in
+  this order LoRA strength; sampler, scheduler and steps as rows; keeping a comparison (with picks and marks) after a
+  new Start or a restart; swapping a word per row (see "variants" above).
 
 **Generate**
 - Image to video in SMACLE Generate (22 December, the author: "a very basic" one, Wan 2.2; the assistant reads that as
@@ -701,18 +712,18 @@ included; none needs picking up at once.
   2400 px) would do most of it. Open: whether a "Wide / Centered" switch earns its place (Stability Matrix doubts a
   "go ultrawide" button is needed in a window that is not wide), and where the breakpoints sit. Phones are not an
   audience (the author, 18 Dec): SMACLE runs on 127.0.0.1 next to a desktop launcher.
-- The comparison's contact sheet has no gap between the blocks of a crossed comparison, as the screen has (0.90.0).
-- In a crossed comparison the first column of a block is a little narrower than the others (the author, 6 Dec, seen
+- Done in 1.4.0 (simulated, not yet seen): the comparison's contact sheet has no gap between the blocks of a crossed comparison, as the screen has (0.90.0).
+- Done in 1.4.0 (simulated, not yet seen): in a crossed comparison the first column of a block is a little narrower than the others (the author, 6 Dec, seen
   on a real instance). Suspicion from SMACLE's own code, not checked: the gap before a block is padding inside that
   column's fixed width (`box-sizing:border-box`), so its image gets about 22 px less; a margin or a spacer column of
   its own would keep all images the same size.
-- In a crossed comparison "pick N more first" was read as one pick per block (the author, 6 Dec); a pick is per row
+- Done in 1.4.0 (simulated, not yet seen): in a crossed comparison "pick N more first" was read as one pick per block (the author, 6 Dec); a pick is per row
   (prompt and seed), the best of all its images. Clearer wording there, for example "Click the best of the 16 in
   each row (2 rows still to pick)".
-- Wide and ultrawide, with the comparison (the author, 6 Dec): show where in the grid the full-size image is, or
+- Done in 1.4.0 (simulated, not yet seen): wide and ultrawide, with the comparison (the author, 6 Dec): show where in the grid the full-size image is, or
   better, on an ultrawide show the enlarged image to the left or right of the grid instead of over it, so it is easy
   to see where you are (on a widescreen probably too).
-- The tally after "Show which is which" is a wall of text (the author, 6 Dec: "extremely unclear, perhaps useless"):
+- Done in 1.4.0 (simulated, not yet seen): the tally after "Show which is which" is a wall of text (the author, 6 Dec: "extremely unclear, perhaps useless"):
   every pair with both full file names, the ones with 0 too. Better: only what got picks or marks, the names once
   in a small key (A = ..., 1 = ...), and for a crossed comparison the lines per checkpoint and per text encoder first,
   as those say the most; perhaps as a small table.
@@ -733,7 +744,7 @@ included; none needs picking up at once.
   when the file is a universal extra of that version (13 Dec, the author, seen with `flux2-vae.safetensors`, listed as "MOSS-Image 2.5D
   Anime - SFT INT8" because it is a second file of that version). No way to rename an entry was found in the code. Better: for a
   file that is not the version's main file, lead with its file name, or let the user change the name.
-- The comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
+- Done in 1.4.0 (simulated, not yet seen): the comparison's grid puts everything side by side, so with 16 columns every image gets small (the author, 6 Dec).
   Wanted, on desktop and on a phone: the blocks below each other (for a crossed comparison one block per encoder,
   stacked), so the images can be larger; perhaps a choice between side by side and stacked.
 - The text encoder and VAE stay as they were when the checkpoint is changed (13 Dec, the author, seen in screenshots of an
