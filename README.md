@@ -4,7 +4,7 @@
 SMACLE connects to it through a private SSH tunnel, puts your models on it, makes and compares images from its own
 screens in your browser, and brings the results home.
 
-- **Free and open source** (GNU AGPL v3). A small Python program with no account and no server of its own. Your keys
+- **Free and open source** (GNU AGPL v3). A Python program with no account and no server of its own. Your keys
   and tokens are kept on your PC; a Civitai or Hugging Face token goes to your rented instance for the downloads that
   need it, and SMACLE aims to remove it there afterwards.
 - **For** people who already use ComfyUI or Stability Matrix. Tested on Windows 11; Linux is for advanced users.
@@ -45,7 +45,7 @@ Vast.ai rents GPUs by the hour. SMACLE is the program on your own PC that makes 
 rent an instance by hand on the Vast.ai website, and SMACLE opens a private connection to the ComfyUI on it, starts and
 restarts ComfyUI, puts your models on it (from Civitai and Hugging Face links), shows what it costs and stops an idle
 instance, and lets you generate images from a screen of its own. Your images come to your PC and are not kept on
-the rented machine. It is a small Python program (three files side by side), it needs no terminal, and it keeps no account and no server of its
+the rented machine. It is a Python program (three files side by side), it needs no terminal, and it keeps no account and no server of its
 own: your keys and settings stay on your PC.
 
 **Where SMACLE stands (December 2026).**
@@ -59,7 +59,7 @@ own: your keys and settings stay on your PC.
   contract in `docs/DEVELOPER_BRIEF.md`), but a Stability Matrix package that does so does not exist yet. The temporary
   stand-in that did this until SMACLE 0.97.0 is no longer shipped.
 - **Development goes on.** New versions come in small steps (every one is in `CHANGELOG.md`, with what was and was not
-  tested), and what is thought of but not decided is kept in the "Parked ideas" of `CLAUDE.md`. SMACLE is at 1.0.0 since
+  tested), and what is thought of but not decided is kept in `docs/IDEAS.md`. SMACLE reached 1.0.0 on
   18 December 2026, the author's decision: from now on the launch contract for a Stability Matrix package does not change
   within 1.x. It does not mean every open point is solved (Inference, the developers' items and a real launcher are still
   open or not seen: see `CLAUDE.md`, "Open puzzles", and the brief).
@@ -173,6 +173,7 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `docs/DEVELOPER_BRIEF.md` | The idea, architecture, findings (Vast.ai, Civitai, Stability Matrix source), security review, open questions. |
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. `CHANGELOG_SM.md` is the closed changelog of the stand-in "SMACLE for Stability Matrix" (0.1.0 to 0.16.1), which was removed in SMACLE 0.98.0; its files are in the git history. |
 | `docs/SOURCE_REFERENCES.md` | Every statement about Stability Matrix's and Vast.ai's source code, with file, line, commit, how it was checked, and what was corrected. |
+| `docs/STATE.md`, `docs/IDEAS.md` | The full state of 31 December 2026, and the parked ideas. |
 | `CLAUDE.md` | Project context for an AI assistant (Claude reads this file by itself when it works in the repository). |
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
 | `tests/` | Automated checks with a simulated instance; GitHub runs them on every push (`tests/README.md`). |

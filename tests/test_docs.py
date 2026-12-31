@@ -16,7 +16,7 @@ sm = load()
 
 # CHANGELOG_SM.md (the stand-in's changelog, until 0.98.0) is checked as long as it is kept
 DOCS = ["CLAUDE.md", "README.md", "GETTING_STARTED.md", "CHANGELOG.md", "CHANGELOG_SM.md", "DISCLAIMER.md",
-        "docs/DEVELOPER_BRIEF.md", "docs/SOURCE_REFERENCES.md", "tests/README.md"]
+        "docs/DEVELOPER_BRIEF.md", "docs/SOURCE_REFERENCES.md", "tests/README.md", "docs/STATE.md", "docs/IDEAS.md"]
 text = {d: (ROOT / d).read_text(encoding="utf-8") for d in DOCS if (ROOT / d).is_file()}
 # smacle.py and, since 0.98.3, the pages it uses (smacle_pages.py); since 1.0.0 smacle_kobold.py too
 code = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("smacle.py", "smacle_pages.py", "smacle_kobold.py")
