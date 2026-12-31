@@ -229,7 +229,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Comparison page: zoom and drag in the full-size view, "Show the names anyway" after Stop (1.6.0) | yes, 27 December |
 | Comparison page: seeds side by side with one prompt, zoom reset on clicking another image (1.6.0) | side by side: yes, 27 December; the reset: not yet |
 | Comparison page with settings of its own: size, seed, LoRAs, upscaler, hires fix; the size per type said on the page (1.8.0) | partly seen (31 December): own size against Generate's, the copy button, a blind run at 832 x 1216; LoRAs, upscaler, hires fix and saved sizes only with a simulated instance |
-| A wrong Vast.ai key leaves the old one; the Civitai card waits for a click; "Your instances" on top (1.9.0) | only with a simulated Vast.ai and Civitai |
+| A wrong Vast.ai key leaves the old one; the Civitai card waits for a click; "Your instances" on top (1.9.0) | the card and the order seen on a real instance; the wrong key only with a simulated Vast.ai |
 | "Discord post" and "Tweakers post" under an image (1.2.0) | seen on 26 December 2026, both posts pasted into the real Discord and Tweakers (one checkpoint, no LoRAs) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |

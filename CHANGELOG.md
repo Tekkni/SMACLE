@@ -23,7 +23,14 @@ Four things from the list of open points, the author's choice.
 - Changed: "Your instances" stands above Set-up, Automatic stop and ComfyUI extras. While the API key, the SSH key or
   the SSH tools are still missing, Set-up stays on top.
 - Tested with a simulated Vast.ai and Civitai, the pages in a real browser there. 1342 checks in the whole suite.
-  Not seen: what the real Vast.ai answers to a wrong key, Windows, dark mode, a real instance.
+  Not seen: what the real Vast.ai answers to a wrong key.
+- **Seen** (31 December, on the author's Windows PC with a rented instance; by the assistant in the built-in browser with
+  the author's permission; it read `terminal.txt`): the start line of 1.9.0 and the tunnel; "Your instances" above
+  Set-up; the new words at the look-up switch; in Generate the Civitai card showing its explanation and no results, the
+  page having asked only for what SMACLE already has; after one click on Search, 20 results and the full list of base
+  models.
+- **Not yet seen:** a wrong or missing key on a real account (the card order then, and the refused key), "My
+  favourites" and Go, the look-up notice.
 
 ## 1.8.0 - 31 December 2026
 The comparison page has settings of its own (the author: SMACLE Generate is the engine, not the source). He could not

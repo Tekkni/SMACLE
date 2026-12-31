@@ -471,7 +471,12 @@ assistant read `terminal.txt`); by the assistant with the author's permission, a
 comparison page alone, the copy button with and without an open Generate tab (without one it gives what SMACLE remembers,
 which is saved at a Generate, not at typing), and a blind run of 4 Anima checkpoints x 2 seeds at 832 x 1216.
 
-**Not yet seen on a real instance:** all of 1.9.0; of 1.8.0 a saved size, LoRAs, upscaler or hires fix on the comparison page, the
+31 Dec, with 1.9.0, later the same day, by the assistant with the author's permission (Windows; it read `terminal.txt`):
+"Your instances" above Set-up, the new words at the look-up switch, the Civitai card in Generate waiting with its
+explanation, and 20 results after one click on Search.
+
+**Not yet seen on a real instance:** of 1.9.0 a wrong or missing API key, "My favourites" and Go on the card, the look-up
+notice; of 1.8.0 a saved size, LoRAs, upscaler or hires fix on the comparison page, the
 text encoder comparisons, the "Give every type" buttons and a dropped picture; of 1.7.1 an actual automatic stop, "Restart ComfyUI", an attention restart, package mode and ComfyUI 0.50.0 or newer; of 1.7.0 a refused delete of a KoboldCpp model; of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
 warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
 of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
