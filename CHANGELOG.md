@@ -7,6 +7,24 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.9.0 - 31 December 2026
+Four things from the list of open points, the author's choice.
+- Fixed (review item A6): saving a Vast.ai key that does not work no longer removes the key SMACLE had. The new key is
+  checked by itself, past the key in use, `VAST_API_KEY` and the remembered instances, and takes the old one's place
+  only when Vast.ai accepts it. "Did not accept" is said only for error 401 or 403; anything else is "could not
+  check". Vast.ai's own error text is no longer shown here, as it could repeat the key. The screen shows the key box
+  only while no key is set, so the old fault was hard to reach by ordinary clicking (a tab opened before the key was
+  set); for the same reason there is still no way on the screen to replace a key.
+- Changed: SMACLE Generate's "Get models from Civitai" card asks Civitai nothing until you click or change something in
+  it. The card says what a click does, and that a saved Civitai key goes along. Go and Enter now search; of two quick
+  clicks the last one counts.
+- Changed: the notice and the switch for looking up unknown checkpoints say that it is part of how SMACLE works, and
+  why. "Stability Matrix" is gone from that text.
+- Changed: "Your instances" stands above Set-up, Automatic stop and ComfyUI extras. While the API key, the SSH key or
+  the SSH tools are still missing, Set-up stays on top.
+- Tested with a simulated Vast.ai and Civitai, the pages in a real browser there. 1342 checks in the whole suite.
+  Not seen: what the real Vast.ai answers to a wrong key, Windows, dark mode, a real instance.
+
 ## 1.8.0 - 31 December 2026
 The comparison page has settings of its own (the author: SMACLE Generate is the engine, not the source). He could not
 get 832 x 1216 there: a size saved for a type gave only its number of pixels, in the shape of Generate's 1024 x 1024,

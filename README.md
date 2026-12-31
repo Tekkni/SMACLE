@@ -229,6 +229,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Comparison page: zoom and drag in the full-size view, "Show the names anyway" after Stop (1.6.0) | yes, 27 December |
 | Comparison page: seeds side by side with one prompt, zoom reset on clicking another image (1.6.0) | side by side: yes, 27 December; the reset: not yet |
 | Comparison page with settings of its own: size, seed, LoRAs, upscaler, hires fix; the size per type said on the page (1.8.0) | partly seen (31 December): own size against Generate's, the copy button, a blind run at 832 x 1216; LoRAs, upscaler, hires fix and saved sizes only with a simulated instance |
+| A wrong Vast.ai key leaves the old one; the Civitai card waits for a click; "Your instances" on top (1.9.0) | only with a simulated Vast.ai and Civitai |
 | "Discord post" and "Tweakers post" under an image (1.2.0) | seen on 26 December 2026, both posts pasted into the real Discord and Tweakers (one checkpoint, no LoRAs) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
@@ -267,7 +268,9 @@ exists yet; it was only seen through the stand-in that was removed in 0.98.0); t
 - What SMACLE tells another site about you is kept to what a feature needs. Checkpoints it does not know are looked
   up at Civitai by a fingerprint of the file, without your Civitai token (only when Civitai does not know a file
   that way is it asked again with the token); this can be switched off in the main screen, under Models. It is on by default because
-  it is part of how SMACLE works: without a checkpoint's type it cannot offer the right starting settings.
+  it is part of how SMACLE works: without a checkpoint's type it cannot offer the right starting settings. A LoRA you use
+  that it does not know is looked up the same way, without a switch of its own yet. The "Get models from Civitai" card in
+  SMACLE Generate asks Civitai only after a click (1.9.0).
 - Assume good will: a model takes text literally and people make mistakes; an unwanted result is simply deleted.
 - **An aim, not a guarantee:** SMACLE aims to leave none of your prompts, stories or generated images on the rented
   machine (only the models and programs stay there), and to keep as few copies as possible on your own PC. That is what SMACLE is built for, and what it does in the author's tests, but a mistake in the code,
