@@ -3927,6 +3927,11 @@ def compare_types(names):
         found[group] = {"saved": mine or None, "size": [saved["width"], saved["height"]] if saved.get("width") and saved.get("height") else None,
                         "start": dict(_start_values(start), name=start["name"]) if start else None,
                         "turbo": dict(_start_values(turbo), name=turbo["name"]) if turbo else None}
+        try:                                 # 1.8.0: a Scale saved with that size counts in its number of pixels, so the page says it
+            if found[group]["size"] and float(saved.get("scale") or 1) > 1:
+                found[group]["scale"] = float(saved["scale"])
+        except (TypeError, ValueError):
+            pass
     return found
 
 
@@ -3987,9 +3992,14 @@ def _compare_parts(v):
     return {_compare_name(group): {k: _compare_name(x.get(k, "")) for k in ("text_encoder", "te_type", "vae")} for group, x in v.items()}
 
 
+def _compare_seed(v):
+    """The seed as its digits: ComfyUI's go up to 2^64, and JavaScript rounds a JSON number past 2^53."""
+    return str(_compare_number(int, -1, 2 ** 64 - 1)(v))
+
+
 _compare_side = _compare_number(int, 64, 4096)
 COMPARE_KEEPS = {"width": _compare_side, "height": _compare_side, "scale": _compare_number(float, GEN_SCALE_MIN, GEN_SCALE_MAX),
-                 "seed": _compare_number(int, -1, 2 ** 64 - 1), "seeds": _compare_number(int, 1, COMPARE_MAX_SEEDS),
+                 "seed": _compare_seed, "seeds": _compare_number(int, 1, COMPARE_MAX_SEEDS),
                  "steps": _compare_number(int, 1, 150), "cfg": _compare_number(float, 0.01, 30), "clip_skip": _compare_number(int, 1, 2),
                  "sampler": _compare_name, "scheduler": _compare_name, "model": _compare_name, "text_encoder": _compare_name,
                  "te_type": _compare_name, "vae": _compare_name, "loras": _compare_loras, "hires": _compare_hires, "parts": _compare_parts}
@@ -4059,13 +4069,21 @@ def _size_at(pixels, width, height):
     return side((pixels * width / height) ** 0.5), side((pixels * height / width) ** 0.5)
 
 
+COMPARE_SAME_PIXELS = 0.1      # 1.8.0: a saved size this close to the page's number of pixels leaves the page's size alone
+
+
 def _saved_size(saved, o):
-    """The size saved with a model's or type's settings, at the page's frame: the fields to set; {} when none is usable."""
+    """The size saved with a model's or type's settings, at the page's frame: the fields to set. {} when none is usable, and when
+    the page's size has about as many pixels (Scale included, both sides): then the page's size and Scale are used as they are, so
+    832 x 1216 stays that with 1024 x 1024 saved (until then it became 848 x 1232)."""
     try:
         w, h, scale = int(saved["width"]), int(saved["height"]), float(saved.get("scale") or 1)
         sw, sh = int(o["width"]), int(o["height"])
+        pixels, page = w * h * scale * scale, sw * sh * float(o.get("scale") or 1) ** 2
+        if abs(pixels - page) <= COMPARE_SAME_PIXELS * page:
+            return {}
         exact = scale == 1 and w * sh == h * sw and not (w % 8 or h % 8)
-        width, height = (w, h) if exact else _size_at(w * h * scale * scale, sw, sh)
+        width, height = (w, h) if exact else _size_at(pixels, sw, sh)
         return {"width": width, "height": height, "scale": 1}
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return {}

@@ -68,7 +68,7 @@ own code. The top of the file says what it does not check; a green result does n
 
 `test_xyz.py` and `test_posts.py` also open their pages in a headless browser when Playwright and Chromium are installed
 (`python -m pip install playwright==1.63.0`, then `python -m playwright install chromium`; for the tests only, SMACLE
-itself needs neither). Without them those 117 checks are skipped and the output says so. With
+itself needs neither). Without them those 138 checks are skipped and the output says so. With
 `SMACLE_REQUIRE_BROWSER=1`, as on GitHub, a skip is a failure.
 
 `test_core.py` also needs `curl`: it plays a ComfyUI that answers only under `/api`.

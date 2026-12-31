@@ -37,7 +37,7 @@ OUT = HOME / "images"
 OUT.mkdir()
 sm.save_settings({"model_info": known, "outputs_folder": str(OUT), "checkpoint_presets": {
     "types": {"Anima": {"values": {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1,
-                                   "width": "1024", "height": "1024"}}},
+                                   "width": "1536", "height": "1536"}}},
     "models": {"name:anima-01.safetensors": {"label": "anima-01.safetensors", "values": {
         "sampler": "euler", "scheduler": "beta57", "steps": "44", "cfg": "3.5", "clip_skip": 1, "width": "832", "height": "1216"}}}}})
 SECRET, NEG = "my very private prompt", "my private negative"
@@ -143,8 +143,8 @@ G, a = run(checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], mode="best")
 got = {n: ks(g[0]) for n, g in G.items()}
 check(got.get(ANIMA[0]) == ("euler", "karras", 44, 3.5, 832, 1216),
       "saved for this model comes first (its scheduler beta57 is not on the instance, so the screen's is used): %r" % (got.get(ANIMA[0]),))
-check(got.get(ANIMA[1]) == ("er_sde", "simple", 30, 4.0, 848, 1232),
-      "then saved for the type, its 1024 x 1024 pixels in the screen's frame, sides a multiple of 16: %r" % (got.get(ANIMA[1]),))
+check(got.get(ANIMA[1]) == ("er_sde", "simple", 30, 4.0, 1264, 1856),
+      "then saved for the type, its 1536 x 1536 pixels in the screen's frame, sides a multiple of 16: %r" % (got.get(ANIMA[1]),))
 check(got.get(ILL) == ("euler_ancestral", "normal", 25, 5.5, 832, 1216) and G[ILL][0]["2"]["inputs"]["stop_at_clip_layer"] == -2,
       "then SMACLE's starting settings for the type: %r" % (got.get(ILL),))
 check(got.get(ODD) == ("dpmpp_2m", "karras", 21, 6.0, 832, 1216), "and else the screen's: %r" % (got.get(ODD),))
@@ -244,7 +244,7 @@ for _ in range(12):
     orders.add((tuple(g["1"]["inputs"]["ckpt_name"] for _p, g in sent), made == sorted(made)))
 check(len(orders) > 3 and all(ok for _o, ok in orders), "the columns fill in the order of the letters, which is random: not the order of the ticks")
 state = json.dumps([safe(lambda: sm.ui_compare_state()), sm.ui_gen_status()])
-check(sent and not any(x in state for x in ANIMA + [ILL, "er_sde", "Illustrious", "848", "saved settings", "qwen"]) and '"names": null' in state,
+check(sent and not any(x in state for x in ANIMA + [ILL, "er_sde", "Illustrious", "1264", "saved settings", "qwen"]) and '"names": null' in state,
       "what the pages are told while it is blind holds no name, setting or size of a column")
 check("blind" in str(action("gen-compare-sent", {"letter": "A"})), "asking what was sent is refused while the names are hidden")
 G, a = run(checkpoints=[ANIMA[0], ANIMA[1], ILL], mode="best", groups=boxes, cfg={"from": 3, "to": 4, "step": 1})
@@ -252,7 +252,7 @@ sm.ui_gen_compare_reveal()
 names = sm._compare["names"]
 facts = {names[letter]: action("gen-compare-sent", {"letter": letter}) for letter in names}
 ok = all(isinstance(f, dict) for f in facts.values())
-check(ok and dict(facts[ANIMA[1]]["lines"])["Size"] == "848 x 1232" and dict(facts[ANIMA[1]]["lines"])["CFG"] == "3, 4"
+check(ok and dict(facts[ANIMA[1]]["lines"])["Size"] == "1264 x 1856" and dict(facts[ANIMA[1]]["lines"])["CFG"] == "3, 4"
       and "type Anima" in facts[ANIMA[1]]["source"] and facts[ANIMA[1]]["prompts"] == [["Your prompt", G[ANIMA[1]][0]["3"]["inputs"]["text"]]]
       and facts[ILL]["negative"] == G[ILL][0]["4"]["inputs"]["text"], "once the names are shown: the settings and the exact text each one was sent with")
 sm.ui_gen_compare_hide()
@@ -385,7 +385,7 @@ check(cols and "settings of this page" in cols[ODD]["source"] and "from this pag
       "where a setting comes from is said: this page, not Generate: %r" % (cols and cols[ODD]["source"],))
 G, a = run(IMG, checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], mode="best")
 got = {n: ks(g[0]) for n, g in G.items()}
-check(got == {ANIMA[0]: got.get(ANIMA[0]), ANIMA[1]: ("er_sde", "simple", 30, 4.0, 832, 1248),
+check(got == {ANIMA[0]: got.get(ANIMA[0]), ANIMA[1]: ("er_sde", "simple", 30, 4.0, 1248, 1888),
               ILL: ("euler_ancestral", "normal", 25, 5.5, 1024, 1536), ODD: ("er_sde", "simple", 33, 4.5, 1024, 1536)}
       and got[ANIMA[0]][:4] == ("euler", "simple", 44, 3.5) and all(g[0]["6"]["inputs"]["seed"] == 4242 and g[0]["3"]["inputs"]["text"] == DROPPED for g in G.values()),
       "own settings keep their precedence: saved, then starting settings; the picture gives the prompt, the seed and the size where none is saved: %r" % (got,))
@@ -599,7 +599,7 @@ check(all(x in C for x in ('try { kept = localStorage.getItem(key); } catch (e) 
 sm.set_settings(model_info=dict(known))
 KEYS = ("sampler", "scheduler", "steps", "cfg", "clip_skip")
 types = getattr(sm, "compare_types", lambda names: {})(ALL)
-check(types.get("Anima", {}).get("saved") == {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1} and types["Anima"]["size"] == ["1024", "1024"]
+check(types.get("Anima", {}).get("saved") == {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1} and types["Anima"]["size"] == ["1536", "1536"]
       and types["Anima"]["turbo"]["steps"] == 10 and types["Illustrious"]["saved"] is None and types["Illustrious"]["start"]["name"] == "Euler a, normal"
       and types["Unknown"] == {"saved": None, "size": None, "start": None, "turbo": None}, "the page gets per type what is saved and SMACLE's starting settings: %r" % (types.get("Anima"),))
 
@@ -622,7 +622,7 @@ G, a = run(checkpoints=[ANIMA[0], ANIMA[1], "anima-turbo.safetensors"], groups=t
 check({ks(g[0]) for g in G.values()} == {("euler", "normal", 12, 3.25, 832, 1216)}, "with its ticks off all of a type get its boxes, and the page's size: %r" % ({ks(g[0]) for g in G.values()},))
 G, a = run(checkpoints=[ANIMA[1], "anima-turbo.safetensors"], groups=typed(type_box(turbo=True)))
 got = {n: ks(g[0]) for n, g in G.items()}
-check(got == {ANIMA[1]: ("euler", "normal", 12, 3.25, 848, 1232), "anima-turbo.safetensors": ("er_sde", "normal", 10, 1.0, 848, 1232)}, "the turbo tick: only the turbo file gets those; the size saved for the type is used: %r" % (got,))
+check(got == {ANIMA[1]: ("euler", "normal", 12, 3.25, 1264, 1856), "anima-turbo.safetensors": ("er_sde", "normal", 10, 1.0, 1264, 1856)}, "the turbo tick: only the turbo file gets those; the size saved for the type is used: %r" % (got,))
 
 
 def plan_of(**body):
@@ -748,12 +748,28 @@ check(not plan_of(settings=LORA, checkpoints=ANIMA[1:3], groups=typed()).get("wa
 SAVED = json.loads(json.dumps(sm.load_settings()))
 sm.set_settings(checkpoint_presets={"types": {"Anima": {"values": {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1, "width": "832", "height": "1216"}}}, "models": {}},
                 generate=dict(O, width=1024, height=1024, upscaler="4x-final.pth", hires_passes=2))
-for page_size, made in (((1024, 1024), (1008, 1008)), ((832, 1216), (832, 1216)), ((1216, 832), (1216, 832))):
+for page_size, made in (((1024, 1024), (1024, 1024)), ((832, 1216), (832, 1216)), ((1216, 832), (1216, 832)), ((512, 512), (1008, 1008))):
     settings = dict(O, width=page_size[0], height=page_size[1])
     plan = plan_of(settings=settings, checkpoints=[ANIMA[1], ILL], groups=typed())
     G, a = run(settings, checkpoints=[ANIMA[1], ILL], groups=typed())
     check(isinstance(plan, dict) and (plan.get("sizes") or {}).get("Anima") == [list(made)] and (plan.get("sizes") or {}).get("Illustrious") == [list(page_size)]
           and ks(G[ANIMA[1]][0])[4:] == made and ks(G[ILL][0])[4:] == page_size, "832 x 1216 saved, the page at %d x %d: the plan says per type the size that is sent: %r" % (page_size + (plan.get("sizes"),)))
+# a saved size with about as many pixels as the page's (within 10%) leaves the page's size and Scale alone: (saved, page, page's Scale) -> sent
+sizes = {}
+for saved, page_size, scale, made in (((1024, 1024, 1), (832, 1216), 1, (832, 1216)), ((896, 1152, 1), (832, 1216), 1, (832, 1216)), ((512, 512, 1), (832, 1216), 1, (416, 624)),
+                                      ((1536, 1536, 1), (832, 1216), 1, (1264, 1856)), ((1024, 1024, 1.5), (832, 1216), 1, (1264, 1856)), ((1024, 1024, 1.5), (832, 1216), 1.5, (1248, 1824)),
+                                      ((1024, 1024, 1), (832, 1216), 1.5, (848, 1232)), ((1000, 1088, 1), (1000, 1000), 1, (1000, 1000)), ((1000, 1112, 1), (1000, 1000), 1, (1056, 1056))):
+    values = {"sampler": "euler", "scheduler": "simple", "steps": 30, "cfg": 4, "clip_skip": 1, "width": str(saved[0]), "height": str(saved[1]), "scale": saved[2]}
+    for where in ("types", "models"):               # saved for the type, and for the checkpoint itself
+        sm.set_settings(checkpoint_presets={"types": {}, "models": {}, where: {"Anima" if where == "types" else "name:" + ANIMA[0]: {"values": values}}})
+        settings = dict(O, width=page_size[0], height=page_size[1], scale=scale)
+        G, a = run(settings, checkpoints=ANIMA[:2], groups=typed())
+        plan = plan_of(settings=settings, checkpoints=ANIMA[:2], groups=typed())
+        line = {c["name"]: dict(c["lines"])["Size"] for c in plan["columns"]}[ANIMA[0]]
+        sizes[(where, saved, page_size, scale)] = (ks(G[ANIMA[0]][0])[4:], line, plan["sizes"]["Anima"]) == (made, "%d x %d" % made, [list(made if where == "types" else ks(G[ANIMA[1]][0])[4:])])
+check(len(sizes) == 18 and all(sizes.values()), "a saved size within 10%% of the page's number of pixels leaves the page's size alone (832 x 1216 stays that), a larger difference counts; for a type and a checkpoint, plan and sent alike: %r" % ([k for k, ok in sizes.items() if not ok],))
+sm.set_settings(checkpoint_presets={"types": {"Anima": {"values": {"width": "1024", "height": "1024", "scale": 1.5}}}, "models": {}})
+check(sm.compare_types([ANIMA[1]])["Anima"].get("scale") == 1.5, "the page hears of a Scale saved with a size")
 plan = plan_of(settings=dict(O, scale=1.5), checkpoints=[], groups=typed(type_box(size=False)), tests=[next(n for n, frame in sm.COMPARE_TEST_FRAME.items() if frame == "lying")], own_frame=True)
 check(plan["problem"] and plan.get("sizes", {}).get("Anima") == [[1248, 1824], [1824, 1248]], "also before anything is ticked, with Scale, and a test prompt in its own frame: %r" % (plan.get("sizes"),))
 check(plan_of(settings=dict(O, width="8x"), checkpoints=[], groups=typed()).get("sizes") == {}, "and nothing is said about a size that is not a number")
@@ -767,7 +783,7 @@ KEEP = dict(O, width="832", height="1216", steps="33", cfg="4.5", seed="77", see
             parts={"Anima": dict(PARTS["Anima"], before="private tags", negative="private tags")}, judge="private judge", own=["private own"], before="private tags")
 a = action("gen-compare-keep", KEEP)
 back = safe(lambda: sm.compare_page_settings())
-check(a == {"ok": True} and [back[k] for k in ("width", "height", "steps", "cfg", "seed", "seeds", "upscaler", "hires_passes")] == [832, 1216, 33, 4.5, 77, 2, "", 0] and back["loras"] == [{"name": "detail.safetensors", "weight": 0.7}]
+check(a == {"ok": True} and [back[k] for k in ("width", "height", "steps", "cfg", "seed", "seeds", "upscaler", "hires_passes")] == [832, 1216, 33, 4.5, "77", 2, "", 0] and back["loras"] == [{"name": "detail.safetensors", "weight": 0.7}]
       and back["hires"][0] == {"upscaler": "", "factor": 1.5, "denoise": 0.4, "steps": 12, "cfg": ""} and back["parts"] == {"Anima": PARTS["Anima"]}, "what the page tells is kept and given back; upscaler and hires fix start off again: %r" % (back,))
 part = json.dumps(sm.load_settings().get("compare_page"))
 check("detail" in part and not any(x in part + " ".join(said) for x in (SECRET, NEG, "private", "positive", "keep_meta")), "rule 5: no prompt, tags or typed text is kept or printed, also when a request carries them")
@@ -1423,7 +1439,25 @@ def own_steps(browser, root, seen):
     planned()
     BLOCK = "() => [boxes.groups.Anima.size1.textContent, boxes.groups.Anima.sum.textContent, byId('size-now').textContent, byId('size-types').textContent]"
     step("square", lambda: page.evaluate(BLOCK) + [sorted(ks(g)[4:] for g in start())])
+    CLOSE = page.is_visible(".grp button:text(\"Make this page's size\")") if page.evaluate("boxes.groups.Anima.box.open = true") else None
+    seen["close button"] = CLOSE
+    presets["types"]["Anima"]["values"].update(width="1024", height="1536", scale=1.25)
+    sm.set_settings(checkpoint_presets=presets)
+    page.evaluate("refreshTypes()")
+    page.wait_for_function("(opts.compare_types.Anima.size || [])[1] === '1536' && plan && !plan.problem", timeout=4000)
+    step("far", lambda: page.evaluate(BLOCK) + [page.evaluate("boxes.groups.Anima.sizeText.textContent"), page.evaluate("boxes.groups.Anima.sizeUse.textContent"), sorted(ks(g)[4:] for g in start())])
+    step("far click", lambda: (page.evaluate("boxes.groups.Anima.sizeUse.click()"), planned(), page.evaluate(BLOCK) + [page.evaluate("[pageSet.width, pageSet.height, pageSet.scale].join()"), sorted(ks(g)[4:] for g in start())])[-1])
+    # a test prompt in its own frame, alone: the turned size is not taken for another one
+    page.evaluate("byId('cmp-screen').click(); byId('cmp-tests-box').open = true; [...document.querySelectorAll('#cmp-tests input')].find(i => i.value === 'Colours').click(); byId('cmp-own-frame').click()")
+    planned()
+    step("turned", lambda: page.evaluate(BLOCK))
+    page.evaluate("byId('cmp-screen').click(); [...document.querySelectorAll('#cmp-tests input')].find(i => i.value === 'Colours').click(); byId('cmp-own-frame').click()")
+    presets["types"]["Anima"]["values"].update(width="832", height="1216", scale=1)
+    sm.set_settings(checkpoint_presets=presets)
+    page.evaluate("refreshTypes()")
+    page.wait_for_function("(opts.compare_types.Anima.size || [])[1] === '1216' && plan && !plan.problem", timeout=4000)
     step("one click", lambda: (page.evaluate("boxes.groups.Anima.sizeUse.click()"), planned(), page.evaluate(BLOCK) + [page.input_value("#size-pick"), sorted(ks(g)[4:] for g in start())])[-1])
+    page.evaluate("setField('scale', 1)")
     page.select_option("#size-pick", "1216x832")
     page.fill("#set-seed", "555")
     step("picked", lambda: sorted(ks(g)[4:] + (g["6"]["inputs"]["seed"],) for g in start()))
@@ -1471,6 +1505,25 @@ def own_steps(browser, root, seen):
     second.wait_for_function("boxes.groups && pageSet")
     step("reloaded", lambda: second.evaluate("() => [byId('set-width').value, byId('set-height').value, byId('set-seed').value, byId('cmp-seeds').value, pageSet.loras.map(l => l.name + l.weight).join(), byId('set-upscaler').value, byId('set-hires_passes').value, pageSet.hires[1].steps, byId('positive').value, groups.Anima.text_encoder, byId('fold-more').open]"))
     other.close()
+    # a seed past 2^53, which JavaScript rounds as a number: kept, opened again, sent, and copied without a Generate tab
+    big = "18446744073709551000"
+    page.fill("#set-seed", big)
+    page.wait_for_timeout(700)
+    opened()
+    step("big seed", lambda: [page.input_value("#set-seed"), (tick(ANIMA[1], ILL), page.select_option("#cmp-seeds", "1"), sorted({str(g["6"]["inputs"]["seed"]) for g in start()}))[-1]])
+    gen.goto("about:blank")
+    kept_page = sm.load_settings()["compare_page"]
+    with sm.changing_settings() as now:
+        now["generate"] = dict(now["generate"], seed=big)
+        now.pop("compare_page")
+    opened()
+    step("big seed first", lambda: page.input_value("#set-seed"))
+    page.fill("#set-seed", "5")
+    page.click("#take-gen")
+    page.wait_for_function("byId('copy-said').textContent.startsWith('Copied')", timeout=4000)
+    step("big seed copied", lambda: [page.input_value("#set-seed"), page.evaluate("String(setupBody().settings.seed)")])
+    sm.set_settings(compare_page=kept_page)
+    opened()
     # a change right before leaving is not lost
     page.evaluate("byId('fold-sampler').open = true")
     page.fill("#set-steps", "29")
@@ -1816,7 +1869,7 @@ if sync_playwright and script:
               and dict(opened)["Flux.1 D"] is True and dict(opened)["Anima"] is False,
               "browser: a group per type; its closed header says how many are ticked; the one with a problem is open: %r" % heads)
         check("68 images" in asked and none_yet == 0, "browser: above 64 images it asks once more, with the number, and sends nothing before that")
-        leaks = [x for x in ANIMA + [ILL, "er_sde", "848", "saved"] if x in blind]
+        leaks = [x for x in ANIMA + [ILL, "er_sde", "1264", "saved"] if x in blind]
         check(not leaks and FLUX in blind and "N/A" in blind, "browser: the blind grid gives nothing away, and the N/A column says why: %r" % leaks)
         check("Sampler and scheduler" in shown and "typed in Generate, not saved" in shown and not any(x in left for x in ("Sampler", ILL)),
               "browser: what was sent is there after Show which is which, and gone when the names are hidden again")
@@ -2000,9 +2053,14 @@ if sync_playwright and script:
               where + "it ran to its end: %s %r %r" % (got("stopped early"), got("errors"), [(k, v) for k, v in mine.items() if str(v).startswith("stopped:")]))
         at = lambda key, n: (list(got(key)) + [None] * n)[:n] if isinstance(got(key), (list, tuple)) else [None] * n
         a, b = at("square", 5), at("one click", 6)
-        check("1008 \u00d7 1008" in str(a[0]) and "832 \u00d7 1216 you saved" in str(a[0]) and "1008 \u00d7 1008" in str(a[1]) and "1024 \u00d7 1024" in str(a[2]) and "Anima: 1008 \u00d7 1008" in str(a[3]) and a[4] == [(1008, 1008), (1024, 1024)],
-              where + "a type's block says the size that is sent, and why it is not the page's: %r" % (a,))
-        check("832 \u00d7 1216 \u2014 the size saved" in str(b[0]) and b[3] == "" and b[4] == "832x1216" and b[5] == [(832, 1216)] * 2, where + "one click gives 832 x 1216, for every type: %r" % (b,))
+        check(a[0] == "Size: 1024 \u00d7 1024 \u2014 this page's size (the 832 \u00d7 1216 you saved for this type has about as many pixels). " and "1024 \u00d7 1024" in str(a[1]) and a[3] == "" and a[4] == [(1024, 1024)] * 2 and got("close button") is True,
+              where + "a saved size with about as many pixels: the page's size, said so, and the button to take the saved one: %r" % (a,))
+        c, d, e = at("far", 7), at("far click", 6), at("turned", 4)
+        check("Size: 1568 \u00d7 1568 \u2014 not 1024 \u00d7 1024: about as many pixels as the 1024 \u00d7 1536 (Scale \u00d71.25) you saved" in str(c[0]) and "Anima: 1568 \u00d7 1568" in str(c[3]) and "clearly more or fewer pixels" in str(c[4])
+              and c[6] == [(1024, 1024), (1568, 1568)], where + "a clearly larger one: the block says the size that is sent, and why: %r" % (c,))
+        check(d[4] == "1024,1536,1.25" and d[5] == [(1280, 1920)] * 2 and d[3] == "" and "the size saved for this type" in str(d[0]), where + "the button takes the saved Scale along: %r" % (d,))
+        check("Size: 1920 \u00d7 1280 (the test prompts' own frame) \u2014 this page's size" in str(e[0]) and " not " not in str(e[0]) and e[3] == "", where + "only a test prompt in its own frame: that size, not called another one: %r" % (e,))
+        check("832 \u00d7 1216 \u2014 this page's size, and the size saved for this type." in str(b[0]) and b[3] == "" and b[4] == "832x1216" and b[5] == [(832, 1216)] * 2, where + "one click gives 832 x 1216, for every type: %r" % (b,))
         check(got("picked") == [(1216, 832, 555)] * 2, where + "a size from the list and a seed are what is sent: %r" % (got("picked"),))
         check(got("left alone") is True, where + "a change in Generate, the focus and the lists loaded again change no field")
         check("straight to this PC, with the settings and prompt" in str(got("engine")) and got("engine off") is False, where + "where the images go stays Generate's, is said, and follows it: %r" % (got("engine"),))
@@ -2011,6 +2069,8 @@ if sync_playwright and script:
         check(at("kept", 6)[:5] == [768, 1, [{"name": "generate-only.safetensors", "weight": 0.85}], False, False] and got("untouched") is False and not {"positive", "negative", "judge", "own", "ws_save"} & set(at("kept", 6)[5] or ["positive"]),
               where + "SMACLE keeps them after a change, without any prompt: %r" % (got("kept"),))
         check(got("reloaded") == ["768", "1344", "9", "1", "generate-only.safetensors0.85", "", "0", 7, "remembered prompt", "qwen.safetensors", False], where + "another browser opens with the same; upscaler and hires fix off, their numbers kept: %r" % (got("reloaded"),))
+        check(got("big seed") == ["18446744073709551000", ["18446744073709551000"]] and got("big seed first") == "18446744073709551000" and got("big seed copied") == ["18446744073709551000"] * 2,
+              where + "a seed past 2^53 keeps its digits when kept, opened again, sent and copied: %r %r %r" % (got("big seed"), got("big seed first"), got("big seed copied")))
         check(got("last change") == 29, where + "a change right before leaving the page is kept: %r" % (got("last change"),))
         check(got("encoder graph") and sorted(got("encoder graph")) == [(ANIMA[4], x, "flux", "ae.safetensors", 13) for x in ("qwen-b.safetensors", "qwen.safetensors")], where + "text encoders are compared with the page's checkpoint, encoder type, VAE and steps: %r" % (got("encoder graph"),))
         check("elsewhere.safetensors is not on this instance" in str(at("elsewhere", 3)[0]) and at("elsewhere", 3)[1] is True and "(not on this instance)" in str(at("elsewhere", 3)[2]), where + "a kept file this instance lacks is said, never swapped for another: %r" % (got("elsewhere"),))

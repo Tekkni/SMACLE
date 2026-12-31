@@ -841,7 +841,7 @@ function typeNow(type) {
     values[k] = fit(k, src[k]) || fit(k, s[k]);
     if (src[k] && !fit(k, src[k])) notes.push("The " + SET_NAMES[k] + " " + src[k] + " is not on this instance" + (values[k] ? ", so " + values[k] + " from this page's shared sampler settings is used." : ": choose one."));
   });
-  return { from, values, notes, start, owns: names.filter(n => infoOf(n).saved === "model").length, turbos: turbos < names.length && t.turbo ? turbos : 0, turboSet: t.turbo, sizeSet: t.size,
+  return { from, values, notes, start, owns: names.filter(n => infoOf(n).saved === "model").length, turbos: turbos < names.length && t.turbo ? turbos : 0, turboSet: t.turbo, sizeSet: t.size, sizeScale: t.scale,
     own: g.own === null ? !g.given : g.own, turbo: !!t.turbo && turbos < names.length && (g.turbo === null ? from === "start" : g.turbo), size: g.size === null ? !g.given : g.size };
 }
 function sourceText(type, now) {
@@ -861,15 +861,26 @@ function refreshGroups() {
 }
 // The size this type's images are made at, as SMACLE worked it out for the plan: the number that is sent
 function drawSize(type, now) {
-  const b = boxes.groups[type], sizes = (sizesNow[type] || []).map(x => sizeWord(...x)), page = sizeWord(pageSet.width, pageSet.height), saved = now.sizeSet && sizeWord(...now.sizeSet), scale = Number(pageSet.scale) > 1;
+  const b = boxes.groups[type], sizes = sizesNow[type] || [], base = realSizes()[0], scale = Number(pageSet.scale) || 1, line = [];
   b.size1.replaceChildren(); b.sizeUse.style.display = "none";
-  if (!sizes.length) return;
-  const own = now.own ? (plan && plan.columns || []).filter(c => c.type === type && !c.na && infoOf(c.name).saved === "model" && Object.fromEntries(c.lines || []).Size !== (sizesNow[type] || []).map(x => x.join(" x ")).join(", ")).length : 0;
-  b.size1.append("Size: ", el("b", {}, sizes[0]), sizes[1] ? " (test prompts in their own frame: " + sizes[1] + ")" : "",
-    !saved || !now.size ? " \u2014 this page's size" + (scale ? ", with its Scale" : "") + "." : sizes[0] === saved ? " \u2014 the size saved for this type" + (scale ? "; Scale does not count for it." : ".") :
-      " \u2014 not " + page + ": about as many pixels as the " + saved + " you saved for this type, in the shape of this page's size" + (scale ? "; Scale does not count for it. " : ". "),
-    own ? " " + own + (own === 1 ? " checkpoint has a saved size of its own: see its line." : " checkpoints have a saved size of their own: see their lines.") : "");
-  if (saved && now.size && sizes[0] !== saved && !(now.sizeSet[0] % 8 || now.sizeSet[1] % 8)) { b.sizeUse.style.display = ""; b.sizeUse.textContent = "Make this page's size " + saved; }
+  if (!sizes.length || !base) return;
+  const saved = now.sizeSet && now.size ? savedWord(now) : "", same = now.sizeSet && sizeWord(...now.sizeSet) === sizeWord(pageSet.width, pageSet.height) && (now.sizeScale || 1) === scale;
+  const own = now.own ? (plan && plan.columns || []).filter(c => c.type === type && !c.na && infoOf(c.name).saved === "model" && Object.fromEntries(c.lines || []).Size !== sizes.map(x => x.join(" x ")).join(", ")).length : 0;
+  const first = sizeWord(...sizes[0]);
+  if (turned(sizes[0], base)) line.push(" (the test prompts' own frame)"); else if (sizes[1]) line.push(" (test prompts in their own frame: " + sizeWord(...sizes[1]) + ")");
+  if (!notPageSize(type)) line.push(" \u2014 this page's size" + (scale > 1 ? ", with its Scale" : "") + (!saved ? "" : same ? ", and the size saved for this type" : " (the " + saved + " you saved for this type has about as many pixels)") + ". ");
+  else line.push(first === saved ? " \u2014 the size saved for this type" : " \u2014 not " + sizeWord(...base) + ": about as many pixels as the " + saved + " you saved for this type, in the shape of this page's size",
+    scale > 1 ? "; this page's Scale does not count for it. " : ". ");
+  b.size1.append("Size: ", el("b", {}, first), line.join(""),
+    own ? own + (own === 1 ? " checkpoint has a saved size of its own: see its line." : " checkpoints have a saved size of their own: see their lines.") : "");
+  if (saved && !same && !(now.sizeSet[0] % 8 || now.sizeSet[1] % 8)) { b.sizeUse.style.display = ""; b.sizeUse.textContent = "Make this page's size " + saved; }
+}
+const savedWord = now => sizeWord(...now.sizeSet) + (now.sizeScale ? " (Scale \u00d7" + now.sizeScale + ")" : "");
+// A test prompt in its own frame has its sides swapped: that is not another size
+const turned = ([w, h], [pw, ph]) => (w - h) * (pw - ph) < 0;
+function notPageSize(type) {
+  const at = (sizesNow[type] || [])[0], base = realSizes()[0];
+  return !!at && !!base && sizeWord(...(turned(at, base) ? [at[1], at[0]] : at)) !== sizeWord(...base);
 }
 function refreshGroup(type) {
   const b = boxes.groups[type], g = groupState(type), now = typeNow(type), put = (box, on, shown) => { box.checked = on; box.closest("label").style.display = shown ? "" : "none"; };
@@ -878,7 +889,7 @@ function refreshGroup(type) {
   put(b.own, now.own, now.owns); put(b.turbo, now.turbo, now.turbos); put(b.size, now.size, now.sizeSet);
   b.ownText.textContent = "Checkpoints with their own saved settings keep them (" + now.owns + " here)";
   b.turboText.textContent = !now.turbos ? "" : "Turbo or distilled checkpoints (" + now.turbos + " here) get SMACLE's turbo starting settings instead: " + setText(now.turboSet);
-  b.sizeText.textContent = !now.sizeSet ? "" : "Use the size saved for this type (" + sizeWord(...now.sizeSet) + "): its number of pixels, in the shape of this page's size";
+  b.sizeText.textContent = !now.sizeSet ? "" : "Use the size saved for this type, " + savedWord(now) + ", when it has clearly more or fewer pixels than this page's size: then its number of pixels, in this page's shape";
   drawSize(type, now);
   const noClip = g.text_encoder && g.text_encoder !== FROM_CK && !b.names.some(n => infoOf(n).aio);
   b.sets.clip_skip.disabled = !!noClip; b.sets.clip_skip.title = noClip ? "Not used: CLIP skip does nothing with a text encoder of its own" : "";
@@ -974,7 +985,7 @@ function groupBlock(type, names) {
     e[list ? "onchange" : "oninput"] = () => { g.edit[k] = e.value; if (!g.typed.includes(k)) g.typed.push(k); changed(type); }; });
   const setRow = el("div", { className: "parts sets" }, ...SET_KEYS.map(k => el("label", {}, SET_NAMES[k][0].toUpperCase() + SET_NAMES[k].slice(1) + " ", b.sets[k])));
   b.source = el("div", { className: "muted small" });
-  b.size1 = el("span"); b.sizeUse = el("button", { className: "small", style: "display:none" }); b.sizeUse.onclick = () => { const at = typeNow(type).sizeSet; pageSet.scale = 1; byId("set-scale").value = 1; setSize(Number(at[0]), Number(at[1])); };
+  b.size1 = el("span"); b.sizeUse = el("button", { className: "small", style: "display:none" }); b.sizeUse.onclick = () => { const now = typeNow(type), at = now.sizeSet; pageSet.scale = byId("set-scale").value = now.sizeScale || 1; setSize(Number(at[0]), Number(at[1])); };
   const choice = key => { const box = b[key] = el("input", { type: "checkbox" }), text = b[key + "Text"] = el("span"); box.onchange = () => { g[key] = box.checked; changed(type); }; return el("label", { className: "opt small" }, box, text); };
   const ticks = [choice("own"), choice("turbo"), choice("size")];
   // the negative prompt, on unless you switch it off (some model cards need none); what the card says, and what CFG 1 does to it
@@ -1184,7 +1195,7 @@ function timeText(p) {
 function drawPlan() {
   const p = plan, what = compareWhat(), columns = p.columns || [];
   sizesNow = p.sizes || {}; Object.keys(boxes.groups).forEach(refreshGroup);
-  const page = realSizes()[0], other = Object.keys(sizesNow).filter(t => boxes.groups[t] && boxes.groups[t].names.some(n => cmpTicks.checkpoints.has(n)) && page && sizeWord(...sizesNow[t][0]) !== sizeWord(...page));
+  const other = Object.keys(sizesNow).filter(t => boxes.groups[t] && boxes.groups[t].names.some(n => cmpTicks.checkpoints.has(n)) && notPageSize(t));
   byId("size-types").textContent = other.length ? "Not for " + other.map(t => t + ": " + sizeWord(...sizesNow[t][0])).join(", ") + " (a size is saved for " + (other.length === 1 ? "that type" : "those types") + "; see the block)." : "";
   Object.values(boxes.lines).forEach(l => { l.textContent = ""; l.className = "muted small"; });
   columns.forEach(c => { const l = boxes.lines[c.name]; if (!l) return;
