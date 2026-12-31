@@ -413,7 +413,7 @@ COMPARE_PAGE = r"""<!doctype html>
         <div id="size-types" class="small muted"></div>
         <div class="line" style="margin-top:10px"><label class="name" for="set-seed">First seed</label><input id="set-seed" type="text" inputmode="numeric" style="width:150px" autocomplete="off">
           <button onclick="setField('seed', -1)" title="A new random seed at every Start">Random</button>
-          <label>Seeds <select id="cmp-seeds" onchange="keepSoon(); compareEstimate()"><option>1</option>
+          <label>Seeds <select id="cmp-seeds" onchange="fieldChanged()"><option>1</option>
           <option>2</option><option>3</option><option selected>4</option></select></label></div>
         <div class="small muted" id="seed-now"></div>
         <label class="opt" style="margin:8px 0"><input type="checkbox" id="cmp-blind" checked onchange="compareEstimate()"> blind: A, B, C… in a random order</label>

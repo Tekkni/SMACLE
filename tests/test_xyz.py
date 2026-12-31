@@ -1394,6 +1394,40 @@ def seed_steps(browser, root, seen):
     context.close()
 
 
+# Changes every box, list and tick of the set-up once, in each of the three kinds of comparison, and puts it back. After each change
+# the lines drawTexts() writes must be what drawTexts() would write now. Gives [how many were changed, those that left a line behind]
+STALE = """() => {
+  const ids = ['size-pick', 'scale-now', 'size-now', 'seed-now', 'sampler-name', 'sum-sampler', 'sum-loras', 'sum-more'];
+  const lines = () => JSON.stringify([ids.map(i => [byId(i).value, byId(i).className, byId(i).textContent]),
+    [...document.querySelectorAll('#hires .pass')].map(p => [p.style.display, ...[...p.querySelectorAll('output')].map(o => o.textContent)])]);
+  const late = [], fire = e => ['input', 'change'].forEach(t => e.dispatchEvent(new Event(t, { bubbles: true })));
+  const look = name => { const shown = lines(); drawTexts(); if (lines() !== shown) late.push(name); };
+  const all = () => [...document.querySelectorAll('#setup input, #setup select, #setup textarea')].filter(e => !e.disabled);
+  let count = 0;
+  const kinds = ['cmp-what-enc', 'cmp-what-both', 'cmp-what-ck'];
+  if (!pageSet.loras.length) addLora();
+  setField('hires_passes', '2');
+  for (const kind of kinds) {
+    byId(kind).click(); look(kind);
+    for (let i = 0; i < all().length; i++) {
+      const e = all()[i], name = kind + ': ' + (e.id || e.title || e.dataset.k || e.dataset.set || e.dataset.cfg || e.type);
+      if (!e || e.type === 'radio') continue;
+      count++;
+      drawTexts();                                        // so that a line left behind is counted for this control only
+      if (e.type === 'checkbox') { e.click(); look(name); if (e.isConnected) e.click(); continue; }
+      const was = e.value;
+      if (e.tagName === 'SELECT') { if (e.options.length < 2) continue; e.selectedIndex = (e.selectedIndex + 1) % e.options.length; }
+      else e.value = e.type === 'number' || e.type === 'range' ? String(Number(e.value) + Number(e.step || 1) * (Number(e.value) >= Number(e.max || 1e9) ? -1 : 1)) : e.id === 'set-seed' ? '78' : 'x';
+      fire(e); look(name);
+      const back = e.isConnected ? e : all()[i];
+      if (back) { back.value = was; fire(back); }
+    }
+    document.querySelectorAll('#setup button').forEach(b => { if (/swapSize|setField|addLora/.test(b.getAttribute('onclick') || '')) { count++; b.click(); look(kind + ': ' + b.textContent); } });
+  }
+  return [count, late];
+}"""
+
+
 def own_steps(browser, root, seen):
     """In the browser (1.8.0): the page's own settings. Generate is open next to it all the time."""
     before = json.loads(json.dumps(sm.load_settings()))
@@ -1529,6 +1563,11 @@ def own_steps(browser, root, seen):
     page.fill("#set-steps", "29")
     opened()
     step("last change", lambda: (page.wait_for_timeout(300), kept().get("steps"))[-1])
+    # the lines drawTexts() writes follow every control of the set-up, not only the image count (1.8.0: "Seeds" left the line under it as it was)
+    step("seed line", lambda: page.evaluate("""() => { const seeds = byId('cmp-seeds'), was = seeds.value; setField('seed', '77');
+      const out = ['4', '2', '1'].map(v => { seeds.value = v; seeds.dispatchEvent(new Event('change', { bubbles: true })); return byId('seed-now').textContent; });
+      seeds.value = was; seeds.dispatchEvent(new Event('change', { bubbles: true })); return out; }"""))
+    step("stale lines", lambda: page.evaluate(STALE))
     # text encoders: the page's own checkpoint and VAE; what is missing is said, not guessed
     page.evaluate("setField('hires_passes', '0'); pageSet.loras = []; drawLoras(); fieldChanged()")
     page.check("#cmp-what-enc")
@@ -2069,6 +2108,9 @@ if sync_playwright and script:
         check(at("kept", 6)[:5] == [768, 1, [{"name": "generate-only.safetensors", "weight": 0.85}], False, False] and got("untouched") is False and not {"positive", "negative", "judge", "own", "ws_save"} & set(at("kept", 6)[5] or ["positive"]),
               where + "SMACLE keeps them after a change, without any prompt: %r" % (got("kept"),))
         check(got("reloaded") == ["768", "1344", "9", "1", "generate-only.safetensors0.85", "", "0", 7, "remembered prompt", "qwen.safetensors", False], where + "another browser opens with the same; upscaler and hires fix off, their numbers kept: %r" % (got("reloaded"),))
+        check(got("seed line") == ["Every column gets seed 77, and the 3 after it.", "Every column gets seed 77, and the one after it.", "Every column gets seed 77."],
+              where + "the line under Seeds follows the number of seeds: %r" % (got("seed line"),))
+        check(at("stale lines", 2)[0] > 60 and at("stale lines", 2)[1] == [], where + "no control of the set-up leaves a line under 3 as it was: %r" % (got("stale lines"),))
         check(got("big seed") == ["18446744073709551000", ["18446744073709551000"]] and got("big seed first") == "18446744073709551000" and got("big seed copied") == ["18446744073709551000"] * 2,
               where + "a seed past 2^53 keeps its digits when kept, opened again, sent and copied: %r %r %r" % (got("big seed"), got("big seed first"), got("big seed copied")))
         check(got("last change") == 29, where + "a change right before leaving the page is kept: %r" % (got("last change"),))
