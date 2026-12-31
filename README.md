@@ -232,7 +232,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
 | Hires fix in SMACLE Generate (0.82.0) | yes, seen (3 December: 1 pass and 2 passes) |
 | SMACLE's images in Stability Matrix's Inference (0.81.0) | yes, seen (2 December: a SMACLE image dropped on Inference's Text to Image tab; only with the settings saved inside the image) |
-| Stability Matrix's image-to-video (Wan) | not yet in a released Stability Matrix: it names the input image with a Windows path that ComfyUI on the instance cannot find (`docs/DEVELOPER_BRIEF.md`, B12; by its source the same goes for ControlNet, IP-Adapter and image-to-image). Seen working on 7 and 8 December in a test build from Stability Matrix's developers (Wan 2.2 image-to-video and inpaint), not yet released. The CLIP Vision model it asks for can be downloaded since 0.78.0 |
+| Stability Matrix's image-to-video (Wan) | needs Stability Matrix 2.17.1 or newer, whose release notes say the fault is fixed (an input image named with a Windows path that ComfyUI on the instance cannot find; `docs/DEVELOPER_BRIEF.md`, B12; the same for ControlNet, IP-Adapter and image-to-image). Seen working on 7 and 8 December in a test build from Stability Matrix's developers (Wan 2.2 image-to-video and inpaint); **not tried with 2.17.1**. The CLIP Vision model it asks for can be downloaded since 0.78.0 |
 
 An instance with another image is named as such when the tunnel opens, and nothing else is done there.
 

@@ -186,9 +186,10 @@ break it unnoticed. Those named tests are not written yet.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 30 December 2026
+## State on 31 December 2026
 
-SMACLE 1.7.0 (1.7.0, 30 Dec: the KoboldCpp card lists the downloaded models on the instance and deletes the ones the user
+SMACLE 1.7.1 (1.7.1, 31 Dec: every request to ComfyUI goes to its `/api` routes, not yet seen on a real instance;
+1.7.0, 30 Dec: the KoboldCpp card lists the downloaded models on the instance and deletes the ones the user
 chooses, not yet seen on a real instance; 1.6.0, 27 Dec: zoom and drag in the comparison's full-size view, "Show the names anyway" after Stop, seeds side by side with one prompt, and a fix for Generate's quality prompts that stood twice; 1.5.0, 27 Dec: on the comparison page the settings and CFG in steps are per type, a drop zone and one-time hints; 1.4.0, 27 Dec: the comparison page: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", and fixes for the speed line, the ticker and Stop; 1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type, CFG in steps, a dropped picture and the ticker; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
 Generate, a text to copy; 1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
@@ -440,7 +441,7 @@ as it should and the arrow keys keep the zoom; by the assistant, "Show the names
 tally appeared), and the assistant saw the seeds side by side (images under 100 px wide with 4 seeds and 3 checkpoints at
 1920 px, as each block repeats the label column; not changed, the author has not decided).
 
-**Not yet seen on a real instance:** 1.7.0 (listing and deleting KoboldCpp models); of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
+**Not yet seen on a real instance:** 1.7.1 (every request to ComfyUI under `/api`); 1.7.0 (listing and deleting KoboldCpp models); of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
 warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
 of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
 dropped picture of a blind comparison, the ticker's percentage during a blind "Each with its own settings" run; of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
@@ -459,7 +460,8 @@ cause was not established); the upscaler stand-in (0.9.1) listed with the mirror
   `ssh_host` / `ssh_port`) was never tried. The full account is in the History.
 - **Wan 2.2 image-to-video from Inference (29 Nov) failed.** Stability Matrix names the uploaded input image
   `Inference\<name>` (a Windows path) that ComfyUI on Linux cannot find (docs/DEVELOPER_BRIEF.md B12); seen fixed
-  on 7 and 8 Dec in a test build from the developers (inpaint and Wan 2.2), not yet released. The input images left
+  on 7 and 8 Dec in a test build from the developers (inpaint and Wan 2.2); released as fixed in SM 2.17.1 by its
+  CHANGELOG (SOURCE_REFERENCES 122), as are B3 and B14, none of it tried with the released version. The input images left
   on the instance are B13 (seen on 8 Dec), to be decided with the developers. The author waits for the developers (B7,
   B12, B13 and the question under B7) before going on with SMACLE's side of these.
 - **Anima checkpoints and Inference's workflow choice** (22 Nov): an Anima checkpoint SMACLE did not know got
@@ -521,6 +523,8 @@ Nothing here is decided unless it says so; the author picks what comes next.
   lying pose against a standing one, `COMPARE_TEST_FRAME` and "own frame"); rule 5 (the expanded prompts are the user's own
   text: shown before sending, never logged, nothing added by SMACLE); and what to do with the picks and the saved sheet.
   Not decided, nothing built.
+  31 December, the author: the same in Generate, such as a random animal, with the choice following the seed (the
+  same seed, the same animal). Nothing built; SMACLE sends braces as typed today (searched in the code, not run).
 - Still open from the first idea (24 Nov): samplers, CFG and the like side by side, growing towards an X/Y/Z plot;
   mind the cost (show the estimate first) and rule 5.
 - "Both frames" (6 Dec, parked by the author, later as the user's own choice): every row once standing and once lying,

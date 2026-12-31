@@ -66,8 +66,8 @@ def make_instance(name):
     (tools / "curl").write_text(
         "#!/bin/bash\n"
         "case \"$*\" in\n"
-        "  *system_stats*) [ -f %(ARGV)s ] || exit 7; printf '{\"system\": {\"comfyui_version\": \"0.4.1\", \"argv\": %%s}, \"devices\": [{\"name\": \"cuda:0 NVIDIA Test GPU : cudaMallocAsync\"}]}' \"$(cat %(ARGV)s)\";;\n"
-        "  *queue*) [ -f %(ARGV)s ] || exit 7; if [ -f %(BUSY)s ]; then printf '{\"queue_running\": [[1]], \"queue_pending\": []}';"
+        "  */api/system_stats*) [ -f %(ARGV)s ] || exit 7; printf '{\"system\": {\"comfyui_version\": \"0.4.1\", \"argv\": %%s}, \"devices\": [{\"name\": \"cuda:0 NVIDIA Test GPU : cudaMallocAsync\"}]}' \"$(cat %(ARGV)s)\";;\n"
+        "  */api/queue*) [ -f %(ARGV)s ] || exit 7; if [ -f %(BUSY)s ]; then printf '{\"queue_running\": [[1]], \"queue_pending\": []}';"
         " else printf '{\"queue_running\": [], \"queue_pending\": []}'; fi;;\n"
         "  *) exit 7;;\n"
         "esac\n" % q)

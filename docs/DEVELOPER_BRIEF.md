@@ -298,6 +298,8 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
    images". Stop and Launch of the package did not help; closing Stability Matrix entirely and starting it again did,
    at once. That fits a registration that lives in Inference itself, not in the package (still not confirmed in the
    code). SMACLE sends `/interrupt` only when someone presses Stop in SMACLE Generate (`ui_gen_stop`).
+   **Released as fixed in Stability Matrix 2.17.1** (its CHANGELOG at tag v2.17.1: generations that stopped right after
+   an earlier failed one; SOURCE_REFERENCES 122). Not tried by SMACLE's author or assistant.
 4. The Anima workflow choice and the model loader getting out of step (SOURCE_REFERENCES 23-26). Seen
    again on 18 November 2026: after loading an image into Inference, the checkpoint was detected wrongly and the job
    failed at once ("clip input is invalid: None"); switching the choice from Anima to Auto and back to Anima set
@@ -391,8 +393,9 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     The same job also needed a CLIP Vision model on the instance (SOURCE_REFERENCES 49); SMACLE can download one
     since 0.78.0. Inference's own download entries in that list would go to the local Models folder instead (B10).
     **Seen fixed on 7 and 8 December 2026 in a test build from Stability Matrix's developers** (the author, through
-    the stand-in): an inpaint and Wan 2.2 image-to-video from Inference both worked on Vast.ai's template. Not yet in
-    a released version of Stability Matrix.
+    the stand-in): an inpaint and Wan 2.2 image-to-video from Inference both worked on Vast.ai's template.
+    **Released as fixed in Stability Matrix 2.17.1** (its CHANGELOG at tag v2.17.1 names image-to-image,
+    image-to-video, ControlNet and IP-Adapter; SOURCE_REFERENCES 122). Not tried with the released version.
 13. **Input images left on the instance.** What Inference uploads stays in the instance's `input/Inference/` after
     the job; SMACLE's clean-up only covers `temp`. That goes against the aim "nothing left on the rented machine" (README,
     rules). ComfyUI has no call to delete an input file (SOURCE_REFERENCES 52), so Stability Matrix cannot remove its
@@ -409,6 +412,8 @@ and a server that ignores parts; Civitai and Hugging Face send parts), so they r
     another language would read it wrongly. To check: set Stability Matrix to such a language, make an image with CFG
     4.5, and look at its `parameters` text. If confirmed, `CultureInfo.InvariantCulture` in both places would fix it.
     SMACLE reads `parameters-json` first for this reason (0.81.0).
+    **Released as fixed in Stability Matrix 2.17.1** (its CHANGELOG at tag v2.17.1: CFG read wrong with a decimal
+    comma, and such images now store CFG readably; SOURCE_REFERENCES 122). Not tried.
     **Checked on 8 December 2026, not confirmed** (the author, in a test build from Stability Matrix's developers):
     language German, number format "Locale Specific" (its example number read `12.345,67`), the CFG field showed
     `4,50`; the saved PNG's `parameters` text said `CFG scale: 4.5`, with a point. Whether that build differs from

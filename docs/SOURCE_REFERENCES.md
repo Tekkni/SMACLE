@@ -411,6 +411,18 @@ GitHub's scan may run another version.
 |---|---|---|
 | 121 | At CFG 1 the negative prompt is not worked out (`uncond_ = None`) unless `disable_cfg1_optimization` is set. The `_cfg_pp` samplers set it themselves, so they do use it. SMACLE's workflow sets no such option. RES4LYF at SMACLE's pinned commit sets it in some places; only one was read (only when its `cfg_cw` is not 1), the others and their effect with a plain KSampler were not traced. | `comfy/samplers.py` 621-624 (`sampling_function`); `comfy/k_diffusion/sampling.py` 1394, 1440, 1485, 1525, 1601; `comfy/model_patcher.py` 116-119 |
 
+## Stability Matrix 2.17.1 (public repository LykosAI/StabilityMatrix, tag `v2.17.1`; read 31 December 2026, not run)
+
+| # | Finding | File and line |
+|---|---|---|
+| 122 | The release notes of 2.17.1 list as fixed: Inference's image-to-image, image-to-video, ControlNet and IP-Adapter failing with "Invalid image file" against ComfyUI on Linux or macOS from Windows (brief B12); new generations stopping right after an earlier one failed (B3); CFG scale read wrong with a decimal comma (B14). This is what the notes say; the code of the fixes was not read and nothing was tried. | `CHANGELOG.md`, section v2.17.1 |
+
+## ComfyUI's /api routes (public repository comfyanonymous/ComfyUI, tags `v0.46.0` and `v0.50.0`; read 31 December 2026, not run)
+
+| # | Finding | File and line |
+|---|---|---|
+| 123 | Every ordinary route is also registered as `/api` plus its path, with the same handler, among them `/system_stats`, `/queue`, `/prompt`, `/interrupt`, `/history`, `/object_info`, `/view` and `/embeddings`; the `/internal` sub-app is not, and SMACLE uses nothing there. In 0.50.0 a route called without `/api` (except `/` and `/ws`) is logged once as deprecated, with the words that such routes will be removed and no date. 0.46.0 warns about old script paths only. | `server.py`: copies 1336-1347 (v0.46.0), 1352-1369 (v0.50.0); warning 144-152 (v0.50.0) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

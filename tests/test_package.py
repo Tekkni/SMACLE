@@ -62,13 +62,13 @@ for f, age in (("minute_and_a_half.png", 90), ("half_minute.png", 30)):
     os.utime(root / "temp" / f, (time.time() - age, time.time() - age))
 fake = HOME / "fakecurl"
 fake.mkdir()
-(fake / "curl").write_text('#!/bin/bash\necho \'{"queue_running": [[1, "x"]], "queue_pending": []}\'\n')
+(fake / "curl").write_text('#!/bin/bash\ncase "$*" in */api/queue*) echo \'{"queue_running": [[1, "x"]], "queue_pending": []}\';; *) echo "404: Not Found";; esac\n')
 (fake / "curl").chmod(0o755)
 sm.OUTPUT_DIRS = [str(root / "output"), str(root / "temp")]
 env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"])
 busy_out = subprocess.run(["bash", "-c", sm.package_clean_script()], capture_output=True, text=True, env=env).stdout.strip()
 busy_left = sorted(p.name for p in (root / "temp").iterdir())
-(fake / "curl").write_text('#!/bin/bash\necho \'{"queue_running": [], "queue_pending": []}\'\n')
+(fake / "curl").write_text('#!/bin/bash\ncase "$*" in */api/queue*) echo \'{"queue_running": [], "queue_pending": []}\';; *) echo "404: Not Found";; esac\n')
 idle_out = subprocess.run(["bash", "-c", sm.package_clean_script()], capture_output=True, text=True, env=env).stdout.strip()
 sm.OUTPUT_DIRS = real_output_dirs
 idle_left = sorted(p.name for p in (root / "temp").iterdir())
@@ -225,9 +225,9 @@ check(sm.vast_package_preview("7", "bogus") == "unknown", "an unknown preview me
 # the check script itself, against a fake curl that answers like ComfyUI (system_stats and queue)
 fake = HOME / "bin2"
 fake.mkdir()
-(fake / "curl").write_text("#!/bin/sh\ncase \"$*\" in\n*system_stats*) printf '%s' '{\"system\": {\"argv\": "
+(fake / "curl").write_text("#!/bin/sh\ncase \"$*\" in\n*/api/system_stats*) printf '%s' '{\"system\": {\"argv\": "
                            "[\"main.py\", \"--port\", \"18188\", \"--preview-method\", \"auto\"]}}';;\n"
-                           "*queue*) printf '%s' '{\"queue_running\": [[1]], \"queue_pending\": []}';;\nesac\n")
+                           "*/api/queue*) printf '%s' '{\"queue_running\": [[1]], \"queue_pending\": []}';;\nesac\n")
 (fake / "curl").chmod(0o755)
 out = subprocess.run(["bash", "-c", sm.VAST_PREVIEW_CHECK.replace("/venv/main/bin/python", sys.executable)],
                      capture_output=True, text=True, env=dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"])).stdout

@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.7.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.7.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -487,7 +487,7 @@ def ssh_target(instance_id):
 def comfy_answers(local_port):
     """True when ComfyUI answers on this PC's end of the tunnel."""
     try:
-        url = "http://127.0.0.1:%d/system_stats" % local_port
+        url = "http://127.0.0.1:%d/api/system_stats" % local_port
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never via a proxy
         with direct.open(url, timeout=3) as resp:
             return resp.status == 200
@@ -1320,7 +1320,7 @@ def category_of_folder(folder):
 
 
 VAST_COMFY_STATE = r"""
-if curl -s -m 3 http://127.0.0.1:18188/system_stats >/dev/null 2>&1; then echo ALREADY; exit 0; fi
+if curl -s -m 3 http://127.0.0.1:18188/api/system_stats >/dev/null 2>&1; then echo ALREADY; exit 0; fi
 if [ -f /.provisioning ]; then echo PROVISIONING; exit 0; fi
 supervisorctl start comfyui >/dev/null 2>&1; echo STARTED
 """
@@ -1444,8 +1444,8 @@ def _vast_prepare_report(instance_id, out):
 # Restart once when a node pack was just installed or moved and ComfyUI is running and idle: a custom node loads only at
 # start.
 VAST_R4L_RESTART = r"""
-if [ "$R4L_NEW" = 1 ] && curl -s -m 3 http://127.0.0.1:18188/system_stats >/dev/null 2>&1; then
-  n=$(curl -s -m 5 http://127.0.0.1:18188/queue | "$P" -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + len(d.get("queue_pending") or []))' 2>/dev/null)
+if [ "$R4L_NEW" = 1 ] && curl -s -m 3 http://127.0.0.1:18188/api/system_stats >/dev/null 2>&1; then
+  n=$(curl -s -m 5 http://127.0.0.1:18188/api/queue | "$P" -c 'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + len(d.get("queue_pending") or []))' 2>/dev/null)
   if [ "$n" = 0 ]; then supervisorctl restart comfyui >/dev/null 2>&1; echo STARTED; exit 0; fi
   echo R4LBUSY
 fi
@@ -1500,10 +1500,10 @@ def vast_attention_settle_script(preview=None):
                                               shlex.quote(COMFY_PYTHON)),
         'if [ -n "$ATTN" ] && [ -n "$ATTN_MOD" ] && ! "$P" -c "import $ATTN_MOD" 2>/dev/null; then ATTN=""; fi',
         '[ -n "$ATTN$PV" ] || { echo NOFLAG; exit 0; }',
-        "s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }",
+        "s=$(curl -s -m 5 http://127.0.0.1:18188/api/system_stats) || { echo NOTRUNNING; exit 0; }",
         '[ -n "$s" ] || { echo NOTRUNNING; exit 0; }',
         "printf '%%s' \"$s\" | \"$P\" -c %s \"$ATTN\" \"$PV\" || { echo UNKNOWN; exit 0; }" % shlex.quote(SETTLE_PY),
-        "q=$(curl -s -m 5 http://127.0.0.1:18188/queue)",
+        "q=$(curl -s -m 5 http://127.0.0.1:18188/api/queue)",
         "printf '%s' \"$q\" | \"$P\" -c 'import json,sys; d=json.load(sys.stdin); "
         "print(\"QUEUE=%d\" % (len(d.get(\"queue_running\") or []) + len(d.get(\"queue_pending\") or [])))'",
     ]) + "\n"
@@ -1548,7 +1548,7 @@ def settle_attention(instance_id, preview=None):
 # line with what it says about itself in /system_stats (ComfyUI server.py 775-823 at 74eb0c4: comfyui_version, argv,
 # devices): its version, the attention flag and preview method it was started with, and the GPU. Only logged.
 VAST_UP_REPORT = r"""
-s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }
+s=$(curl -s -m 5 http://127.0.0.1:18188/api/system_stats) || { echo NOTRUNNING; exit 0; }
 [ -n "$s" ] || { echo NOTRUNNING; exit 0; }
 printf '%s' "$s" | /venv/main/bin/python -c 'import json,sys; d=json.load(sys.stdin); s=d.get("system") or {}; print("UP=" + json.dumps({"version": s.get("comfyui_version"), "argv": s.get("argv") or [], "gpu": ((d.get("devices") or [{}])[0] or {}).get("name")}))' || echo UNKNOWN
 """
@@ -2471,7 +2471,7 @@ def instance_activity(instance_id):
                           for j in _dl["jobs"].values())
     try:
         code, out = run_remote(instance_id,
-            "curl -s -m 5 http://127.0.0.1:%d/queue || echo NOCOMFY; "
+            "curl -s -m 5 http://127.0.0.1:%d/api/queue || echo NOCOMFY; "
             # also downloads started before SMACLE was restarted
             "pgrep -f %s >/dev/null 2>&1 && echo SMACLE_DL_BUSY; "
             "P=$(pgrep -f %s 2>/dev/null) && echo SMACLE_PREP $P; true"
@@ -2612,9 +2612,10 @@ _gen_lock = threading.Lock()
 
 
 def comfy_request(path, payload=None, timeout=15, raw=False):
-    """Ask ComfyUI (through the tunnel) and return its JSON answer (or bytes with raw=True)."""
+    """Ask ComfyUI (through the tunnel) and return its JSON answer (or bytes with raw=True). `path` is the route without
+    /api, which is added here (1.7.1): ComfyUI 0.50.0 calls the routes without it deprecated (server.py)."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request("http://127.0.0.1:%d%s" % (TUNNEL_PORT, path), data=data,
+    req = urllib.request.Request("http://127.0.0.1:%d/api%s" % (TUNNEL_PORT, path), data=data,
                                  method="POST" if data is not None else "GET")
     req.add_header("Content-Type", "application/json")
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -9270,7 +9271,7 @@ def package_clean_script():
     is still working on a job: with only a minute, an image from early in a long job must not go before the launcher
     has fetched it. When the queue cannot be read (ComfyUI not running), the age alone decides, as before."""
     dirs = " ".join(shlex.quote(d) for d in OUTPUT_DIRS if d.rstrip("/").endswith("/temp"))
-    busy = ('P=$(command -v python3 || echo %s); n=$(curl -s -m 5 http://127.0.0.1:%d/queue | "$P" -c '
+    busy = ('P=$(command -v python3 || echo %s); n=$(curl -s -m 5 http://127.0.0.1:%d/api/queue | "$P" -c '
             '\'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + '
             'len(d.get("queue_pending") or []))\' 2>/dev/null); '
             'if [ -n "$n" ] && [ "$n" != 0 ]; then echo 0; exit 0; fi; ' % (shlex.quote(COMFY_PYTHON), COMFY_REMOTE_PORT))
@@ -9335,10 +9336,10 @@ def vast_preview_env_script(method, env_file="/workspace/.env"):
 
 
 VAST_PREVIEW_CHECK = r"""
-s=$(curl -s -m 5 http://127.0.0.1:18188/system_stats) || { echo NOTRUNNING; exit 0; }
+s=$(curl -s -m 5 http://127.0.0.1:18188/api/system_stats) || { echo NOTRUNNING; exit 0; }
 [ -n "$s" ] || { echo NOTRUNNING; exit 0; }
 printf '%s' "$s" | /venv/main/bin/python -c 'import json,sys; a=json.load(sys.stdin)["system"]["argv"]; m=[a[i+1] for i in range(len(a)-1) if a[i]=="--preview-method"]; print("METHOD=" + (m[-1] if m else "none"))'
-q=$(curl -s -m 5 http://127.0.0.1:18188/queue)
+q=$(curl -s -m 5 http://127.0.0.1:18188/api/queue)
 printf '%s' "$q" | /venv/main/bin/python -c 'import json,sys; d=json.load(sys.stdin); print("QUEUE=%d" % (len(d.get("queue_running") or []) + len(d.get("queue_pending") or [])))'
 """
 

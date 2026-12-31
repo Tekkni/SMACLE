@@ -18,9 +18,9 @@ def rr(iid, cmd, timeout=None):
     calls.append(cmd)
     if cmd == sm.TEMPLATE_PROBE:
         return 0, "TEMPLATE_OK\nHave fun!\n"
-    if "18188/system_stats" in cmd and "supervisorctl start" in cmd:
+    if "18188/api/system_stats" in cmd and "supervisorctl start" in cmd:
         return 0, state["comfy"].pop(0) + "\n"
-    if "/queue" in cmd:
+    if "/api/queue" in cmd:
         return 0, '{"queue_running": [], "queue_pending": []}'
     return 0, ""
 
@@ -65,7 +65,7 @@ check("127.0.0.1:8189:127.0.0.1:18188" in seen["cmd"] and [c for c in calls if "
 print("     ", sm.ui_comfy_restart("1"))
 check(any("supervisorctl restart comfyui" in c for c in calls), "restart via the template's supervisor")
 sm.instance_activity("1")
-check(any("127.0.0.1:18188/queue" in c for c in calls), "automatic stop looks at the queue on 18188")
+check(any("127.0.0.1:18188/api/queue" in c for c in calls), "automatic stop looks at the queue on 18188, under /api")
 check(sm.COMFY_LOG == "/var/log/portal/comfyui.log" and sm.MODELS_ROOT == "/workspace/ComfyUI/models"
       and sm.OUTPUT_DIRS == ["/workspace/ComfyUI/output", "/workspace/ComfyUI/temp"],
       "the template's own log and folders")

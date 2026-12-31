@@ -66,6 +66,13 @@ them that part is skipped and said. How Discord and Tweakers show the text is no
 row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's
 own code. The top of the file says what it does not check; a green result does not mean the documents are right.
 
-What they do not cover: anything that needs a real instance, Stability Matrix itself, or SMACLE's screens in a
+`test_xyz.py` and `test_posts.py` also open their pages in a headless browser when Playwright and Chromium are installed
+(`python -m pip install playwright==1.63.0`, then `python -m playwright install chromium`; for the tests only, SMACLE
+itself needs neither). Without them those 117 checks are skipped and the output says so. With
+`SMACLE_REQUIRE_BROWSER=1`, as on GitHub, a skip is a failure.
+
+`test_core.py` also needs `curl`: it plays a ComfyUI that answers only under `/api`.
+
+What they do not cover: anything that needs a real instance, Stability Matrix itself, or most of SMACLE's screens in a
 browser (several checks read the pages' source as text).
 Those are tested by hand; `CHANGELOG.md` says per version what was verified on a real instance.

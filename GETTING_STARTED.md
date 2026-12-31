@@ -155,11 +155,10 @@ settings, and Inference says "File does not contain SMProject or Parameters Meta
 Image-to-video with Wan: Inference asks for a CLIP Vision model. Add `clip_vision_h.safetensors` to SMACLE's
 model list (from Comfy-Org's "Wan_2.1_ComfyUI_repackaged" on Hugging Face, folder `split_files/clip_vision`) and
 download it to the instance; it gets the type ClipVision by itself. Inference's own download entries in that list
-would put it on your PC instead. Even then, image-to-video does not work this way yet: Stability Matrix names the
-uploaded image with a Windows path that ComfyUI on the instance cannot find ("Invalid image file"); this is with
-Stability Matrix's developers, and a fix of theirs is not yet in a released version (`docs/DEVELOPER_BRIEF.md`, B12).
-By Stability Matrix's source (read in its public repository, not run) the same goes for ControlNet, IP-Adapter and
-image-to-image in Inference.
+would put it on your PC instead. Use Stability Matrix 2.17.1 or newer: older versions name the uploaded image with a
+Windows path that ComfyUI on the instance cannot find ("Invalid image file"), for image-to-video, ControlNet,
+IP-Adapter and image-to-image alike. The release notes of 2.17.1 say this is fixed; it has not been tried with SMACLE
+(`docs/DEVELOPER_BRIEF.md`, B12).
 
 ## If something goes wrong
 

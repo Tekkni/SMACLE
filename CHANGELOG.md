@@ -7,6 +7,21 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.7.1 - 31 December 2026
+SMACLE now asks ComfyUI under `/api` (review item 16b).
+- Changed: every request to ComfyUI, through the tunnel and in the commands on the instance, uses the `/api` form of
+  the route. ComfyUI 0.50.0 logs a deprecation warning for the old form and says those routes will be removed; it names
+  no date (SOURCE_REFERENCES 123). The `/api` form also exists in 0.46.0 and much older versions, so there is no
+  fallback. Nothing changes on screen.
+- This matters most for the automatic stop, which looks at ComfyUI's queue: an old route that is gone would read as
+  "nothing to do", and a busy instance could be stopped.
+- Tested: `tests/test_core.py` plays a ComfyUI that answers only under `/api` and runs SMACLE's real shell commands
+  against it (13 new checks, 11 of the file's checks red with the 1.7.0 code), and a check on the source keeps an old
+  route from coming back. 1260 checks in the whole suite.
+- Not changed, noted while testing: a reply that is not a queue, such as "404", still counts as idle for the automatic
+  stop.
+- **Not yet seen:** anything of this on a real instance.
+
 ## 1.7.0 - 30 December 2026
 KoboldCpp models can be deleted from the instance, without deleting the whole instance (the author asked for it).
 - New: **Show downloaded models** on the KoboldCpp card lists the models in `/workspace/kobold/models` on the chosen

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -749,4 +750,114 @@ lines, tried = fetch_rounds([("7", G), ("7", G), ("7", B), ("7", B), ("7", None)
 check([G in ln for ln in lines] == [True, False, False, False, False] and tried == 9,
       "it is said again when the reason changes, after it worked in between, for another instance, and after the tunnel "
       "was closed: %d lines, %d tries" % (len(lines), tried))
+
+# --- 1.7.1: every request to ComfyUI goes to its /api routes (ComfyUI 0.50.0 calls the ones without it deprecated) ---
+# A small web server plays a ComfyUI from which the old routes are gone: anything outside /api is "404: Not Found". SMACLE's
+# real shell commands run in a local bash with the real curl, and comfy_request / comfy_answers use the real connection.
+COMFY_ROUTES = "system_stats|queue|prompt|history|interrupt|object_info|embeddings|view|free|upload"
+comfy_asked, comfy_queue = [], {"queue_running": [[0, "job-1"]], "queue_pending": []}
+
+
+class OnlyApi(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def answer(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        comfy_asked.append((self.command, self.path, json.loads(body) if body else None))
+        known = {"/api/system_stats": {"system": {"comfyui_version": "0.50.0", "argv": ["main.py"]}, "devices": [{"name": "cuda:0 Test GPU"}]},
+                 "/api/queue": comfy_queue, "/api/embeddings": [], "/api/prompt": {"prompt_id": "p"}}
+        path = self.path.split("?")[0]
+        found = path in known or re.match(r"/api/(object_info/|history(/|$)|interrupt$|view$)", path)
+        out = json.dumps(known.get(path, {})).encode() if found else b"404: Not Found"
+        self.send_response(200 if found else 404)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    do_GET = do_POST = answer
+
+
+comfy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), OnlyApi)
+threading.Thread(target=comfy.serve_forever, daemon=True).start()
+comfy_port = comfy.server_port
+side = HOME / "api-side"
+(side / "temp").mkdir(parents=True)
+(side / "supervisorctl").write_text("#!/bin/sh\nexit 0\n")
+(side / "supervisorctl").chmod(0o755)
+
+
+def on_instance(iid, cmd, *a, **k):
+    cmd = (cmd.replace("127.0.0.1:18188", "127.0.0.1:%d" % comfy_port).replace("/venv/main/bin/python", sys.executable)
+           .replace("/.provisioning", str(side / "provisioning")))
+    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, PATH=str(side) + os.pathsep + os.environ["PATH"], NO_PROXY="127.0.0.1", no_proxy="127.0.0.1"))
+    return r.returncode, r.stdout + r.stderr
+
+
+kept = sm.run_remote, sm.TUNNEL_PORT, sm.OUTPUT_DIRS, dict(sm._gen), dict(sm._gpu)
+sent_there = []
+sm.run_remote = lambda iid, cmd, *a, **k: (sent_there.append(cmd), on_instance(iid, cmd))[1]
+sm.TUNNEL_PORT = comfy_port
+comfy_asked.clear()
+active = sm.instance_activity("77")
+check(active == (True, True), "the automatic stop sees a running job of ComfyUI: %r, asked %r" % (active, [p for _m, p, _b in comfy_asked]))
+queue_look = sent_there[0]
+sm.run_remote = kept[0]
+stops, log, states = auto_stop_run(15, lambda m: on_instance("77", queue_look)[1].strip(), 40)
+check(stops == [], "a busy instance is not stopped in 40 minutes with the limit at 15 (stopped at %r)" % stops)
+comfy_queue["queue_running"] = []
+stops, log, states = auto_stop_run(15, lambda m: on_instance("77", queue_look)[1].strip(), 20)
+check(stops[:1] == [15], "the same instance with an empty queue is stopped at 15 (%r)" % stops)
+comfy_queue["queue_running"] = [[0, "job-1"]]
+
+old = side / "temp" / "old.png"
+old.write_bytes(b"x")
+os.utime(old, (time.time() - 600, time.time() - 600))
+sm.OUTPUT_DIRS = [str(side / "temp")]
+said = {"start": on_instance("77", sm.VAST_COMFY_STATE)[1].split(),
+        "restart after a node pack": on_instance("77", "R4L_NEW=1; P=%s\n" % sys.executable + sm.VAST_R4L_RESTART)[1].split(),
+        "attention and preview": on_instance("77", sm.vast_attention_settle_script("auto"))[1].split()[-1:],
+        "is up": on_instance("77", sm.VAST_UP_REPORT)[1][:3],
+        "preview check": on_instance("77", sm.VAST_PREVIEW_CHECK)[1].split(),
+        "clean-up": (on_instance("77", sm.package_clean_script())[1].split(), old.is_file())}
+want = {"start": ["ALREADY"], "restart after a node pack": ["R4LBUSY"], "attention and preview": ["QUEUE=1"], "is up": "UP=",
+        "preview check": ["METHOD=none", "QUEUE=1"], "clean-up": (["0"], True)}
+for name in want:
+    check(said[name] == want[name], "on the instance, %s: ComfyUI answers and its job is seen: %r" % (name, said[name]))
+
+sm._gpu["at"] = 0.0
+tried = {}
+for name, ask in (("the tunnel is ready", lambda: sm.comfy_answers(comfy_port)), ("GPU", lambda: sm._gpu_info()["name"]),
+                  ("Generate's choices", lambda: bool(sm.ui_gen_options())), ("Stop", lambda: sm._stop_jobs(["job-1"])),
+                  ("a job", lambda: sm.comfy_request("/prompt", {})["prompt_id"]), ("history", lambda: sm.comfy_request("/history/p")),
+                  ("an image", lambda: sm.comfy_request("/view?filename=a.png", raw=True))):
+    try:
+        tried[name] = ask()
+    except Exception as err:
+        tried[name] = "FAILED: %s" % err
+check(tried["the tunnel is ready"] is True and not any(str(v).startswith("FAILED") for v in tried.values()),
+      "through the tunnel every request of Generate gets an answer: %r" % tried)
+check(("POST", "/api/interrupt", {"prompt_id": "job-1"}) in comfy_asked, "Stop reaches the running job under /api")
+asked_outside = sorted({p for _m, p, _b in comfy_asked if not p.startswith("/api/")})
+check(comfy_asked and not asked_outside, "nothing was asked outside /api: %r" % asked_outside)
+sm.TUNNEL_PORT, sm.OUTPUT_DIRS = kept[1:3]
+for now, before in ((sm._gen, kept[3]), (sm._gpu, kept[4])):
+    now.clear()
+    now.update(before)
+comfy.shutdown()
+
+# and in the source, so that a later change cannot bring an old route back in a place not played above: every address on this
+# machine or the instance with a path has it under /api, and a bare route is only ever given to comfy_request, which adds it
+wrong, addresses = [], 0
+for name in ("smacle.py", "smacle_pages.py", "smacle_kobold.py"):
+    code = (Path(sm.__file__).parent / name).read_text(encoding="utf-8")
+    for m in re.finditer(r"(?:127\.0\.0\.1|localhost):(?:%%?[ds]|\d+|\{[^}]*\})(/[^\s\"'|)]*|%s)", code):
+        addresses += 1
+        if not re.match(r"/api(/|%s)", m.group(1)):
+            wrong.append("%s:%d %s" % (name, code[:m.start()].count("\n") + 1, m.group(0)))
+    for m in re.finditer(r"[\"']/(?:%s)(?=[\"'/?])" % COMFY_ROUTES, code):
+        if not code[:m.start()].endswith("comfy_request("):
+            wrong.append("%s:%d %s" % (name, code[:m.start()].count("\n") + 1, m.group(0)))
+check(addresses >= 12 and not wrong, "no request in the source to a ComfyUI route without /api (%d addresses read): %r" % (addresses, wrong))
 finish()
