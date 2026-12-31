@@ -444,9 +444,11 @@ tally appeared), and the assistant saw the seeds side by side (images under 100 
 31 Dec, with 1.7.1 (RTX PRO 4500 Blackwell, ComfyUI 0.46.0; by the author and by the assistant; the assistant read
 `terminal.txt`): the "is up:" line with the released files, Generate straight to this PC (one with a hires pass), one image
 via the instance ("not found" there afterwards), Stop on a batch of six (ComfyUI's queue empty), KoboldCpp ready, and 1.7.0's
-"Show downloaded models" (one file, marked in use).
+"Show downloaded models" (one file, marked in use). Later that day, by the assistant with the author's permission: the
+automatic stop (on at 720 minutes for the test, off again) counted the instance as idle with ComfyUI answering, not as idle
+while images were being made, and started the idle time again at 0 afterwards.
 
-**Not yet seen on a real instance:** of 1.7.1 the automatic stop reading the queue, "Restart ComfyUI", an attention restart, package mode and ComfyUI 0.50.0 or newer; 1.7.0's delete of a KoboldCpp model; of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
+**Not yet seen on a real instance:** of 1.7.1 an actual automatic stop, "Restart ComfyUI", an attention restart, package mode and ComfyUI 0.50.0 or newer; 1.7.0's delete of a KoboldCpp model; of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
 warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
 of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
 dropped picture of a blind comparison, the ticker's percentage during a blind "Each with its own settings" run; of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete

@@ -24,8 +24,12 @@ SMACLE now asks ComfyUI under `/api` (review item 16b).
   browser; the assistant read `terminal.txt`): the "is up:" line with the released files; Generate with images straight
   to this PC, one with a hires pass; one image "Via the instance", which arrived on the PC and then answered "not found"
   on the instance; Stop on a batch of six, after which ComfyUI's queue was empty; KoboldCpp ready.
-- **Not yet seen:** the automatic stop reading the queue (it was off), "Restart ComfyUI" with 1.7.1, an attention
-  restart, package mode, ComfyUI 0.50.0 or newer.
+- **Seen** (the same day, by the assistant on the author's screen with his permission): the automatic stop reading the
+  queue, switched on at 720 minutes for the test and off again afterwards. With nothing queued the instance counted as
+  idle and ComfyUI had answered; during about three minutes of generating it did not count as idle; afterwards the idle
+  time started again at 0.
+- **Not yet seen:** an actual automatic stop with 1.7.1, "Restart ComfyUI", an attention restart, package mode,
+  ComfyUI 0.50.0 or newer.
 
 ## 1.7.0 - 30 December 2026
 KoboldCpp models can be deleted from the instance, without deleting the whole instance (the author asked for it).
