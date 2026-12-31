@@ -18,11 +18,10 @@ screens in your browser, and brings the results home.
 encoders and CFG values; a model list that downloads from Civitai and Hugging Face to the instance; settings read back
 from an image; and a chat with a language model (KoboldCpp) on the same GPU.
 
-**SMACLE is its own program, by its own author.** It is built to sit behind Stability Matrix's Inference as well (through
-a Stability Matrix package that does not exist yet, see below), but it is not part of Stability Matrix and not an
-official Stability Matrix product. Stability Matrix's developers take part in this repository as collaborators and
-advisers, not as SMACLE's authors. Version 1.0.0 (18 December 2026) was the author's decision and does not mean
-everything is finished: development goes on.
+**SMACLE is an independent project by TheTekknician. It is not made, endorsed or supported by the Stability Matrix
+team.** It is built to sit behind Stability Matrix's Inference as well (through a Stability Matrix package that does not
+exist yet, see below), but it is not part of Stability Matrix. Version 1.0.0 (18 December 2026) was the author's decision
+and does not mean everything is finished: development goes on.
 
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
 
@@ -55,11 +54,10 @@ own: your keys and settings stay on your PC.
   expected to work and have not been tried one by one. Windows 11 is what was tested; Linux is for advanced users.
   The table "What works, and how sure that is" says what was seen on a real instance and what was only tested with a
   simulated one.
-- It started as a way to use Stability Matrix's Inference with a rented GPU. Stability Matrix's developers take part in
-  this repository. For now SMACLE is used on its own screen (SMACLE Generate). Inference can use SMACLE through its
-  package mode (a launcher starts `smacle.py --port <port>`, contract in `docs/DEVELOPER_BRIEF.md`), but the package
-  that does so in Stability Matrix is for its developers to make and does not exist yet. The temporary stand-in that
-  did this until SMACLE 0.97.0 is no longer shipped.
+- It started as a way to use Stability Matrix's Inference with a rented GPU. For now SMACLE is used on its own screen
+  (SMACLE Generate). Inference can use SMACLE through its package mode (a launcher starts `smacle.py --port <port>`,
+  contract in `docs/DEVELOPER_BRIEF.md`), but a Stability Matrix package that does so does not exist yet. The temporary
+  stand-in that did this until SMACLE 0.97.0 is no longer shipped.
 - **Development goes on.** New versions come in small steps (every one is in `CHANGELOG.md`, with what was and was not
   tested), and what is thought of but not decided is kept in the "Parked ideas" of `CLAUDE.md`. SMACLE is at 1.0.0 since
   18 December 2026, the author's decision: from now on the launch contract for a Stability Matrix package does not change
@@ -154,8 +152,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   if you tick **Include the prompt**. SMACLE sends nothing. Started with `smacle-tnet.bat`, there is also a **Tweakers
   post** button, in that forum's codes.
 
-**Stability Matrix's Inference** (package mode; a Stability Matrix package that starts it is for Stability Matrix's
-developers to make, until then there is no ready-made route in this repository): you start the instance in
+**Stability Matrix's Inference** (package mode; a Stability Matrix package that starts it does not exist yet, so there
+is no ready-made route in this repository): you start the instance in
 SMACLE's main screen, then a launcher starts `smacle.py --port <port>`; SMACLE finds the running instance, opens the tunnel and
 waits for ComfyUI, and Inference works with the ComfyUI on the instance. In the
 launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]`), with a cost line at the bottom.
@@ -274,11 +272,10 @@ exists yet; it was only seen through the stand-in that was removed in 0.98.0); t
   Stability Matrix's Inference uploads stay on the instance (`docs/DEVELOPER_BRIEF.md`, B13). If it matters to you, look
   at the instance's folders yourself.
 
-## For the developers: where to start
+## For developers: where to start
 
-**You are collaborators and advisers, and changes are welcome** (the author, 15 November 2026). SMACLE stays its
-own program with its own author; contributions are welcome all the same. Everything in this repository is
-meant to be picked up without asking the author first; he can be asked, but nothing should wait for him.
+**Changes are welcome** (the author, 15 November 2026). SMACLE stays its own program with its own author.
+Everything in this repository is meant to be picked up without asking the author first; he can be asked, but nothing should wait for him.
 
 - Patches and minor versions (anything that is not a new MAJOR version): go ahead. New `VERSION`, a changelog entry
   saying what was and was not tested, the tests green, and the tag `<version>` (see "Layout and conventions").

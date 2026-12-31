@@ -8,7 +8,7 @@ the state on 26 December 2026, and the mistakes not to repeat. Details: `docs/DE
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; until 11 November 2026 it stood for "Stability Matrix Cloud Edition", which read as an official Stability Matrix product) lets a Windows user drive a ComfyUI on a rented Vast.ai GPU through a
 private SSH tunnel: from its own screen (SMACLE Generate) or from Stability Matrix's Inference. The aim is a real
-Stability Matrix package (C#), made by Stability Matrix's developers; package mode is the launch contract for it.
+Stability Matrix package (C#), which does not exist yet; package mode is the launch contract for it.
 **One kind of instance: Vast.ai's own ComfyUI template (image `vastai/comfy`).** The Stability Matrix image with an
 SSH server is gone since 0.65.0 and is never used again (the author, 21 Nov 2026: the template on the rented machine
 and Stability Matrix on the user's own PC, which is to recognise SMACLE as `IsInferenceCompatible`, make it
@@ -24,8 +24,8 @@ unnecessary). Do not build anything for it or assume it.
   `docs/DEVELOPER_BRIEF.md`): instance, ComfyUI, tunnel, then ComfyUI's ready line. No `main.py` swap.
 - No stand-in since 0.98.0: `smacle_sm.py` and `smacle_sm_main.py` (a thin layer over package mode that swapped `main.py` inside
   Stability Matrix and mirrored model files; last version 0.16.1) were removed before the repository went public (the
-  author, 12 Dec 2026); they are in the git history up to 0.97.0. A real Stability Matrix package is for Stability
-  Matrix's developers to make; until then this repository has no route into Inference.
+  author, 12 Dec 2026); they are in the git history up to 0.97.0. A real Stability Matrix package
+  does not exist yet; until it does this repository has no route into Inference.
 - Keys, tokens and settings: `%USERPROFILE%\.smacle\` (outside the repository). Log: `terminal.txt` next to the script.
 
 ## Rules that do not bend
@@ -151,8 +151,9 @@ break it unnoticed. Those named tests are not written yet.
   5. Before every tag the author releases, a read-only read-through: the documents against each other, against the
      code and against the sources; before 1.0.0 a complete one.
 - **The developers work without the author** (the author, 15 November 2026). Whatever is pushed must be usable by
-  the Stability Matrix developers (collaborators on the repository) without asking him: complete documents, no
-  knowledge that lives only in a conversation. They are encouraged to change things; patches and minor versions are
+  the Stability Matrix developers without asking him (they are invited to the repository; SMACLE is not made, endorsed
+  or supported by their team): complete documents, no knowledge that lives only in a conversation. They are encouraged
+  to change things; patches and minor versions are
   theirs to make, a new MAJOR version is the author's. SMACLE and Stability Matrix must stay independent: never
   require a matching release of the other; the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") is the
   only shared surface and does not change within a MAJOR version.

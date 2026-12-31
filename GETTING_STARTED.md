@@ -140,9 +140,9 @@ What you type in the chat is not written to SMACLE's log.
 SMACLE can run in package mode (`python smacle.py --port <port>`, with `smacle_pages.py` and `smacle_kobold.py` in the same folder; the launch contract is in
 `docs/DEVELOPER_BRIEF.md`, "Package mode"): it finds the running instance, opens the tunnel, waits for ComfyUI and
 prints ComfyUI's ready line, which is what a launcher waits for; Inference then connects to the port like to any
-running ComfyUI. A Stability Matrix package that starts it is for Stability Matrix's developers to make; it has not
-been seen working yet. Until it exists, this repository has no ready-made way to use Inference with SMACLE: the
-stand-in that did this until SMACLE 0.97.0 (it swapped ComfyUI's `main.py` inside Stability Matrix) is no longer
+running ComfyUI. A Stability Matrix package that starts it does not exist yet, and package mode has not
+been seen working with a real launcher. Until such a package exists, this repository has no ready-made way to use
+Inference with SMACLE: the stand-in that did this until SMACLE 0.97.0 (it swapped ComfyUI's `main.py` inside Stability Matrix) is no longer
 shipped, and its files are in the git history. If you still have it from an earlier copy, it keeps working with
 that copy, but it is not kept up with newer versions of SMACLE.
 
