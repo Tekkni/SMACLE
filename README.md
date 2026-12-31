@@ -127,7 +127,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   encoder and VAE), two to six text encoders, or both crossed (up to 4 x 4), over up to six prompts (yours, ten
   ready-made test prompts, and your own), up to four seeds and, if you like, CFG in steps; at most 200 images, with the
   number shown before you start. **Settings per type**, in the type's own block (yours for that checkpoint or type, else
-  SMACLE's starting settings), or Generate's for every type with one button. Drop a picture on the page to use its prompt and settings; the ticker with
+  SMACLE's starting settings), or Generate's for every type with one button. The page has its own size, seed, LoRAs,
+  upscaler and hires fix; a button copies Generate's, and nothing follows by itself. Drop a picture on the page to use its prompt and settings; the ticker with
   speed and time left stands under the results. Blind by default (A, B, C… in a random order until you ask), with a pick per row and their tally, and
   afterwards per column what was sent. A full-size view where the arrow keys go through the images, F picks, and a click
   puts a numbered red ring around what looks off (several per image, each with an optional word why, listed under the
@@ -227,6 +228,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Comparison page: sampler, scheduler, steps, CFG and CLIP skip per type, CFG in steps per type, a drop zone, one-time hints (1.5.0) | in part, 27 December (per-type runs, CFG in steps, the negative prompt off); Save for this type and the rest only simulated |
 | Comparison page: zoom and drag in the full-size view, "Show the names anyway" after Stop (1.6.0) | yes, 27 December |
 | Comparison page: seeds side by side with one prompt, zoom reset on clicking another image (1.6.0) | side by side: yes, 27 December; the reset: not yet |
+| Comparison page with settings of its own: size, seed, LoRAs, upscaler, hires fix; the size per type said on the page (1.8.0) | not yet: only with a simulated instance |
 | "Discord post" and "Tweakers post" under an image (1.2.0) | seen on 26 December 2026, both posts pasted into the real Discord and Tweakers (one checkpoint, no LoRAs) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |

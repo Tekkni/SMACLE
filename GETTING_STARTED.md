@@ -62,7 +62,9 @@ instances with their cost per hour; **Start** and **Stop** are there too.
    choose its text encoder and VAE, and to see its own sampler, scheduler, steps, CFG and CLIP skip: they are filled in
    beforehand, what stands there is what is sent, and each type can have CFG in steps. **Give every type Generate's
    settings** makes them all alike. Under **2. Prompts** use yours, SMACLE's **test prompts** (each testing one thing
-   such as colours or counting) or your own, one per line. Under **3. Settings** choose the number of seeds. The page
+   such as colours or counting) or your own, one per line. Under **3. Settings** choose the size, the seed and the number
+   of seeds; LoRAs, upscaler and hires fix are folded under it. These are this page's own: **Copy Generate's settings and
+   prompts** at the top takes them over, and nothing changes here by itself. The page
    shows how many images that makes; press **Start**.
    Have a picture whose prompt and settings you want to test? Drop it anywhere on this page.
    It is blind: click the best image in each

@@ -7,6 +7,27 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.8.0 - 31 December 2026
+The comparison page has settings of its own (the author: SMACLE Generate is the engine, not the source). He could not
+get 832 x 1216 there: a size saved for a type gave only its number of pixels, in the shape of Generate's 1024 x 1024,
+so 1008 x 1008 was made, and nothing on the page said what came out.
+- New on the comparison page: size, Scale, first seed, LoRAs, upscaler and hires fix; for text encoders also the
+  checkpoint, encoder type, VAE and sampler settings. SMACLE keeps them on this PC, never a prompt. The upscaler and
+  hires fix start off each time, as in Generate.
+- New: "Copy Generate's settings and prompts".
+- Changed: nothing on the page follows Generate by itself any more. The two prompt boxes are still filled once when the
+  page opens. Where the images go and what is saved inside them stays Generate's, and the page says which.
+- Changed: each type's block says the size that is sent, with a button to give the page a saved size.
+- Changed: a saved size within 10% of the page's number of pixels leaves the page's size alone. With 1024 x 1024 saved
+  for a type and 832 x 1216 on the page, 1.7.1 made 848 x 1232; this makes 832 x 1216. So a set-up with saved sizes can
+  give a slightly different size than before. A clearly different saved size (512 x 512, say) still counts, and the
+  page's Scale does not count for it.
+- Known: the seed of a dropped picture is rounded when it is above about 9 million billion, as before (seen in the
+  tests, not on a real picture); SMACLE's own random seeds stay below that. With two comparison pages open, the last
+  change is the one kept (read in the code, not tried).
+- Tested with a simulated instance only, the pages also in a real browser there. 1297 checks in the whole suite.
+- **Not yet seen** on a real instance.
+
 ## 1.7.1 - 31 December 2026
 SMACLE now asks ComfyUI under `/api` (review item 16b).
 - Changed: every request to ComfyUI, through the tunnel and in the commands on the instance, uses the `/api` form of

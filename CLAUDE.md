@@ -188,7 +188,7 @@ break it unnoticed. Those named tests are not written yet.
 
 ## State on 31 December 2026
 
-SMACLE 1.7.1 (1.7.1, 31 Dec: every request to ComfyUI goes to its `/api` routes, seen in part the same day (see below);
+SMACLE 1.8.0 (1.8.0, 31 Dec: the comparison page has settings of its own, not yet seen on a real instance; 1.7.1, 31 Dec: every request to ComfyUI goes to its `/api` routes, seen in part the same day (see below);
 1.7.0, 30 Dec: the KoboldCpp card lists the downloaded models on the instance and deletes the ones the user
 chooses, not yet seen on a real instance; 1.6.0, 27 Dec: zoom and drag in the comparison's full-size view, "Show the names anyway" after Stop, seeds side by side with one prompt, and a fix for Generate's quality prompts that stood twice; 1.5.0, 27 Dec: on the comparison page the settings and CFG in steps are per type, a drop zone and one-time hints; 1.4.0, 27 Dec: the comparison page: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", and fixes for the speed line, the ticker and Stop; 1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type, CFG in steps, a dropped picture and the ticker; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
 Generate, a text to copy; 1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
@@ -255,13 +255,18 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   times row axes (`_compare_axes`, `_compare_job`): a new axis is one more entry there. `_compare_plan` works out what
   will be made; the page shows it before Start and `ui_gen_compare` runs it again to send. SMACLE looks up each
   checkpoint's type itself, so a type's encoder and VAE only reach that type; a missing part gives N/A, the rest runs.
-  "Each with its own settings" (mode "best"): settings saved for the model, else for the type, else `BASE_PRESETS`, else Generate's; size is
-  Generate's unless a size was saved. "Same for all": Generate's. Quality tags per type stand in visible boxes, empty
-  until ticked (rule 5: only what is in the boxes is added). Stop removes only that comparison's jobs. The prompts come
-  from an open Generate tab (BroadcastChannel, same origin) or from what Generate remembers; no new storage.
+  Without settings in the request (mode "best"): saved for the model, else for the type, else `BASE_PRESETS`, else the
+  page's. Quality tags per type stand in visible boxes, empty until ticked (rule 5: only what is in the boxes is added).
+  Stop removes only that comparison's jobs.
+  **Since 1.8.0** (the author, 31 Dec: Generate is the engine, not the source; simulated only) the page has its own size,
+  Scale, seed, LoRAs, upscaler, hires fix and, for text encoders, checkpoint, encoder type, VAE and sampler settings,
+  kept in the settings file under `compare_page` (`COMPARE_KEEPS`, each field checked, never a prompt; the seed as text).
+  Nothing follows a Generate tab after the page has loaded; "Copy Generate's settings and prompts" takes it over on a
+  click, and the prompt boxes are filled once at load. Where images go and what is inside stays Generate's
+  (`COMPARE_ENGINE`). A saved size within 10% of the page's pixels (`COMPARE_SAME_PIXELS`) leaves the page's size alone;
+  each type block says the size sent (`_type_sizes`).
   A PNG dropped on the page fills prompts, settings and LoRAs, never checkpoint, text encoder or VAE
-  (`gen-compare-import`); while the page's flag `fromImage` is set nothing from Generate changes them, until "Take
-  Generate's prompts and settings again". A picture of a still blind comparison gives only what its row shares
+  (`gen-compare-import`). A picture of a still blind comparison gives only what its row shares
   (`_hidden_picture`, `_compare_shared`). The ticker is a copy of Generate's (`tests/test_xyz.py` keeps the copies
   the same). Seen in part on 27 Dec (see below).
   Blind by default; a pick per row, tallied (per
@@ -448,7 +453,7 @@ via the instance ("not found" there afterwards), Stop on a batch of six (ComfyUI
 automatic stop (on at 720 minutes for the test, off again) counted the instance as idle with ComfyUI answering, not as idle
 while images were being made, and started the idle time again at 0 afterwards.
 
-**Not yet seen on a real instance:** of 1.7.1 an actual automatic stop, "Restart ComfyUI", an attention restart, package mode and ComfyUI 0.50.0 or newer; 1.7.0's delete of a KoboldCpp model; of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
+**Not yet seen on a real instance:** 1.8.0 (the comparison page's own settings, the copy button, the size per type); of 1.7.1 an actual automatic stop, "Restart ComfyUI", an attention restart, package mode and ComfyUI 0.50.0 or newer; 1.7.0's delete of a KoboldCpp model; of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
 warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
 of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
 dropped picture of a blind comparison, the ticker's percentage during a blind "Each with its own settings" run; of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
@@ -509,7 +514,8 @@ image route removed, one lasting SSH connection, two security read-throughs with
   and an old "elapsed" time on the ticker at a start.
 - Known, older, not fixed (read in the code by the coding assistant for 1.4.0, not tried): with "Each with its own
   settings" a checkpoint whose saved size differs by a few pixels shows its own shape in the full-size view of a blind
-  comparison (the grid and the saved sheet hide it). Fixing it changes how mark positions are calculated.
+  comparison (the grid and the saved sheet hide it). Fixing it changes how mark positions are calculated. Since 1.8.0 a saved size within 10% no longer
+  changes the size, so this needs a clearly different saved size.
 - KoboldCpp delete (1.7.0, read by the coding assistant, not seen): two SMACLE windows can delete a model just as the
   other starts it (that start fails); a delete over 100 s may still finish afterwards; `dl.pid` and `kobold.pid` are
   trusted as numbers, so after an instance restart another program with that number would block deletes and be ended by
