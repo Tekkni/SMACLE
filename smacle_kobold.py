@@ -44,6 +44,7 @@ KOBOLD_BIN_URL = "https://github.com/LostRuins/koboldcpp/releases/download/v%s/k
 KOBOLD_BIN_SIZE = 668218528
 KOBOLD_BIN_SHA256 = "13c5fc9bb3b389a1b6faf390a08c8c6eb7447e161b02b00161919dbfebdd654d"
 KOBOLD_BIN_MARK = KOBOLD_BIN + ".sha256"  # holds the SHA256 once the program was checked; without it there is none
+MODELS_DIR = KOBOLD_DIR + "/models"
 KOBOLD_PORT = 5001                       # on the instance and on this PC
 KOBOLD_LOG = KOBOLD_DIR + "/kobold.log"
 KOBOLD_PID = KOBOLD_DIR + "/kobold.pid"
@@ -54,6 +55,7 @@ RUN_MARK = KOBOLD_BIN + " --model"       # how a running KoboldCpp looks in the 
 SPACE_MARGIN = 2 * 10**9                 # never fill the disk to the last byte (ComfyUI writes there too)
 POLL = 4                                 # seconds between looks at the instance while starting
 LOAD_LIMIT = 1800                        # seconds for loading a model before SMACLE gives up
+DELETE_LIMIT = 100                       # seconds for deleting one file (a big one can take a moment on a slow disk)
 TUNNEL_WAIT = 30                         # looks through a new tunnel, a second apart, before SMACLE gives up
 ACTIVE_WINDOW = 120                      # a generation request this recent counts as a chat going on (auto-stop)
 CONTEXT_SIZES = (2048, 4096, 8192, 12288, 16384, 32768)
@@ -95,6 +97,7 @@ _lock = threading.RLock()
 BUSY = ("checking", "downloading", "loading", "tunnel")
 _st = {"run": 0, "phase": "idle", "text": "", "instance": None, "label": None, "file": None, "ctx": DEFAULT_CONTEXT,
        "bin": None, "mod": None, "log": "", "proc": None}
+_deleting = set()                         # 1.7.0: instances on which a model is being deleted (guarded by _lock)
 
 
 def attach(smacle_globals):
@@ -427,6 +430,87 @@ def stop_cmd():
             'pkill -f %s 2>/dev/null; sleep 2; pkill -9 -f %s 2>/dev/null; rm -f %s %s; %s; echo KB_STOPPED'
             % (_q(DL_PID), _q(KOBOLD_PID), _S["_not_self"](RUN_MARK), _S["_not_self"](RUN_MARK), _q(KOBOLD_PID),
                _q(DL_PID), story_clear_cmd()))
+
+
+# ---- 1.7.0: the models on the instance: looking and deleting ----
+# Only files directly inside MODELS_DIR whose name a download of SMACLE's could have given them (the same check, plus
+# .part for an unfinished one) are listed by name and can be deleted; anything else there is only counted. Both
+# commands run in the bash of the lasting SSH connection.
+def _model_name_ok(name):
+    if not isinstance(name, str):
+        return False
+    base = name[:-5] if name.endswith(".part") else name
+    return bool(_NAME_OK.fullmatch(base)) and _S["_safe_filename"](base, fallback="") == base
+
+
+def _in_use_sh():
+    """Shell lines that set DL (1: a download runs, also one another SMACLE window started), RC (pgrep's answer: 0
+    found, 1 none, anything else: not known) and R (the command lines of every running KoboldCpp, on one line)."""
+    return ('LC_ALL=C; D=%s; DL=0; P=$(cat %s 2>/dev/null); if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then DL=1; fi; '
+            'R=$(pgrep -af %s 2>/dev/null); RC=$?; R="${R//$\'\\n\'/ } "; '
+            'used() { case "$R" in *[/\\ =]"$1 "*) return 0;; esac; return 1; }'
+            % (_q(MODELS_DIR), _q(DL_PID), _S["_not_self"](RUN_MARK)))
+
+
+def _list_sh():
+    """Shell lines (after _in_use_sh) that answer KB_F=<size> <run or -> <name> per model file, KB_OTHER=<number of
+    other things in the folder; their names are not sent>, and KB_END last, so a cut-off answer is noticed."""
+    return ('O=0; if [ -d "$D" ] && ! { [ -r "$D" ] && [ -x "$D" ]; }; then echo KB_DIR=unreadable; fi; '
+            'for f in "$D"/* "$D"/.[!.]* "$D"/..?*; do [ -e "$f" ] || [ -L "$f" ] || continue; n="${f##*/}"; '
+            'if [ -f "$f" ] && [ ! -L "$f" ] && [[ "$n" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}\\.gguf(\\.part)?$ ]]; then '
+            'u=-; if used "$n"; then u=run; fi; echo "KB_F=$(stat -c %s "$f" 2>/dev/null || echo -) $u $n"; '
+            'else O=$((O+1)); fi; done; echo "KB_DL=$DL"; echo "KB_OTHER=$O"; '
+            'echo "KB_FREE=$(df -PB1 /workspace 2>/dev/null | awk \'NR==2{print $4}\')"; echo KB_END')
+
+
+def models_cmd():
+    return "%s; %s" % (_in_use_sh(), _list_sh())
+
+
+def delete_cmd(name):
+    """Looks whether the file is in use and deletes it, in one command, so nothing can change in between; answers
+    KB_DEL=<word> after looking whether the file is really gone, then the list as models_cmd() does."""
+    if not _model_name_ok(name):                       # ui_delete checked this already; a command is never built without
+        raise _S["UiError"]("SMACLE does not delete a file with that name.")
+    return ('%s; N=%s; F="$D/$N"; '
+            'if [ "$DL" = 1 ]; then echo KB_DEL=download; '
+            'elif [ "$RC" -gt 1 ]; then echo KB_DEL=unknown; '
+            'elif used "$N"; then echo KB_DEL=running; '
+            'elif [ -L "$F" ] || { [ -e "$F" ] && [ ! -f "$F" ]; }; then echo KB_DEL=notfile; '
+            'elif [ ! -d "$D" ] || [ ! -e "$F" ]; then echo KB_DEL=missing; '
+            'else S=$(stat -c %%s "$F" 2>/dev/null); rm -f -- "$F" > /dev/null 2>&1 < /dev/null; '
+            'if [ -e "$F" ]; then echo KB_DEL=failed; else echo "KB_DELSIZE=$S"; echo KB_DEL=gone; fi; fi; %s'
+            % (_in_use_sh(), _q(name), _list_sh()))
+
+
+def parse_models(out):
+    """The list of models_cmd() / delete_cmd(), or None when the answer is not complete. What the instance says is
+    data: a name that is not one of SMACLE's own kind is counted with the others, never passed on."""
+    files, other, odd, free, dl, end = [], None, 0, None, False, False
+    for line in (out or "").splitlines():
+        key, _, value = line.strip().partition("=")
+        if key == "KB_F":
+            size, _, rest = value.partition(" ")
+            use, _, name = rest.partition(" ")
+            if _model_name_ok(name):
+                files.append({"name": name, "size": int(size) if re.fullmatch(r"[0-9]{1,18}", size) else None,
+                              "part": name.endswith(".part"), "in_use": use == "run"})
+            else:
+                odd += 1
+        elif key == "KB_DIR":
+            return None
+        elif key == "KB_DL":
+            dl = value == "1"
+        elif key == "KB_OTHER" and re.fullmatch(r"[0-9]{1,9}", value):
+            other = int(value)
+        elif key == "KB_FREE" and re.fullmatch(r"[0-9]{1,18}", value):
+            free = int(value)
+        elif key == "KB_END":
+            end = True
+    if not end or other is None:
+        return None
+    files.sort(key=lambda f: f["name"].lower())
+    return {"files": files, "other": other + odd, "free": free, "downloading": dl}
 
 
 def tail_cmd(path, lines=40):
@@ -766,6 +850,9 @@ def ui_start(body):
     if old is not None and str(old) != iid:
         close_tunnel()                    # one KoboldCpp tunnel at a time (one port on this PC)
     with _lock:
+        if iid in _deleting:              # 1.7.0: a start must not count on a file that is just being deleted
+            raise _S["UiError"]("SMACLE is deleting a model on instance %s right now. Press Start KoboldCpp again when "
+                                "that is done." % iid)
         _st["run"] += 1
         run = _st["run"]
         _st.update(phase="checking", text="Starting…", instance=iid, label=model["label"], file=model["file"],
@@ -811,6 +898,91 @@ def ui_forget(body):
     return "The link was forgotten on this PC."
 
 
+def _size(n):
+    """A file size as the card shows it (kbSize in the section's script does the same)."""
+    if n is None:
+        return "size unknown"
+    return "%.1f MB" % (n / 1e6) if n < 1e8 else "%.*f GB" % (1 if n >= 1e10 else 2, n / 1e9)
+
+
+def _with_links(iid, found):
+    """The list for the screen; "link": this PC still has the link a next Start needs to download the file again."""
+    known = {p["file"] for p in PRESETS} | {e["file"] for e in saved_links()}
+    for f in found["files"]:
+        f["link"] = (f["name"][:-5] if f["part"] else f["name"]) in known
+    return dict(found, instance=iid)
+
+
+def _no_answer(code):
+    return "no answer in time" if code == 124 else "code %s" % code
+
+
+def _not_now(why):
+    """A delete refused on this PC: the instance was not asked, so the list on the screen may stay ("same")."""
+    return {"ok": False, "said": why, "list": None, "same": True}
+
+
+def ui_models(body):
+    """1.7.0: the models on the chosen instance, looked at only when the user asks."""
+    iid = str(body.get("id") or "").strip()
+    if not re.fullmatch(r"[0-9]{1,20}", iid):
+        raise _S["UiError"]("Choose a running instance first.")
+    code, out = _remote(iid, models_cmd())
+    found = parse_models(out)
+    if found is None:
+        raise _S["UiError"]("The list of models on instance %s could not be read (%s). Try again in a moment."
+                            % (iid, _no_answer(code)))
+    return _with_links(iid, found)
+
+
+def ui_delete(body):
+    """1.7.0: delete one model file on the instance, on the user's click only. "Deleted" is said only when the instance
+    looked and the file was gone. Answers {"ok", "said", "list", "same"}; no usable answer is an error that says so."""
+    iid, name = str(body.get("id") or "").strip(), body.get("name")
+    if not re.fullmatch(r"[0-9]{1,20}", iid):
+        raise _S["UiError"]("Choose a running instance first.")
+    if not _model_name_ok(name):
+        raise _S["UiError"]("SMACLE does not delete a file with that name.")
+    with _lock:
+        if iid in _deleting:
+            return _not_now("SMACLE is already deleting a model on instance %s. Wait until that is done." % iid)
+        if _st["phase"] in BUSY and str(_st["instance"]) == iid:
+            return _not_now("%s was not deleted: KoboldCpp is being started on instance %s. Wait until it is ready, or "
+                            "press Stop KoboldCpp first." % (name, iid))
+        _deleting.add(iid)
+    try:
+        code, out = _remote(iid, delete_cmd(name), timeout=DELETE_LIMIT)
+    finally:
+        with _lock:
+            _deleting.discard(iid)
+    answers = re.findall(r"^KB_DEL=([a-z]+)\s*$", out or "", re.M)
+    answer = answers[0] if len(answers) == 1 else ""
+    size = re.search(r"^KB_DELSIZE=([0-9]{1,18})\s*$", out or "", re.M)
+    said = {
+        "gone": "Deleted %s (%s) from instance %s." % (name, _size(int(size.group(1)) if size else None), iid),
+        "missing": "%s is not on instance %s (any more), so there was nothing to delete." % (name, iid),
+        "running": "%s was not deleted: the KoboldCpp that runs on instance %s uses it. Press Stop KoboldCpp first, then "
+                   "delete it." % (name, iid),
+        "download": "%s was not deleted: a download for KoboldCpp is still running on instance %s. Wait until it is done, "
+                    "or press Stop KoboldCpp first." % (name, iid),
+        "unknown": "%s was not deleted: SMACLE could not check on instance %s whether KoboldCpp uses it." % (name, iid),
+        "notfile": "%s was not deleted: on instance %s it is a folder or a link, not a file SMACLE downloaded." % (name, iid),
+        "failed": "%s could not be deleted: it is still on instance %s." % (name, iid),
+    }.get(answer)
+    if said is None:
+        _say("deleting %s on instance %s: not confirmed (%s)." % (name, iid, _no_answer(code)))
+        raise _S["UiError"]("Instance %s did not confirm that %s was deleted (%s). It may be gone or still be there. "
+                            "Press Show downloaded models to look." % (iid, name, _no_answer(code)))
+    _say(said[0].lower() + said[1:] if answer == "gone" else said)
+    if answer == "gone":
+        with _lock:                       # "Its files stay there for a next start" is no longer true
+            if _st["phase"] == "idle" and str(_st["instance"]) == iid:
+                _st["text"] = ""
+    found = parse_models(out)
+    return {"ok": answer == "gone", "said": said, "list": _with_links(iid, found) if found else None,
+            "same": False}
+
+
 def ui_state(_body=None):
     with _lock:
         proc = _st["proc"]
@@ -831,6 +1003,8 @@ ACTIONS = {
     "kobold-state": ui_state,
     "kobold-forget": ui_forget,
     "kobold-story": ui_story,
+    "kobold-models": ui_models,
+    "kobold-delete": ui_delete,
 }
 
 
@@ -841,7 +1015,7 @@ PAGE_HTML = r"""
   <p class="muted" style="margin:0 0 10px">Runs KoboldCpp on a running instance, next to ComfyUI, and opens its chat page
     (KoboldAI Lite) on this PC through a private tunnel. The first start downloads KoboldCpp and the model to the
     instance; that can take a while. KoboldCpp and ComfyUI share the GPU's memory.</p>
-  <div class="row"><span style="min-width:110px">Instance</span><select id="kb-inst" class="grow" onchange="kbPicked = true"></select></div>
+  <div class="row"><span style="min-width:110px">Instance</span><select id="kb-inst" class="grow" onchange="kbPicked = true" oninput="kbFilesCheck()"></select></div>
   <div class="row" style="margin-top:6px"><span style="min-width:110px">Model</span><div class="row grow" style="min-width:0">
     <select id="kb-model" style="flex:1 1 140px; min-width:0" onchange="kbOwnRow()"></select>
     <button id="kb-forget" style="display:none" onclick="kbForget()" title="Remove this saved link from the list on this PC">Forget this link</button>
@@ -868,6 +1042,10 @@ PAGE_HTML = r"""
   </div>
   <div id="kb-status" style="margin-top:8px"></div>
   <div id="kb-bars"></div>
+  <div class="row" style="margin-top:12px"><button id="kb-look" onclick="kbLook()">Show downloaded models</button>
+    <span class="muted">See which language models are on this instance and how big they are, and delete the ones you no
+    longer need.</span></div>
+  <div id="kb-files"></div>
   <pre id="kb-log" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
 </section>
 <script>
@@ -930,7 +1108,8 @@ async function kbStory(use) {
 async function kbForget() {
   const v = document.getElementById("kb-model").value;
   if (!v.startsWith("saved:")) return;
-  if (!confirm("Forget this saved link on this PC? Files already downloaded to an instance stay there.")) return;
+  if (!confirm("Forget this saved link on this PC? Files already downloaded to an instance stay there; " +
+               "Show downloaded models lets you delete those.")) return;
   try { await act("kobold-forget", { url: v.slice(6) }); } catch (e) { /* act() said why */ }
   document.getElementById("kb-model").selectedIndex = 0;
   kbSavedSig = null;
@@ -950,6 +1129,77 @@ function kbInstances(rows) {
 function kbFollow() {
   const s = document.getElementById("kb-inst"), used = kbS && kbS.instance ? String(kbS.instance) : "";
   if (s && !kbPicked && used && Array.from(s.options).some(o => o.value === used)) s.value = used;
+  kbFilesCheck();
+}
+// 1.7.0: the models on the chosen instance, looked at on a click only (and by the instance itself after a delete).
+// What the instance says goes into the page as text, never as HTML.
+let kbFiles = null, kbFilesAsk = 0, kbFilesBusy = false;
+function kbSize(n) { return n === null || n === undefined ? "size unknown" : n < 1e8 ? (n / 1e6).toFixed(1) + " MB" : kbGb(n); }
+function kbFilesCheck() {
+  // another instance is chosen: its list is not this one
+  if (kbFiles && document.getElementById("kb-inst").value !== kbFiles.instance) { kbFiles = null; kbFilesDraw(); }
+}
+function kbFilesDraw(note) {
+  const box = document.getElementById("kb-files"), l = kbFiles;
+  const add = (to, tag, text, cls) => { const e = document.createElement(tag); e.textContent = text || "";
+    if (cls) e.className = cls; to.appendChild(e); return e; };
+  box.textContent = "";
+  document.getElementById("kb-look").disabled = kbFilesBusy;
+  if (note) add(box, "div", note).style.marginTop = "6px";
+  if (!l) return;
+  const free = l.free === null ? "The free disk space could not be read." : "Free disk space there: " + kbSize(l.free) + ".";
+  const total = l.files.reduce((n, f) => n + (f.size || 0), 0);
+  add(box, "div", (l.files.length ? "On instance " + l.instance + " at " + l.at + ": " + l.files.length +
+    (l.files.length === 1 ? " file, " : " files, ") + kbSize(total) + ". " :
+    "No downloaded models on instance " + l.instance + " (looked at " + l.at + "). ") + free, "muted").style.marginTop = "6px";
+  if (l.downloading) add(box, "div", "A download is running there. Until it is done or stopped nothing can be deleted; look again then.", "warn");
+  for (const f of l.files) {
+    const row = add(box, "div", "", "row"); row.style.marginTop = "6px";
+    const text = add(row, "span", "", "grow"); text.style.overflowWrap = "anywhere"; text.style.minWidth = "0";
+    add(text, "span", f.name);
+    add(text, "span", " " + kbSize(f.size) + (f.part ? ", unfinished download" : "") +
+      (f.in_use ? ", in use: press Stop KoboldCpp, then look again" : ""), "muted");
+    const b = add(row, "button", "Delete on instance", "danger");
+    b.disabled = kbFilesBusy || f.in_use || l.downloading;
+    b.onclick = () => kbDelete(f);
+  }
+  if (l.other) add(box, "div", (l.other === 1 ? "There is 1 other item" : "There are " + l.other + " other items") +
+    " in this folder (/workspace/kobold/models) with a name SMACLE does not use for its downloads, or not an ordinary " +
+    "file. SMACLE leaves " + (l.other === 1 ? "it" : "them") + " alone.", "muted");
+  if (l.files.length) add(box, "div", "The KoboldCpp program itself is not in this list and stays.", "muted");
+}
+function kbFilesSet(list) {
+  if (list) list.at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  kbFiles = list && document.getElementById("kb-inst").value === list.instance ? list : null;
+}
+async function kbLook() {
+  const id = document.getElementById("kb-inst").value;
+  if (!id) { say("Choose a running instance first.", "bad"); return; }
+  if (kbFilesBusy) return;
+  const ask = ++kbFilesAsk;
+  kbFiles = null; kbFilesBusy = true; kbFilesDraw("Looking at instance " + id + "…");
+  let list = null, note = "";
+  try { list = await act("kobold-models", { id }); } catch (e) { note = e.message; }
+  if (ask !== kbFilesAsk) return;
+  kbFilesBusy = false; kbFilesSet(list); kbFilesDraw(note);
+}
+async function kbDelete(f) {
+  if (kbFilesBusy || !kbFiles) return;
+  const id = kbFiles.instance;
+  if (!confirm("Delete " + f.name + " (" + kbSize(f.size) + (f.part ? ", unfinished download" : "") + ") from instance " + id +
+      "?\n\nThis cannot be undone. " + (f.part ? "The next Start with this model begins its download again from zero."
+        : "The next Start with this model downloads it again.") +
+      (f.link ? "" : " SMACLE has no saved link for it on this PC, so for that you need its link."))) return;
+  const ask = ++kbFilesAsk;
+  kbFilesBusy = true; kbFilesDraw("Deleting " + f.name + " on instance " + id + "…");
+  let r = null, note = "";
+  try { r = await act("kobold-delete", { id, name: f.name }); note = r.said; say(note, r.ok ? "ok" : "bad"); }
+  catch (e) { note = e.message; }              // what is there now is not known, so the old list goes
+  if (ask !== kbFilesAsk) return;
+  kbFilesBusy = false;
+  if (!r || !r.same) kbFilesSet(r && r.list);
+  kbFilesDraw(note);                           // stays in the card; the message at the top goes away after a while
+  kbPoll();
 }
 const _kbRenderInstances = renderInstances;
 renderInstances = function (rows, t) { _kbRenderInstances(rows, t); try { kbInstances(rows); } catch (e) {} };

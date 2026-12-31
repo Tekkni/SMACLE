@@ -129,8 +129,9 @@ this on a real instance is in the table in `README.md`.
 4. Press **Start KoboldCpp**. The first start downloads KoboldCpp (one fixed version, checked by its fingerprint) and
    the model; a large model takes a while. When the card says it is ready, press **Open KoboldAI Lite**. In a wide window
    (at least 1700 pixels) SMACLE Generate shows the chat in a column on the right.
-5. When you are done, press **Stop KoboldCpp**. The files stay on the instance for a next start; SMACLE has no button yet to
-   delete a downloaded KoboldCpp model, and a deleted instance takes everything with it. Remember that an instance you leave running keeps costing money.
+5. When you are done, press **Stop KoboldCpp**. The files stay on the instance for a next start, and a deleted instance takes
+   everything with it. To free disk space without deleting the instance, press **Show downloaded models** and then
+   **Delete on instance** next to a model; a next Start with that model downloads it again. Remember that an instance you leave running keeps costing money.
 
 What you type in the chat is not written to SMACLE's log.
 

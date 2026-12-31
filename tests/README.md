@@ -49,7 +49,8 @@ of the console, which files are brought home, and the SSH address.
 
 `test_kobold.py` (1.0.0) plays the KoboldCpp part against a simulated instance (a local bash with a fake `curl`): the command lines
 (`--host 127.0.0.1`, `--quiet`, never `--remotetunnel` or `--savedatafile`), the pinned download and its SHA256 check, own links, the
-story file (permissions, removal, nothing of its text in any log), Stop and the automatic stop's answers. The real KoboldCpp program
+story file (permissions, removal, nothing of its text in any log), Stop and the automatic stop's answers, and (1.7.0)
+listing and deleting models (hostile names, a running model or download, `rm` failing, an unusable answer). The real KoboldCpp program
 is never run by the tests.
 
 `test_updates.py` (1.1.0) covers Replace and the Type filter's server side against a simulated instance (a local bash) and a

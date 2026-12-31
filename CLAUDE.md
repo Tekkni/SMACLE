@@ -16,7 +16,7 @@ unnecessary). Do not build anything for it or assume it.
 
 - `smacle.py`: everything except the screen's pages and the KoboldCpp part (about 9.6k lines), Python standard library only. Serves its screen on 127.0.0.1:8190.
   `smacle_pages.py` (0.98.3, about 4.7k lines): the five HTML pages as text constants, no logic; `smacle.py` imports them.
-  `smacle_kobold.py` (1.0.0, about 1k lines): KoboldCpp next to ComfyUI (see State); without it SMACLE runs without that section.
+  `smacle_kobold.py` (1.0.0, about 1.3k lines): KoboldCpp next to ComfyUI (see State); without it SMACLE runs without that section.
   The three files stay together (a copy of `smacle.py` alone stops with an import error).
   Ports: 8189 = tunnel to ComfyUI. On the instance: ComfyUI on 18188, `/workspace/ComfyUI`, log
   `/var/log/portal/comfyui.log` (constants `COMFY_*`, `MODELS_ROOT`, `OUTPUT_DIRS`, `FETCH_DIRS` in `smacle.py`).
@@ -185,9 +185,10 @@ break it unnoticed. Those named tests are not written yet.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 27 December 2026
+## State on 30 December 2026
 
-SMACLE 1.6.0 (1.6.0, 27 Dec: zoom and drag in the comparison's full-size view, "Show the names anyway" after Stop, seeds side by side with one prompt, and a fix for Generate's quality prompts that stood twice; 1.5.0, 27 Dec: on the comparison page the settings and CFG in steps are per type, a drop zone and one-time hints; 1.4.0, 27 Dec: the comparison page: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", and fixes for the speed line, the ticker and Stop; 1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type, CFG in steps, a dropped picture and the ticker; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
+SMACLE 1.7.0 (1.7.0, 30 Dec: the KoboldCpp card lists the downloaded models on the instance and deletes the ones the user
+chooses, not yet seen on a real instance; 1.6.0, 27 Dec: zoom and drag in the comparison's full-size view, "Show the names anyway" after Stop, seeds side by side with one prompt, and a fix for Generate's quality prompts that stood twice; 1.5.0, 27 Dec: on the comparison page the settings and CFG in steps are per type, a drop zone and one-time hints; 1.4.0, 27 Dec: the comparison page: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", and fixes for the speed line, the ticker and Stop; 1.3.0, 27 Dec: the comparison has a page of its own with all checkpoints by type, CFG in steps, a dropped picture and the ticker; 1.2.0, 26 Dec: "Discord post" and, with `smacle-tnet.bat`, "Tweakers post" under the shown image in
 Generate, a text to copy; 1.1.4, 26 Dec: five fixes: images removed from the instance only after a content check, token files also removed on connect, Stop and closing, "deleted" only after a count, installations count as activity for the automatic stop, Stop in Generate only for its own job; 1.1.3, 25 Dec: eight small fixes, among them the KoboldCpp story file and tunnel after a failed start, "Stop KoboldCpp" to the chosen instance, and one log line instead of hundreds for images that cannot be fetched; 1.1.2, 25 Dec: the automatic stop gives an instance on which ComfyUI has not answered yet at least 30 minutes, A2's starting case; 1.1.1, 25 Dec: a network or full path, from a web request or a file name from the instance, is refused before anything on this PC is looked at; 1.1.0, 25 Dec: Replace, "Skip this version" and "Skip all" beside "Add newer version", a Type filter for the model list, "Visit this link" on the KoboldCpp card; 1.0.3, 21 Dec: the token files no longer stay on the instance after a second Download click with only tokenless downloads, A1; 1.0.2, 20 Dec: names from outside lose invisible direction and zero-width characters in `_safe_filename`; 1.0.1, 20 Dec: the author's Vast.ai referral link beside the Ko-fi link, rule 8's exception; 1.0.0 was the author's decision of 18 December 2026; the stand-in is no longer shipped, see the top). What is in, by part; what each version did and how it was tested
 is in `CHANGELOG.md` and `CHANGELOG_SM.md`. The longer account that stood here until 6 December 2026 (the open
 puzzles in full, decisions with their dates, the parked ideas as first written) is kept word for word in
@@ -319,6 +320,9 @@ puzzles in full, decisions with their dates, the parked ideas as first written) 
   mark with its SHA256, no text. The automatic stop also asks KoboldCpp (SOURCE_REFERENCES 106). The prompt and the card
   are the user's: only names and sizes in messages and logs, rule 5. Tokens are not used for its downloads. In Generate, on a
   window at least 1700 px wide, KoboldAI Lite shows in a column on the right. Not seen in 1.0.0's build, see below.
+  Since 1.7.0 "Show downloaded models" (`kobold-models`, on a click) and "Delete on instance" (`kobold-delete`, after a
+  confirm): only names a download could have given a file (`_model_name_ok`), never a path; the in-use and download
+  check, the delete and the look after it are one command (`delete_cmd`); "Deleted" only on the instance's answer.
 - **Logs and console.** A logs page (Advanced card in the main screen) with every log on one page. In a launcher's
   console every line is marked `>> [SMACLE]` or `<< [instance]`. Once ComfyUI answers after a (re)start, one line
   with what `/system_stats` says (version, attention and preview flags, GPU) and SMACLE's version with the first 8 hex
@@ -435,7 +439,7 @@ as it should and the arrow keys keep the zoom; by the assistant, "Show the names
 tally appeared), and the assistant saw the seeds side by side (images under 100 px wide with 4 seeds and 3 checkpoints at
 1920 px, as each block repeats the label column; not changed, the author has not decided).
 
-**Not yet seen on a real instance:** of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
+**Not yet seen on a real instance:** 1.7.0 (listing and deleting KoboldCpp models); of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
 warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;
 of 1.3.0 the text encoder comparisons, a picture dragged in from Explorer, a
 dropped picture of a blind comparison, the ticker's percentage during a blind "Each with its own settings" run; of 1.2.0 a post with LoRAs or other extras, a post in parts, the refusal for a blind comparison, the new sentence on the screen; 1.1.4 (the token clean-up, the installation that counts as activity, Stop against a job from Inference itself, a copy that fails the check, the "still there" message); 1.1.3 (the clean-up and closed tunnel after a failed KoboldCpp start, Stop with two instances, the refused instance number, the one log line for unfetchable images); 1.1.2 (the automatic stop's longer patience and its new log line and texts); 1.1.0 (the hover list of skipped versions; "Keep the old file" after a Replace, a refusal, and how long the look before the delete
@@ -496,6 +500,10 @@ image route removed, one lasting SSH connection, two security read-throughs with
 - Known, older, not fixed (read in the code by the coding assistant for 1.4.0, not tried): with "Each with its own
   settings" a checkpoint whose saved size differs by a few pixels shows its own shape in the full-size view of a blind
   comparison (the grid and the saved sheet hide it). Fixing it changes how mark positions are calculated.
+- KoboldCpp delete (1.7.0, read by the coding assistant, not seen): two SMACLE windows can delete a model just as the
+  other starts it (that start fails); a delete over 100 s may still finish afterwards; `dl.pid` and `kobold.pid` are
+  trusted as numbers, so after an instance restart another program with that number would block deletes and be ended by
+  Stop (older, not changed).
 - Known gaps: the log line "N image(s) ... could not be copied yet" can repeat every 30 s (read in the code 25 Dec, not tried). Also **the automatic stop does not run in package mode** (20 Dec, read in `smacle.py`, not run: `auto_stop_loop` is started only at the screen server's start, line 6987; package mode starts `follow_log`, `package_clean`, `cost_ticker` and `auto_identify`, lines 7703 to 7706; the cost line says "works while SMACLE's own window is open", line 7304), so someone who generates only from Inference gets no automatic stop; it costs money, so it is the first thing to settle before a launcher uses package mode for real, and if it moves into package mode that sentence of the cost line must change with it (the author decided on 20 Dec, said in the room, review section 13: **opt-in**, off unless the user switched it on, and he chose a launch option (`--auto-stop MINUTES`, name not final; limits as on the screen, 5 to 720, checked in `smacle.py` line 2444), one console line at every start saying on or off, and a warning some minutes before the stop that is not only in the log; he also wishes to set it from inside Inference without launch options, which is Stability Matrix work and not answered. Stability Matrix's side read in its code (said, not run here) that a package cannot show a message today and that launch options are typed per-package settings; the code-review assistant's idea is a best-effort desktop notification from SMACLE itself, text fixed, no outside data, never blocking the stop. Proposed, not decided: a fixed marker line `[SMACLE] auto-stop in N min` as part of the stable contract, a way to postpone within the warning time, and fix A2 first (its starting case is handled in 1.1.2). Nothing built; how it would fit, worked out in the developers' room on 20 Dec and checked here in the code, read not run: the stop stays the user's own opt-in, `auto_stop_enabled` is off unless the user switched it on, behind the "CAREFUL" box and the "ARE YOU SURE?" question, with no new default; the screen's loop stops every running instance (`auto_stop_loop`), package mode would only watch the one instance it took itself, `iid = str(running[0]["id"])` in `_run_package`, line 7634; SMACLE never rents, so that is always an instance the user rented); token files on the instance, what is left after 1.1.4 (read and simulated by the coding assistant, not run on an instance): closing SMACLE's window with the X on Windows probably skips the clean-up, as does a crash, until the next tunnel, package-mode start or Stop; with two SMACLE windows, one connecting just as the other starts a download can leave that download without its token; removing the files as soon as the last waiting download has read them would close the first gap (proposed, not built). Messages that still report success without checking (noticed 26 Dec, not changed): `ui_fetch_outputs` ("removed them there"), `cmd_clean_outputs`, `ui_models_delete_remote`, `ui_models_stop_all`, `ui_models_cancel`. Stop in Generate: with ComfyUI older than 0.3.57 a tiny gap remains between reading the queue and the interrupt; if SMACLE is closed while a start with a story file is loading, the story file stays on the instance until the next Stop or Start; `PRESETS` has one model with "Uncensored" in its name (`gemma4-12b-q4`) in a public repository (the author, 18 Dec: it stays, the user's own choice of model); from an outside review of `smacle_kobold.py` on 18 Dec (read in the code, not run, parked for a 1.0.1 because KoboldCpp updates are backburner): (the story file after a failed start, the tunnel left open and the refused `?download=true` from that review are fixed in 1.1.3, simulated); a story file near 2 MB was never tried on a real instance; KoboldCpp's downloads send no token, so a model that needs signing in cannot be fetched; `/workspace` and port 18188 are fixed; `known_hosts_<id>` files are never removed; in the "is up:" line (0.96.3) "(from its start
   arguments)" stands after the GPU, which comes from ComfyUI's list of devices (wording, for a later version); helper code exists twice in the two pages; maker's
   notes flatten a table from the model page into one line.
@@ -611,6 +619,11 @@ Nothing here is decided unless it says so; the author picks what comes next.
   so no "Delete on instance" button; "the newest version" is the first in Civitai's list, the maker's order, not surely the
   most recent (SOURCE_REFERENCES 113). None decided.
 **Instance and costs**
+- A pop-up when the instance suddenly goes offline (31 December, the author; **parked by him the same day**: it does not
+  happen often). Seen that morning in his log: one line, "Bringing images home failed: Instance ... not found", and
+  nothing that asks for attention. The assistant's sketch: a calm pop-up on every SMACLE page and a mark in the tab
+  title, only with what was checked (Vast.ai no longer lists it / the status it reports / it does not answer), not on
+  one hiccup, not when the user stops it, nothing restarted or rented. Size M.
 - A ranking of instances by speed (6 Dec; the log line per image is in since 0.91.0): one fixed benchmark, kept on
   this PC only (a CSV), with from Vast.ai the GPU, VRAM, TFLOPS, PCIe GB/s, disk MB/s, internet, price and country,
   and measured it/s, seconds per image and loading time. People choose by cost per image (price per hour x seconds per
@@ -634,9 +647,6 @@ Nothing here is decided unless it says so; the author picks what comes next.
   KoboldCpp's API itself (only ever the user's own choice, rule 5; today the user types in KoboldAI Lite), whether its CUDA
   build runs on other GPUs than the author's, and a model choice beyond `PRESETS` and own links. Today there is one kind of
   instance (Vast.ai's ComfyUI template).
-- **Delete KoboldCpp models from the instance** (the author, 30 December: he should be able to). Not built: a downloaded
-  model stays in `/workspace/kobold/models` until the instance is deleted; "Forget this link" only forgets the link on the PC
-  and Stop keeps the files (read in `smacle_kobold.py`). Depth not chosen yet.
 
 **Stability Matrix**
 - Models from Stability Matrix's own model browser landing on the instance when SMACLE is the backend (22 Nov; B10).

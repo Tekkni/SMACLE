@@ -837,4 +837,304 @@ let = [u for u in (HFM + "?download=false", HFM + "?download=true&x=1", HFM + "?
                    "https://huggingface.co/o/r/tree/main/m.gguf?download=true",
                    "https://huggingface.co/o/r/resolve/main/../m.gguf?download=true") if link(u)]
 check(not let, "another query, site or kind of file with it is still refused: %r" % let)
+
+# 16. 1.7.0: the models on the instance: the list with sizes, and deleting one on the user's click
+has_del = {"kobold-models", "kobold-delete"} <= set(sm.UI_ACTIONS)
+check(has_del, "the card has an action that lists the models on the instance and one that deletes one")
+if not has_del:
+    finish()
+mods = kdir / "models"
+shutil.rmtree(mods, ignore_errors=True)
+for p in kdir.glob("dl.*"):
+    p.unlink()
+outside = kdir / "precious.gguf"
+outside.write_bytes(b"GGUF outside")
+RUN_PATH = kb.KOBOLD_BIN + " --model " + kb.KOBOLD_DIR + "/models/"
+
+
+def mfile(name, size):
+    mods.mkdir(parents=True, exist_ok=True)
+    (mods / name).write_bytes(b"GGUF" + b"\0" * (size - 4))
+
+
+def with_instance(fn, body, remote=None):
+    """An action with the simulated instance: (its result or "error: ...", the commands sent, what was logged)."""
+    cmds, log = [], io.StringIO()
+
+    def rem(iid, cmd, timeout=60):
+        cmds.append((iid, cmd, timeout))
+        return (remote or (lambda i, c, t: on_instance(c)))(iid, cmd, timeout)
+    kb._remote = rem
+    try:
+        with contextlib.redirect_stdout(log):
+            try:
+                res = fn(body)
+            except sm.UiError as err:
+                res = "error: %s" % err
+    finally:
+        kb._remote = real_remote
+    return res, cmds, log.getvalue()
+
+
+def delete(name, remote=None, iid="5"):
+    return with_instance(kb.ui_delete, {"id": iid, "name": name}, remote)
+
+
+def names(result):
+    return [f["name"] for f in result["list"]["files"]] if isinstance(result, dict) and result.get("list") else None
+
+
+with kb._lock:
+    kb._st.update(phase="idle", instance=None, text="", proc=None)
+empty, _, _ = with_instance(kb.ui_models, {"id": "5"})
+check(isinstance(empty, dict) and empty["files"] == [] and empty["other"] == 0 and empty["free"] > 0,
+      "no models folder yet: an empty list, with the free disk space: %r" % (empty,))
+
+hostile = ["two\nlines.gguf", "KB_F=1 - fake.gguf", "<img src=x onerror=alert(1)>.gguf", "$(touch pwned).gguf", "a b.gguf",
+           "-rf.gguf", ".hidden.gguf", "..gguf", "evil\u202efgug.gguf", "quote'.gguf", "x\nKB_END\nKB_DEL=gone", "notes.txt"]
+preset_file = kb.PRESETS[0]["file"]
+mfile("one.gguf", 1000)
+mfile("two.gguf.part", 500)
+mfile(preset_file, 2000)
+for h in hostile:
+    mfile(h, 10)
+(mods / "folder.gguf").mkdir()
+(mods / "link.gguf").symlink_to(outside)
+got, cmds, _ = with_instance(kb.ui_models, {"id": "5"})
+check(isinstance(got, dict) and [(f["name"], f["size"], f["part"], f["in_use"]) for f in got["files"]]
+      == [(preset_file, 2000, False, False), ("one.gguf", 1000, False, False), ("two.gguf.part", 500, True, False)],
+      "the list has the models with their sizes, an unfinished download marked as such: %r" % (got,))
+check(isinstance(got, dict) and got["other"] == len(hostile) + 2 and "pwned" not in json.dumps(got)
+      and not list(ws.rglob("pwned*")) and not (ROOT / "pwned").exists(),
+      "files with odd names, a folder and a link are only counted; nothing in a name is run: %r" % got["other"])
+check([f["link"] for f in got["files"]] == [True, False, False] and len(cmds) == 1 and 0 < cmds[0][2] <= sm.LASTING_LIMIT,
+      "the list says for which files this PC still has a link; one command, with a time limit")
+
+# names SMACLE never deletes: refused on this PC, no command is sent
+refused_names = hostile + ["../precious.gguf", "/etc/passwd", "a/../../precious.gguf", "one.gguf/", "..", ".", "", None, 7,
+                           ["one.gguf"], "one.gguf\n", "one.gguf.part.part", "koboldcpp-linux-x64", "sub/one.gguf", "*.gguf"]
+let, sent_any = [], []
+for n in refused_names:
+    r_, c_, _ = delete(n)
+    if not str(r_).startswith("error:"):
+        let.append(n)
+    sent_any += c_
+    try:
+        kb.delete_cmd(n)
+        let.append(("command", n))
+    except sm.UiError:
+        pass
+check(not let and not sent_any and outside.is_file() and len(list(mods.iterdir())) == len(hostile) + 5,
+      "paths, '..', wildcards and odd names are refused before anything is sent: %r" % let)
+bad_ids = [with_instance(f, {"id": i, "name": "one.gguf"})[:2] for f in (kb.ui_models, kb.ui_delete)
+           for i in ("", None, "5; rm -rf /", "-1", "five")]
+check(all(str(r_).startswith("error:") and not c_ for r_, c_ in bad_ids), "without a real instance number nothing is sent")
+
+# a delete that works: said only for a file that is gone; the list comes along; the log has the name and the size
+with kb._lock:
+    kb._st.update(phase="idle", instance="5", text="KoboldCpp stopped on instance 5. Its files stay there for a next start.")
+r_, cmds, log_ = delete("one.gguf")
+check(isinstance(r_, dict) and r_["ok"] and not (mods / "one.gguf").exists() and names(r_) == [preset_file, "two.gguf.part"]
+      and "Deleted one.gguf" in r_["said"] and "instance 5" in r_["said"] and outside.is_file()
+      and len(list(mods.iterdir())) == len(hostile) + 4,
+      "Delete removes that one file, says so and gives the new list: %r" % (r_,))
+check("deleted one.gguf" in log_ and len(cmds) == 1 and 0 < cmds[0][2] <= sm.LASTING_LIMIT and kb._st["text"] == "",
+      "looking, deleting and looking again are one command with a time limit; the log has name and size; the card no longer "
+      "says that the files are still there: %r" % log_)
+r_, _, log_ = delete("one.gguf")
+check(isinstance(r_, dict) and not r_["ok"] and "not on instance 5" in r_["said"] and "Deleted" not in r_["said"] + log_
+      and names(r_) == [preset_file, "two.gguf.part"], "a second click, or an old list in another tab: nothing to delete")
+r_, _, _ = delete("two.gguf.part")
+check(isinstance(r_, dict) and r_["ok"] and not (mods / "two.gguf.part").exists(), "an unfinished download can be deleted")
+r_ = [delete(n)[0] for n in ("link.gguf", "folder.gguf")]
+check(all(isinstance(x, dict) and not x["ok"] and "not deleted" in x["said"] for x in r_) and (mods / "link.gguf").is_symlink()
+      and (mods / "folder.gguf").is_dir() and outside.is_file(), "a link and a folder are left alone, whatever their name")
+
+
+# in use on the instance, also when this PC does not know it (another SMACLE window, SMACLE started again)
+def kobold_runs(fname):
+    return subprocess.Popen(["bash", "-c", 'exec -a "$FAKE" sleep 60'],
+                            env=dict(os.environ, FAKE=RUN_PATH + fname + " --usecuda --host 127.0.0.1"))
+
+
+for n in ("run.gguf", "un.gguf", "run.gguf.part"):
+    mfile(n, 100)
+proc = kobold_runs("run.gguf")
+try:
+    time.sleep(0.4)
+    r_, _, log_ = delete("run.gguf")
+    flags = {f["name"]: f["in_use"] for f in with_instance(kb.ui_models, {"id": "5"})[0]["files"]}
+    check(isinstance(r_, dict) and not r_["ok"] and (mods / "run.gguf").is_file() and "Stop KoboldCpp" in r_["said"]
+          and "Deleted" not in r_["said"] and flags["run.gguf"] and not flags["un.gguf"] and not flags["run.gguf.part"],
+          "the model the running KoboldCpp uses is not deleted, and the list marks it (and no look-alike): %r %r" % (r_, flags))
+    check(delete("un.gguf")[0]["ok"] and delete("run.gguf.part")[0]["ok"] and (mods / "run.gguf").is_file(),
+          "another model can be deleted while KoboldCpp runs")
+finally:
+    proc.kill()
+    proc.wait()
+check(delete("run.gguf")[0]["ok"] and not (mods / "run.gguf").exists(), "once KoboldCpp has stopped, its model can be deleted")
+
+mfile("busy.gguf.part", 100)
+mfile("done.gguf", 100)
+dl = subprocess.Popen(["sleep", "60"])
+(kdir / "dl.pid").write_text("%d\n" % dl.pid)
+r_ = [delete(n)[0] for n in ("busy.gguf.part", "done.gguf")]
+listed = with_instance(kb.ui_models, {"id": "5"})[0]
+dl.kill()
+dl.wait()
+check(all(isinstance(x, dict) and not x["ok"] and "download" in x["said"] and "Stop KoboldCpp" in x["said"] for x in r_)
+      and (mods / "busy.gguf.part").is_file() and (mods / "done.gguf").is_file() and listed["downloading"],
+      "nothing is deleted while a download runs there: %r" % r_[0])
+check(delete("busy.gguf.part")[0]["ok"], "a pid file left by a download that has ended does not block a delete")
+(kdir / "dl.pid").unlink()
+
+# pgrep that cannot answer: not known whether it is in use, so not deleted
+(tools / "pgrep").write_text("#!/bin/bash\nexit 3\n")
+(tools / "pgrep").chmod(0o755)
+r_, _, _ = delete("done.gguf")
+(tools / "pgrep").unlink()
+check(isinstance(r_, dict) and not r_["ok"] and (mods / "done.gguf").is_file() and "could not check" in r_["said"],
+      "when the instance cannot say whether KoboldCpp runs, nothing is deleted: %r" % (r_,))
+# rm that fails, and rm that says it worked while the file is still there
+for code_ in (1, 0):
+    (tools / "rm").write_text("#!/bin/bash\necho 'KB_DEL=gone'\nexit %d\n" % code_)
+    (tools / "rm").chmod(0o755)
+    r_, _, log_ = delete("done.gguf")
+    (tools / "rm").unlink()
+    check(isinstance(r_, dict) and not r_["ok"] and "could not be deleted" in r_["said"] and "Deleted" not in log_ + r_["said"]
+          and names(r_) and "done.gguf" in names(r_), "rm with exit code %d that leaves the file: not called deleted: %r"
+          % (code_, r_ if not isinstance(r_, dict) else r_["said"]))
+
+# no answer, or one that cannot be read: never "deleted"
+for what, answer in (("no answer", (124, "timed out")), ("SSH refused", (255, "Permission denied <b>x</b>")), ("empty", (0, "")),
+                     ("nonsense", (0, "KB_DEL=\nKB_DEL gone\nxKB_DEL=gone\nKB_DEL=whatever\n")),
+                     ("two answers", (0, "KB_DEL=failed\nKB_DEL=gone\nKB_OTHER=0\nKB_END\n"))):
+    r_, _, log_ = delete("done.gguf", lambda i, c, t, a=answer: a)
+    check(str(r_).startswith("error:") and "did not confirm" in r_ and "may be gone or still be there" in r_ and "<b>" not in r_
+          and "not confirmed" in log_, "a delete with this answer (%s) is called not confirmed: %r" % (what, r_))
+r_, _, _ = delete("done.gguf", lambda i, c, t: (255, "KB_DELSIZE=100\nKB_DEL=gone\nKB_F=1 - a.gg"))
+check(isinstance(r_, dict) and r_["ok"] and r_["list"] is None, "confirmed gone, but the list after it was cut off: deleted, no list")
+bad_lists = [with_instance(kb.ui_models, {"id": "5"}, lambda i, c, t, a=a: a)[0] for a in (
+    (124, "timed out"), (0, ""), (0, "KB_F=5 - a.gguf\nKB_OTHER=0\n"), (0, "KB_F=5 - a.gguf\nKB_END\n"),
+    (0, "KB_DIR=unreadable\nKB_OTHER=0\nKB_END\n"))]
+check(all(str(x).startswith("error:") and "could not be read" in x for x in bad_lists),
+      "a list that is cut off or cannot be read is not shown as an empty one: %r" % (bad_lists,))
+lied = with_instance(kb.ui_models, {"id": "5"}, lambda i, c, t: (0, "KB_F=5 - <img src=x>.gguf\nKB_F=5 - ../up.gguf\nKB_F=big - b.gguf\n"
+                                                              "KB_FREE=\nKB_OTHER=1\nKB_END\n"))[0]
+check([(f["name"], f["size"]) for f in lied["files"]] == [("b.gguf", None)] and lied["other"] == 3 and lied["free"] is None,
+      "names in the instance's answer are checked again on this PC: %r" % (lied,))
+
+# on this PC: a start under way, two clicks at once, and a start during a delete
+none_sent = []
+for phase in kb.BUSY:
+    with kb._lock:
+        kb._st.update(phase=phase, instance="5")
+    r_, cmds, _ = delete("done.gguf")
+    none_sent.append(isinstance(r_, dict) and not r_["ok"] and r_["same"] and "Stop KoboldCpp" in r_["said"] and not cmds)
+other_ok = delete("done.gguf", lambda i, c, t: (0, "KB_DELSIZE=1\nKB_DEL=gone\n"), iid="6")[0]
+with kb._lock:
+    kb._st.update(phase="idle", instance=None)
+check(all(none_sent) and (mods / "done.gguf").is_file() and other_ok["ok"],
+      "while KoboldCpp is being started on that instance nothing is deleted there (on another one it can be): %r" % none_sent)
+during = {}
+
+
+def while_deleting(iid, cmd, timeout):
+    during["second"] = kb.ui_delete({"id": "5", "name": "done.gguf"})
+    try:
+        during["start"] = kb.ui_start({"id": "5", "model": kb.PRESETS[0]["key"], "ctx": 8192})
+    except sm.UiError as err:
+        during["start"] = "error: %s" % err
+    return on_instance(cmd)
+
+
+kb._worker = lambda *a: during.setdefault("worker", a)
+r_, cmds, _ = delete("done.gguf", while_deleting)
+kb._worker = real_worker
+check(r_["ok"] and len(cmds) == 1 and not during["second"]["ok"] and during["second"]["same"] and "already" in during["second"]["said"]
+      and during["start"].startswith("error:") and "deleting" in during["start"] and "worker" not in during
+      and kb._st["phase"] == "idle" and not kb._deleting,
+      "a second click during a delete sends nothing, and a Start waits until the delete is done: %r" % during)
+
+
+def breaks(iid, cmd, timeout):
+    raise OSError("broken")
+
+
+try:
+    delete("done.gguf", breaks)
+except OSError:
+    pass
+check(not kb._deleting, "a delete that breaks off does not block the next one")
+
+# the card's script: names as text, a confirm first, the list belongs to one instance
+if node:
+    harness = r"""
+const SRC = %s, els = {}, sent = [], asked = [], said = [];
+let yes = false, answer = null;
+function mk(tag) {
+  return { tag, value: "", style: {}, options: [], kids: [], attrs: {}, _t: "", html: [], className: "", disabled: false,
+    set innerHTML(v) { this.html.push(v); this.options = [...v.matchAll(/<option value="([^"]*)"/g)].map(m => ({ value: m[1] }));
+      if (this.options.length) this.value = this.options[0].value; }, get innerHTML() { return this.html.join(""); },
+    set textContent(v) { this._t = v; this.kids = []; }, get textContent() { return this._t + this.kids.map(k => k.textContent).join(""); },
+    appendChild(k) { this.kids.push(k); return k; }, setAttribute() {}, removeAttribute() {}, getAttribute() { return null; } };
+}
+const el = id => els[id] || (els[id] = mk(id));
+const document = { getElementById: id => (id === "kobold" || id === "models") ? null : el(id), createElement: mk };
+const page = new Function("document", "window", "TOKEN", "fetch", "act", "esc", "say", "confirm", "setTimeout", "clearTimeout",
+  "renderInstances", SRC + "\nreturn { kbInstances, kbLook, kbFilesCheck };")(document, {}, "t",
+  () => Promise.reject(new Error("no server here")),
+  async (n, b) => { sent.push([n, b]); const a = answer(n, b); if (a instanceof Error) throw a; return a; }, String,
+  (t, k) => { said.push([t, k]); }, t => { asked.push(t); return yes; }, () => 0, () => {}, () => {});
+const buttons = () => { const out = []; (function go(e) { if (e.tag === "button") out.push(e); e.kids.forEach(go); })(el("kb-files")); return out; };
+const f = (name, more) => Object.assign({ name, size: 7381381760, part: false, in_use: false, link: true }, more);
+const list = files => ({ instance: "5", files, other: 2, free: 40e9, downloading: false });
+(async () => {
+  const out = {};
+  page.kbInstances(["5", "6"].map(id => ({ id, running: true, ssh: true, gpu: "GPU" })));
+  out.before = sent.length;                                       // nothing is asked by itself
+  answer = () => list([f("<img src=x>.gguf"), f("b.gguf.part", { part: true, size: 5e6, link: false }), f("c.gguf", { in_use: true })]);
+  await page.kbLook();
+  out.text = el("kb-files").textContent; out.html = el("kb-files").html.length; out.off = buttons().map(b => b.disabled);
+  await buttons()[0].onclick(); out.no = sent.length;             // "Cancel" in the confirm: nothing sent
+  yes = true;
+  answer = () => ({ ok: true, said: "Deleted.", list: list([f("c.gguf")]), same: false });
+  await buttons()[1].onclick(); out.asked = asked.slice(); out.sent = sent[sent.length - 1]; out.said = said[said.length - 1];
+  out.after = el("kb-files").textContent;
+  answer = () => ({ ok: false, said: "Not now.", list: null, same: true });
+  await buttons()[0].onclick(); out.same = [buttons().length, el("kb-files").textContent.includes("Not now.")];
+  let finish; answer = () => new Promise(r => { finish = r; });
+  const n = sent.length, going = buttons()[0].onclick(); await buttons()[0].onclick(); out.twice = sent.length - n;
+  out.offWhile = [buttons()[0].disabled, el("kb-look").disabled];
+  finish({ ok: false, said: "Not now.", list: null, same: true }); await going;
+  answer = () => new Error("did not confirm");
+  await buttons()[0].onclick(); out.unsure = [buttons().length, el("kb-files").textContent, el("kb-look").disabled];
+  answer = () => list([f("c.gguf")]); await page.kbLook(); out.again = buttons().length;
+  el("kb-inst").value = "6"; page.kbFilesCheck(); out.other = el("kb-files").textContent;
+  el("kb-inst").value = "5"; answer = () => { el("kb-inst").value = "6"; return list([f("c.gguf")]); };
+  await page.kbLook(); out.late = buttons().length;
+  console.log(JSON.stringify(out));
+})();
+""" % json.dumps(script)
+    ran = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=60)
+    try:
+        got = json.loads(ran.stdout)
+    except ValueError:
+        got = None
+        print("     node: " + ran.stderr[-600:])
+    check(got and got["before"] == 0 and got["html"] == 0 and "<img src=x>.gguf" in got["text"] and "7.38 GB" in got["text"]
+          and "5.0 MB, unfinished download" in got["text"] and "40.0 GB" in got["text"] and "2 other items" in got["text"]
+          and got["off"] == [False, False, True],
+          "the card asks nothing by itself; after a click it shows names as text, sizes and free space, and no active button "
+          "for a model in use: %r" % (got and got["text"]))
+    check(got and got["no"] == 1 and "b.gguf.part" in got["asked"][1] and "5.0 MB" in got["asked"][1]
+          and "instance 5" in got["asked"][1] and "download again from zero" in got["asked"][1] and "need its link" in got["asked"][1]
+          and "downloads it again" in got["asked"][0] and got["sent"] == ["kobold-delete", {"id": "5", "name": "b.gguf.part"}]
+          and got["said"] == ["Deleted.", "ok"] and "b.gguf.part" not in got["after"],
+          "a confirm names the file, its size and the instance; only a yes sends the delete: %r" % (got and got["asked"]))
+    check(got and got["same"] == [1, True] and got["twice"] == 1 and got["offWhile"] == [True, True]
+          and got["unsure"][0] == 0 and "did not confirm" in got["unsure"][1] and got["unsure"][2] is False and got["again"] == 1,
+          "one delete at a time; a refusal keeps the list; an unconfirmed delete takes the old list away and says why: %r"
+          % (got and [got["same"], got["twice"], got["unsure"]]))
+    check(got and got["other"] == "" and got["late"] == 0, "a list never stands under another instance than its own")
 finish()

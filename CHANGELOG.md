@@ -7,6 +7,27 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.7.0 - 30 December 2026
+KoboldCpp models can be deleted from the instance, without deleting the whole instance (the author asked for it).
+- New: **Show downloaded models** on the KoboldCpp card lists the models in `/workspace/kobold/models` on the chosen
+  instance with their sizes and the free disk space there. SMACLE looks only when you click, and after a delete.
+- New: **Delete on instance** per file, after a question that names the file, its size and the instance and says that
+  the next Start with that model downloads it again. Unfinished downloads (`.part`) can be deleted too.
+- A file is not deleted while the running KoboldCpp uses it, while a start is under way on that instance, or while any
+  KoboldCpp download runs there (then none can be deleted). The check and the delete are one command on the instance.
+- "Deleted" is said only after the instance looked and the file was gone. Without a usable answer SMACLE says that the
+  file may be gone or still be there.
+- Only files with a name a download of SMACLE's could have given them are listed and can be deleted; other items in the
+  folder are only counted, and the KoboldCpp program itself stays.
+- Changed: the question of **Forget this link** points to the new list.
+- Known: with two SMACLE windows, one can delete a model just as the other starts it; that start then fails. A delete
+  that takes longer than 100 seconds may still finish afterwards. Older, not changed: the download and KoboldCpp
+  process numbers kept on the instance are trusted as numbers, so after a restart of the instance another program with
+  that number would make SMACLE refuse the delete, and Stop would end it (read in the code, not tried).
+- Tested: `tests/test_kobold.py` (95 checks, 35 of them new), 1247 checks in the whole suite, with the instance as a
+  local bash with real files; the card in a headless browser against made-up instances and made-up models.
+- **Not yet seen:** anything of this on a real instance.
+
 ## 1.6.0 - 27 December 2026
 The full-size view on the comparison page can zoom, to judge hands, eyes and other details (the author: it was too
 static).
