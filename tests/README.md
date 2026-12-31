@@ -28,6 +28,7 @@ python tests/test_checkpoint_settings.py
 python tests/test_kobold.py
 python tests/test_updates.py
 python tests/test_posts.py
+python tests/test_page_load.py
 python tests/test_docs.py
 ```
 
@@ -45,7 +46,8 @@ GitHub runs them on every push and pull request (`.github/workflows/tests.yml`).
 `test_security.py` holds the fixes of both security reviews (10 and 22 November 2026): tokens and the Vast.ai key
 only to their own host (also after a redirect, tried against small local web servers), file names that stay in
 their folder, https-only links, the local screen (host check, button token, no frames), escape sequences kept out
-of the console, which files are brought home, and the SSH address.
+of the console, which files are brought home, and the SSH address. Since 1.9.0 also that a new Vast.ai key only takes the
+old one's place after Vast.ai (here a small local web server) accepted it.
 
 `test_kobold.py` (1.0.0) plays the KoboldCpp part against a simulated instance (a local bash with a fake `curl`): the command lines
 (`--host 127.0.0.1`, `--quiet`, never `--remotetunnel` or `--savedatafile`), the pinned download and its SHA256 check, own links, the
@@ -66,9 +68,13 @@ them that part is skipped and said. How Discord and Tweakers show the text is no
 row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's
 own code. The top of the file says what it does not check; a green result does not mean the documents are right.
 
-`test_xyz.py` and `test_posts.py` also open their pages in a headless browser when Playwright and Chromium are installed
+`test_page_load.py` (1.9.0) covers what the pages do by themselves when they open: SMACLE Generate's "Get models from Civitai"
+asks nothing before a click or a change there (Civitai is played), the text about looking up checkpoints, and the order of the
+main screen with the set-up complete and with a part of it missing.
+
+`test_xyz.py`, `test_posts.py` and `test_page_load.py` also open their pages in a headless browser when Playwright and Chromium are installed
 (`python -m pip install playwright==1.63.0`, then `python -m playwright install chromium`; for the tests only, SMACLE
-itself needs neither). Without them those 140 checks are skipped and the output says so. With
+itself needs neither). Without them those 164 checks are skipped and the output says so. With
 `SMACLE_REQUIRE_BROWSER=1`, as on GitHub, a skip is a failure.
 
 `test_core.py` also needs `curl`: it plays a ComfyUI that answers only under `/api`.

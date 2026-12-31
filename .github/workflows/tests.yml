@@ -73,5 +73,7 @@ jobs:
         run: python tests/test_kobold.py
       - name: Posts about an image (Discord, Tweakers; rule 5, links, smacle-tnet.bat)
         run: python tests/test_posts.py
+      - name: What the pages do by themselves when they open, and the main screen's order
+        run: python tests/test_page_load.py
       - name: Mechanical checks on the documents
         run: python tests/test_docs.py

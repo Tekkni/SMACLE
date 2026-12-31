@@ -378,9 +378,10 @@ folder = sm.KEY_FILE.parent
 folder.mkdir(parents=True, exist_ok=True)
 os.chmod(folder, 0o755)                                       # as an older SMACLE left it
 real_get = sm.get_instances
-sm.get_instances = lambda: []                                  # no Vast.ai: the key "works"
+real_call = sm.call
+sm.call = lambda *a, **k: {"success": True, "instances": []}    # no Vast.ai: the key "works"
 sm.ui_save_api_key("k" * 32)
-sm.get_instances = real_get
+sm.call = real_call
 sm.ui_save_token({"kind": "civitai", "value": "t" * 20})
 sm.save_settings({"generate": {"positive": "a prompt"}})
 check(mode(folder) == 0o700, "SMACLE's folder is for its owner only, also when an older SMACLE made it open: %o"
@@ -389,9 +390,9 @@ check([oct(mode(f)) for f in (sm.KEY_FILE, sm.TOKEN_FILES["civitai"], sm.SETTING
       "the Vast.ai key, a token and the settings (which can hold a prompt) are readable by their owner only: %r"
       % [oct(mode(f)) for f in (sm.KEY_FILE, sm.TOKEN_FILES["civitai"], sm.SETTINGS_FILE)])
 os.chmod(sm.KEY_FILE, 0o644)                                   # a key file from an older SMACLE
-sm.get_instances = lambda: []
+sm.call = lambda *a, **k: {"success": True, "instances": []}
 sm.ui_save_api_key("q" * 32)
-sm.get_instances = real_get
+sm.call = real_call
 check(mode(sm.KEY_FILE) == 0o600, "a file an older SMACLE left open is closed when it is written again")
 os.chmod(folder, 0o755)
 import contextlib
@@ -652,4 +653,122 @@ fine = [sm.ssh_target(i)[1] for i in ("12345678", 12345678)]
 sm.shutil.which, sm.get_instances, sm.ssh_address = real_which, real_get, real_addr
 check(not taken and all("not a plain number" in s for s in said_ids) and fine == ["root@203.0.113.9"] * 2,
       "an instance number that is not plain digits is refused before a file name is made from it: taken %r" % taken)
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1.9.0: a new Vast.ai key takes the place of the old one only after Vast.ai accepted it. Until 1.8.0 the new key was
+# written over the old one first and the file was removed on any error, also when the network was down. Vast.ai is a
+# small web server on this PC here; what the real one answers to a wrong key was not tried.
+OLD, GOOD, WRONG = "old-" + "o" * 40, "good-" + "g" * 40, "wrong-" + "w" * 40
+during = []
+
+
+class FakeVast(http.server.BaseHTTPRequestHandler):
+    answer = None                         # (status, body) for every key, instead of looking at the key
+
+    def do_GET(self):
+        key = (self.headers.get("Authorization") or "").replace("Bearer ", "", 1)
+        try:                              # what another thread of SMACLE gets while the check runs
+            other = sm.load_key()
+        except SystemExit:
+            other = None
+        during.append((key, other, sm.KEY_FILE.read_text() if sm.KEY_FILE.is_file() else None))
+        code, body = self.answer or ((200, '{"success": true, "instances": []}') if key in (OLD, GOOD)
+                                     else (401, '{"msg": "invalid key %s"}' % key))
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(body.replace("KEY", key).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+vast, vast_port = serve(FakeVast)
+real_api = sm.API
+sm.API = "http://127.0.0.1:%d/api" % vast_port
+os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1"
+
+
+def try_key(new, old=OLD, env="", answer=None, warm=False):
+    """Save a key; returns (accepted, what the screen says, the file afterwards, the key SMACLE uses afterwards)."""
+    during.clear()
+    FakeVast.answer = answer
+    os.environ.pop("VAST_API_KEY", None)
+    if env:
+        os.environ["VAST_API_KEY"] = env
+    sm.KEY_FILE.unlink(missing_ok=True)
+    if old:
+        sm.write_private(sm.KEY_FILE, old)
+    sm._key_cache = None
+    sm._instances_cache.update(at=sm.time.time() if warm else 0.0, data=[{"id": 1}] if warm else None)
+    out = _io.StringIO()
+    with _cl.redirect_stdout(out), _cl.redirect_stderr(out):
+        try:
+            ok, text = True, sm.ui_save_api_key(new)
+        except sm.UiError as err:
+            ok, text = False, str(err)
+        except Exception as err:          # what the page would show as "Unexpected problem"
+            ok, text = False, "CRASH %s: %s" % (type(err).__name__, err)
+    everything.append(text + out.getvalue())
+    try:
+        uses = sm.load_key()
+    except SystemExit:
+        uses = None
+    return ok, text, sm.KEY_FILE.read_text() if sm.KEY_FILE.is_file() else None, uses
+
+
+everything = []
+KEPT = "is kept"
+ok, text, file, uses = try_key(WRONG)
+check(not ok and file == OLD and uses == OLD and "did not accept" in text and KEPT in text,
+      "a wrong key: refused, the working key stays in the file and in use, and the message says both: %r" % text)
+check(during and all(k == WRONG and other == OLD and f == OLD for k, other, f in during),
+      "while Vast.ai checks the new key, the rest of SMACLE goes on with the old one (file and memory)")
+ok, text, file, uses = try_key(WRONG, warm=True)
+check(not ok and [d[0] for d in during] == [WRONG],
+      "a list of instances fetched a moment ago does not make a wrong key pass: Vast.ai is asked, with that key")
+ok, text, file, uses = try_key(GOOD, answer=(500, "broken KEY"))
+check(not ok and file == OLD and uses == OLD and "could not check" in text and "500" in text and KEPT in text
+      and "not accept" not in text, "Vast.ai has a fault: not checked, not called wrong, the old key stays: %r" % text)
+sm.API = "http://127.0.0.1:1/api"
+ok, text, file, uses = try_key(GOOD)
+sm.API = "http://127.0.0.1:%d/api" % vast_port
+check(not ok and file == OLD and uses == OLD and "could not check" in text and "connect" in text and KEPT in text
+      and "not accept" not in text, "no connection: not checked, not called wrong, the old key stays: %r" % text)
+pages = [try_key(GOOD, answer=(200, a)) for a in ("<html>Sign in to this wifi</html>", "", '{"success": false, "msg": "KEY"}')]
+check(all(not p[0] and p[2] == OLD and p[3] == OLD and "could not check" in p[1] for p in pages),
+      "an answer that is not Vast.ai's list proves nothing: not saved, the old key stays: %r" % [p[1] for p in pages])
+first = [try_key(WRONG, old=None), try_key(GOOD, old=None, answer=(500, ""))]
+check(all(not p[0] and p[2] is None and p[3] is None and KEPT not in p[1] for p in first),
+      "no key yet: a refused key is not saved, and nothing is said about an earlier key: %r" % [p[1] for p in first])
+ok, text, file, uses = try_key(GOOD)
+check(ok and file == GOOD and uses == GOOD and sm._instances_cache["at"] == 0.0,
+      "a key Vast.ai accepts takes the old one's place, in the file and in use, and the instances are asked again: %r" % text)
+ok, text, file, uses = try_key(WRONG, env=OLD)
+check(not ok and file == OLD and uses == OLD and [d[0] for d in during] == [WRONG],
+      "with VAST_API_KEY set, the check still tests the new key, not that one: %r" % text)
+ok, text, file, uses = try_key(GOOD, old=None, env=OLD)
+check(ok and file == GOOD and uses == OLD and "VAST_API_KEY" in text,
+      "with VAST_API_KEY set, a good key is saved, and the message says SMACLE goes on with the other: %r" % text)
+real_replace = os.replace
+
+
+def full_disk(*a, **k):
+    raise OSError(28, "No space left on device")
+
+
+os.replace = full_disk
+ok, text, file, uses = try_key(GOOD)
+os.replace = real_replace
+check(not ok and file == OLD and uses == OLD and "could not save" in text and KEPT in text
+      and not list(sm.KEY_FILE.parent.glob("vast_api_key*tmp*")),
+      "the new key works but cannot be written: the old one stays whole, and no half file is left: %r" % text)
+odd = [try_key(k) for k in ("x" * 30 + "\u2019", "x" * 30 + "\x00", "short", "two words " * 4)]
+check(all(not p[0] and p[2] == OLD and "does not look like" in p[1] for p in odd) and not during,
+      "text that cannot be a key is refused before anything is sent: %r" % odd[0][1])
+check(len(everything) == 17 and not any(k in t for t in everything for k in (OLD, GOOD, WRONG, "x" * 30)),
+      "no message or log line holds a key, also when Vast.ai's answer repeats it")
+os.environ.pop("VAST_API_KEY", None)
+sm.API, sm._key_cache = real_api, None
+sm.KEY_FILE.unlink(missing_ok=True)
+vast.shutdown()
 finish()

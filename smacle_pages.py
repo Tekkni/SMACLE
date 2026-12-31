@@ -2454,12 +2454,12 @@ GEN_PAGE = r"""<!doctype html>
           <button id="gm-tab-fav" onclick="gmMode('favorites')">My favourites</button>
           <button id="gm-tab-search" onclick="gmMode('search')">Search</button>
         </div>
-        <div class="row" id="gm-search" style="display:none">
-          <input id="gm-q" class="grow" placeholder="Search Civitai" onkeydown="if(event.key==='Enter')gmLoad()">
+        <div class="row" id="gm-search">
+          <input id="gm-q" class="grow" placeholder="Search Civitai" onkeydown="if(event.key==='Enter')gmMode('search')">
           <label class="muted" for="gm-type">Model type</label>
           <select id="gm-type"><option value="">All</option><option value="Checkpoint">Checkpoints</option>
             <option value="LORA">LoRAs</option><option value="TextualInversion">Embeddings (Textual Inversion)</option></select>
-          <button onclick="gmLoad()">Go</button>
+          <button onclick="gmMode('search')">Go</button>
         </div>
         <div class="row">
           <span class="muted" style="width:40px">Site</span>
@@ -2471,7 +2471,10 @@ GEN_PAGE = r"""<!doctype html>
           <select id="gm-base" class="grow" onchange="gmSaveBase(); gmLoad()" title="Only models for this base model"><option value="">All base models</option></select>
         </div>
         <div id="gm-dl"></div>
-        <div id="gm-list" class="muted"></div>
+        <div id="gm-list" class="muted">Nothing is asked of Civitai until you click or change something here. <b>My favourites</b>
+          gets the models you bookmarked; <b>Search</b> gets the most downloaded ones, or what you typed. Another site or
+          base model gets a new list too. Your Civitai API key goes with the question if you saved one, and the small
+          pictures come from Civitai as well. The full list of base models appears after the first click.</div>
         <button id="gm-more" style="display:none; margin-top:6px" onclick="gmLoad(true)">More</button>
         <div class="muted" style="margin-top:6px">Favourites = the models you bookmarked on Civitai. Downloads go to your
           instance and appear in the lists above when they are done.</div>
@@ -3561,10 +3564,10 @@ async function poll() {
   pollTimer = setTimeout(poll, st.running ? 400 : 2500);
 }
 // ---- Get models from Civitai (mini browser) ----
-let gm = { mode: "favorites", next: null, items: [], hasKey: false, wasBusy: false, timer: null };
+let gm = { mode: "favorites", next: null, items: [], hasKey: false, wasBusy: false, timer: null, turn: 0, lists: null };
 function gmSize(b) { return b ? (b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB") : ""; }
 async function gmState() {
-  let s; try { s = await get("/api/models"); } catch (e) { return; }
+  let s; try { s = await get("/api/models?local=1"); } catch (e) { return; }
   gm.hasKey = s.tokens.civitai;
   document.getElementById("gm-key").style.display = gm.hasKey ? "none" : "block";
   const active = s.models.filter(m => m.status === "downloading" || m.status === "queued" || (m.status === "failed" && m.error));
@@ -3577,18 +3580,26 @@ async function gmState() {
   clearTimeout(gm.timer);
   gm.timer = setTimeout(gmState, s.busy ? 3000 : 20000);
 }
-function gmMode(mode) {
-  gm.mode = mode;
+function gmMode(mode) { gm.mode = mode; gmLoad(); }
+function gmTabs() {
+  const mode = gm.mode;
   document.getElementById("gm-search").style.display = mode === "search" ? "flex" : "none";
   document.getElementById("gm-tab-fav").className = mode === "favorites" ? "primary" : "";
   document.getElementById("gm-tab-search").className = mode === "search" ? "primary" : "";
   document.getElementById("gm-tab-fav").style.padding = document.getElementById("gm-tab-search").style.padding = "5px 12px";
-  gmLoad();
 }
+// 1.9.0: the one way to Civitai from this card, and only on a click or a change here (the author, 31 December 2026: what
+// reaches another site waits for the user). turn: a later click makes an earlier one that still waits stop.
 async function gmLoad(more) {
-  const list = document.getElementById("gm-list");
+  const list = document.getElementById("gm-list"), turn = ++gm.turn;
+  gmTabs();
+  if (!more) list.textContent = "Loading…";
+  await gm.ready;                                             // is there a key? (asked on this PC when the page opened)
+  if (turn !== gm.turn) return;
   if (gm.mode === "favorites" && !gm.hasKey) { list.textContent = "Save your API key above to see your favourites."; return; }
-  if (!more) { gm.items = []; gm.next = null; list.textContent = "Loading…"; }
+  if (!more) { gm.items = []; gm.next = null; document.getElementById("gm-more").style.display = "none"; }
+  await (gm.lists = gm.lists || gmBases());                   // Civitai's own lists, once
+  if (turn !== gm.turn) return;
   let r;
   try {
     const body = { mode: gm.mode, query: document.getElementById("gm-q").value, types: document.getElementById("gm-type").value,
@@ -3597,7 +3608,8 @@ async function gmLoad(more) {
     const resp = await fetch("/api/civitai-browse", { method: "POST",
       headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(body) });
     const j = await resp.json(); if (!j.ok) throw new Error(j.error); r = j.result;
-  } catch (e) { list.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; return; }
+  } catch (e) { if (turn === gm.turn) list.innerHTML = '<span class="bad">' + esc(e.message) + "</span>"; return; }
+  if (turn !== gm.turn) return;
   gm.items = gm.items.concat(r.items); gm.next = r.next;
   document.getElementById("gm-more").style.display = r.next ? "inline-block" : "none";
   if (!gm.items.length) { list.textContent = gm.mode === "favorites" ? "No favourites yet: bookmark models on Civitai." : "Nothing found."; return; }
@@ -3627,12 +3639,13 @@ async function gmSaveKey() {
 }
 async function gmSaveSite() {
   try { await act("civitai-site", { site: document.getElementById("gm-site").value }); } catch (e) { return; }
-  await gmBases(); gmLoad();
+  gm.lists = null; gmLoad();
 }
 function gmSaveBase() { try { localStorage.setItem("smacle-base", document.getElementById("gm-base").value); } catch (e) {} }
-async function gmBases() {
-  let b; try { b = await act("civitai-bases"); } catch (e) { return; }
-  const el = document.getElementById("gm-base");
+async function gmBases(local) {                              // local: only what SMACLE has already, Civitai is not asked
+  let b; try { b = await act("civitai-bases", { local: !!local }); } catch (e) { return; }
+  if (local && gm.turn) return;                               // the user was quicker: Civitai's own lists are on their way
+  const el = document.getElementById("gm-base"), chosen = el.value;
   const opt = n => '<option value="' + esc(n) + '">' + esc(n) + "</option>";
   el.innerHTML = '<option value="">All base models</option>' +
     (b.popular.length ? '<optgroup label="Popular">' + b.popular.map(opt).join("") + "</optgroup>" : "") +
@@ -3643,10 +3656,13 @@ async function gmBases() {
     t.value = cur;
   }
   if (b.site) document.getElementById("gm-site").value = b.site;
-  let saved = ""; try { saved = localStorage.getItem("smacle-base") || ""; } catch (e) {}
+  let saved = local ? "" : chosen; try { saved = localStorage.getItem("smacle-base") || saved; } catch (e) {}
+  // without Civitai's own list (not asked yet, or no answer) your base model stays, also when it is not in the short one
+  if (saved && !b.other.length && ![...el.options].some(o => o.value === saved)) el.insertAdjacentHTML("beforeend", opt(saved));
   if (saved && [...el.options].some(o => o.value === saved)) el.value = saved;
 }
-gmState().then(gmBases).then(() => gmMode(gm.hasKey ? "favorites" : "search"));
+gm.ready = gmState().then(() => { if (!gm.turn) gm.mode = gm.hasKey ? "favorites" : "search"; });
+gmBases(true);
 // Compact status, the essentials of the main screen.
 let stripState = {}, stripCosts = null;
 async function strip() {
@@ -3800,6 +3816,24 @@ UI_PAGE = r"""<!doctype html>
     <div id="topup" style="margin-top:10px"></div>
   </section>
 
+  <section class="card" id="yours">
+    <div class="row"><h2 class="grow">Your instances</h2>
+      <button onclick="refresh()">Refresh</button></div>
+    <div id="instances" class="muted">Loading…</div>
+    <pre id="comfylog" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
+    <details id="keybox" style="margin-top:10px">
+      <summary>Using SMACLE on another PC, or after reinstalling? <span class="hint">(click to open)</span></summary>
+      <p class="muted" style="margin:8px 0">Each SMACLE installation has its own key. An instance only lets in the keys it
+        knew when it was made. If you rented the instance from another PC, or before you (re)installed SMACLE, it will
+        refuse this one ("Permission denied").</p>
+      <p class="muted" style="margin:0 0 8px">Pick the instance and press "Attach SMACLE's key". Wait about half a minute,
+        then open the tunnel. You only need to do this once for each new instance that refuses.</p>
+      <div class="row"><select id="keyinst"></select>
+        <button onclick="attachKey(document.getElementById('keyinst').value)">Attach SMACLE's key</button></div>
+      <div id="key-wait" class="muted" style="display:none; margin-top:6px; font-size:14px"></div>
+    </details>
+  </section>
+
   <section class="card" id="setup">
     <h2>Set-up</h2>
     <div id="setup-body" class="muted">Checking…</div>
@@ -3869,35 +3903,18 @@ UI_PAGE = r"""<!doctype html>
       The ticker under the preview in SMACLE Generate shows which one is really in use.</p>
   </section>
 
-
-  <section class="card">
-    <div class="row"><h2 class="grow">Your instances</h2>
-      <button onclick="refresh()">Refresh</button></div>
-    <div id="instances" class="muted">Loading…</div>
-    <pre id="comfylog" style="display:none; max-height:260px; overflow:auto; font-size:12px; white-space:pre-wrap"></pre>
-    <details id="keybox" style="margin-top:10px">
-      <summary>Using SMACLE on another PC, or after reinstalling? <span class="hint">(click to open)</span></summary>
-      <p class="muted" style="margin:8px 0">Each SMACLE installation has its own key. An instance only lets in the keys it
-        knew when it was made. If you rented the instance from another PC, or before you (re)installed SMACLE, it will
-        refuse this one ("Permission denied").</p>
-      <p class="muted" style="margin:0 0 8px">Pick the instance and press "Attach SMACLE's key". Wait about half a minute,
-        then open the tunnel. You only need to do this once for each new instance that refuses.</p>
-      <div class="row"><select id="keyinst"></select>
-        <button onclick="attachKey(document.getElementById('keyinst').value)">Attach SMACLE's key</button></div>
-      <div id="key-wait" class="muted" style="display:none; margin-top:6px; font-size:14px"></div>
-    </details>
-  </section>
-
   <section class="card" id="models">
     <h2>Models</h2>
     <div id="id-notice" class="warnbox" style="display:none; border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:0 0 10px">
-      <b>New:</b> after the tunnel opens, SMACLE looks up checkpoints it does not know at Civitai, by a fingerprint of the
-      file (not the file itself), so Stability Matrix and SMACLE Generate know what they are. Your Civitai token is not
-      sent with it, unless Civitai does not know a file without it. You can switch it off just below.
+      <b>Looking up your checkpoints</b> is part of how SMACLE works. It needs to know what type a checkpoint is to offer
+      you the right starting settings. So after the tunnel opens, SMACLE asks Civitai about checkpoints it does not know
+      yet. Only a fingerprint of the file is sent (a code worked out from it), not the file itself. Your Civitai token goes
+      with it only when Civitai does not know the file without it. You can switch it off just below.
       <button onclick="act('notice-seen',{name:'identify'}).then(refresh)">Got it</button></div>
     <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="aid-on"
       style="margin-top:3px" onchange="act('auto-identify',{enabled:this.checked})"><span>Look up checkpoints SMACLE does
-      not know at Civitai by themselves (by their fingerprint, once per file)</span></label>
+      not know at Civitai, by their fingerprint, once per file. On because it is part of how SMACLE works: it needs the
+      type of a checkpoint to offer the right starting settings.</span></label>
     <label style="display:flex; gap:8px; align-items:flex-start; margin:0 0 8px"><input type="checkbox" id="chk-dl"
       style="margin-top:3px" onchange="act('check-downloads',{enabled:this.checked})"><span>After a download from Civitai,
       check the file against Civitai's fingerprint. The instance reads the whole file once more, so it takes a little
@@ -4058,6 +4075,10 @@ async function act(name, body) {
 const VAST_KEYS_URL = "https://cloud.vast.ai/manage-keys/";   // docs.vast.ai/guides/reference/api-keys
 function renderSetup(s) {
   const el = document.getElementById("setup-body");
+  // 1.9.0: Set-up stands above "Your instances" only while something is still missing, so a new user starts there
+  { const card = document.getElementById("setup"), yours = document.getElementById("yours");
+    const before = s.api_key && s.ssh_key && s.ssh_tools ? document.getElementById("autostop") : yours;
+    if (card.nextElementSibling !== before) before.parentNode.insertBefore(card, before); }
   let h = "";
   if (s.key_in_project_folder)
     h += '<p class="bad">There is a vast_api_key.txt in the project folder, which may be shared. Move or delete it first.</p>';

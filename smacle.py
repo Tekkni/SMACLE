@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.8.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.9.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -95,6 +95,7 @@ SSH_KEY = Path.home() / ".smacle" / "smacle_ed25519"   # private half; never sha
 SSH_PUB = SSH_KEY.with_name(SSH_KEY.name + ".pub")    # public half; safe to share
 
 _key_cache = None
+_key_lock = threading.Lock()     # reading the key file and putting a new key in place never cross (1.9.0)
 
 
 def load_key():
@@ -108,15 +109,16 @@ def load_key():
             "Warning: there is a vast_api_key.txt in the project folder, which "
             "may be shared.\nPlease move it to: %s" % KEY_FILE
         )
-    key = os.environ.get("VAST_API_KEY", "").strip()
-    if not key and KEY_FILE.is_file():
-        key = KEY_FILE.read_text(encoding="utf-8").strip()
-    if not key:
-        sys.exit(
-            "No API key found.\n"
-            "Create the file %s containing only your key." % KEY_FILE
-        )
-    _key_cache = key
+    with _key_lock:
+        key = os.environ.get("VAST_API_KEY", "").strip()
+        if not key and KEY_FILE.is_file():
+            key = KEY_FILE.read_text(encoding="utf-8").strip()
+        if not key:
+            sys.exit(
+                "No API key found.\n"
+                "Create the file %s containing only your key." % KEY_FILE
+            )
+        _key_cache = key
     return key
 
 
@@ -124,6 +126,14 @@ class NoAnswer(SystemExit):
     """No answer right now (the instance over SSH, or Vast.ai): worth trying again in a moment. A SystemExit, like
     SMACLE's other messages, so every place that already handles those keeps working; only code that can wait
     and try again (the download queue) tells it apart."""
+
+
+class VastError(SystemExit):
+    """Vast.ai answered with an error; status is its HTTP number, so a refused key can be told from a fault (1.9.0)."""
+
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
 
 
 class _SameHostAuth(urllib.request.HTTPRedirectHandler):
@@ -141,11 +151,11 @@ class _SameHostAuth(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def call(method, path, payload=None):
-    """Make a call to the Vast.ai API and return the response."""
+def call(method, path, payload=None, key=None):
+    """Make a call to the Vast.ai API and return the response. key: a key to try instead of the one SMACLE uses."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(API + path, data=data, method=method)
-    req.add_header("Authorization", "Bearer " + load_key())
+    req.add_header("Authorization", "Bearer " + (key or load_key()))
     req.add_header("Content-Type", "application/json")
     req.add_header("User-Agent", "smacle/" + VERSION)
     for attempt in range(4):
@@ -165,7 +175,7 @@ def call(method, path, payload=None):
                 continue
             if err.code == 429:
                 raise NoAnswer("Vast.ai is busy with too many requests from SMACLE; it will work again in a moment.")
-            sys.exit("Vast.ai returned error %s: %s" % (err.code, detail))
+            raise VastError("Vast.ai returned error %s: %s" % (err.code, detail), err.code)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as err:
             raise NoAnswer("Could not connect to Vast.ai: %s" % getattr(err, "reason", err))
     return json.loads(raw) if raw.strip() else {}
@@ -1003,18 +1013,70 @@ def ui_setup_state():
     }
 
 
-def ui_save_api_key(key):
-    key = (key or "").strip()
-    if len(key) < 20 or any(c.isspace() for c in key):
-        raise UiError("That does not look like a Vast.ai API key. Copy it again and paste only the key.")
-    write_private(KEY_FILE, key)
-    global _key_cache
-    _key_cache = None
+def _check_api_key(key):
+    """Ask Vast.ai with this one key, past the key in use, VAST_API_KEY and the remembered instances. Returns None when
+    Vast.ai accepts it, else what happened. What Vast.ai wrote is left out: it could repeat the key (rule 1)."""
+    unchecked = "SMACLE could not check this key, so it was not saved: "
     try:
-        guarded(get_instances)          # check that the key works
-    except UiError as err:
-        KEY_FILE.unlink(missing_ok=True)
-        raise UiError("Vast.ai did not accept this key, so it was not saved. (%s)" % err)
+        data = call("GET", "/v1/instances/?limit=25", key=key)
+    except VastError as err:
+        if err.status in (401, 403):
+            return "Vast.ai did not accept this key (error %s), so it was not saved." % err.status
+        return unchecked + "Vast.ai answered with error %s." % err.status
+    except NoAnswer as err:
+        return unchecked + str(err.code).replace(key, "[hidden]").rstrip(".") + "."
+    except (Exception, SystemExit) as err:
+        return unchecked + "the answer could not be read (%s)." % type(err).__name__
+    if not isinstance(data, dict) or not data or data.get("success") is False or data.get("error"):
+        return unchecked + "the answer was not a list of instances."
+    return None
+
+
+def _put_api_key(key):
+    """The accepted key takes the old one's place in one go, so a failed write never costs the old key."""
+    global _key_cache
+    tmp = KEY_FILE.with_name(KEY_FILE.name + ".tmp")
+    with _key_lock:
+        try:
+            write_private(tmp, key)
+            for attempt in range(20):
+                try:
+                    os.replace(tmp, KEY_FILE)
+                    break
+                except PermissionError:       # Windows: another program has the file open for a moment
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.1)
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            raise
+        _key_cache = os.environ.get("VAST_API_KEY", "").strip() or key
+
+
+def ui_save_api_key(key):
+    """A new Vast.ai key is saved only after Vast.ai accepted it; until then the old one stays, in the file and in use
+    (1.9.0; before that the new key was written first, and any error removed the file)."""
+    key = (key or "").strip()
+    if not re.fullmatch(r"[!-~]{20,}", key):
+        raise UiError("That does not look like a Vast.ai API key. Copy it again and paste only the key.")
+    if OLD_KEY_FILE.exists():                 # load_key() refuses to work while it is there
+        raise UiError("There is a vast_api_key.txt in the project folder, which may be shared. Move or delete it first; "
+                      "this key was not checked or saved.")
+    env = os.environ.get("VAST_API_KEY", "").strip()
+    kept = " The key SMACLE already had is kept." if env or (KEY_FILE.is_file() and KEY_FILE.stat().st_size) else ""
+    problem = _check_api_key(key)
+    if problem:
+        raise UiError(problem + kept)
+    try:
+        _put_api_key(key)
+    except OSError as err:
+        raise UiError("Vast.ai accepts this key, but SMACLE could not save it on this PC (%s).%s"
+                      % (err.strerror or type(err).__name__, kept))
+    forget_instances()                        # the new key can be another account's
+    if env and env != key:
+        return ("The API key works and has been saved on this PC. SMACLE goes on with the key in the environment variable "
+                "VAST_API_KEY, though: that one goes first for as long as it is set.")
     return "The API key works and has been saved on this PC."
 
 
@@ -7657,8 +7719,10 @@ def ui_models_seen(b):
     return text
 
 
-def ui_models_state():
-    if not _ids_filling["busy"] and any(_needs_ids(m) for m in _models()):
+def ui_models_state(local=False):
+    """The model list with what is running. local (1.9.0, SMACLE Generate's look at running downloads): Civitai is not
+    asked for the page numbers old entries lack; the main screen's own look does that."""
+    if not local and not _ids_filling["busy"] and any(_needs_ids(m) for m in _models()):
         _ids_filling["busy"] = True
         threading.Thread(target=_fill_model_ids, daemon=True).start()
     iid = None
@@ -8478,15 +8542,17 @@ TYPE_LABELS = {"Checkpoint": "Checkpoints", "LORA": "LoRAs", "LoCon": "LoCon / L
                "Controlnet": "ControlNet"}
 
 
-def ui_civitai_bases():
-    """Civitai's own lists (GET /api/v1/enums): base models (popular first) and model types."""
+def ui_civitai_bases(local=False):
+    """Civitai's own lists (GET /api/v1/enums): base models (popular first) and model types. local (1.9.0): only what
+    SMACLE has already, without asking Civitai, for a page that has just opened."""
     if _base_models["list"] is None:
         names, types = [], []
         try:
-            code, _h, raw = _web("https://%s/api/v1/enums" % civitai_site())
-            if code == 200:
-                data = json.loads(raw)
-                names, types = data.get("BaseModel") or [], data.get("ModelType") or []
+            if not local:
+                code, _h, raw = _web("https://%s/api/v1/enums" % civitai_site())
+                if code == 200:
+                    data = json.loads(raw)
+                    names, types = data.get("BaseModel") or [], data.get("ModelType") or []
         except (UiError, ValueError):
             pass
         if not names:
@@ -8658,7 +8724,7 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "models-download": lambda b: ui_models_download(b),
     "models-delete-remote": lambda b: ui_models_delete_remote(b),
     "civitai-browse": lambda b: ui_civitai_browse(b),
-    "civitai-bases": lambda b: ui_civitai_bases(),
+    "civitai-bases": lambda b: ui_civitai_bases(bool(b.get("local"))),
     "civitai-site": lambda b: ui_save_civitai_site(b),
     "identify-model": lambda b: ui_identify_model(b),
     "maker-notes": lambda b: ui_maker_notes(b),
@@ -8813,7 +8879,7 @@ class UiHandler(http.server.BaseHTTPRequestHandler):
                               .replace("__KOBOLD_GEN__", _kobold.GEN_HTML if _kobold else ""), "text/html")   # 1.0.0: chat column (smacle_kobold.py)
         route, _, query = self.path.partition("?")
         if route == "/api/models":
-            return self._json(ui_models_state)
+            return self._json(lambda: ui_models_state(query == "local=1"))
         if route == "/api/models/export":
             data = models_export_text().encode("utf-8")
             self.send_response(200)
