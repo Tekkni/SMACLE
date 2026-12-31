@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.7.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.8.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2684,6 +2684,7 @@ def ui_gen_options():
             # 1.3.0: per checkpoint its type and whether it needs its own text encoder (the comparison's page)
             "compare_info": compare_info(_choices(info, "CheckpointLoaderSimple", "ckpt_name")),
             "compare_types": compare_types(_choices(info, "CheckpointLoaderSimple", "ckpt_name")),      # 1.5.0
+            "compare_settings": compare_page_settings(),      # 1.8.0: the comparison page's own fields, never a prompt
             "compare_limits": {"encoders": COMPARE_MAX_ENCODERS, "cross": COMPARE_MAX_CROSS, "prompts": COMPARE_MAX_PROMPTS,
                                "images": COMPARE_MAX_IMAGES, "ask": COMPARE_ASK_IMAGES},
             # 0.99.0: the advice for the opt-in tick, the all-in-one pattern, and the shipped default prompts (a box
@@ -3932,7 +3933,100 @@ def compare_types(names):
 def ui_gen_compare_types(body):
     """What is saved can change in SMACLE Generate while the comparison's page is open: that page asks again."""
     names = [n for n in body.get("names") or [] if isinstance(n, str)][:5000]
-    return {"info": compare_info(names), "types": compare_types(names)}
+    return {"info": compare_info(names), "types": compare_types(names), "engine": {k: _generate_fields()[k] for k in COMPARE_ENGINE}}
+
+
+# 1.8.0 (the author, 31 December 2026: Generate is the engine, not the source): the comparison page has settings of its own,
+# kept in the settings file like Generate's fields. Where the images go and what is in them stays Generate's (COMPARE_ENGINE).
+# Never a prompt: only the fields named here are kept, each one checked, and none of them is text for the model (rule 5).
+COMPARE_ENGINE = ("ws_save", "keep_meta", "forget_prompt")
+COMPARE_MAX_LORAS = 20
+
+
+def _generate_fields():
+    """SMACLE Generate's fields as SMACLE remembers them."""
+    kept = load_settings().get("generate")
+    return dict(GEN_DEFAULTS, **(kept if isinstance(kept, dict) else {}))
+
+
+def _compare_name(v):
+    """A name from outside (a file, a sampler): one short line without invisible characters, else ValueError."""
+    if not isinstance(v, str) or len(v) > 300 or not v.isprintable():
+        raise ValueError
+    return v
+
+
+def _compare_number(kind, least, most):
+    def number(v):
+        n = kind(str(v).strip()) if isinstance(v, (int, float, str)) and not isinstance(v, bool) and len(str(v)) <= 30 else None
+        if n is None or not least <= n <= most:
+            raise ValueError
+        return n
+    return number
+
+
+def _compare_loras(v):
+    if not isinstance(v, list) or len(v) > COMPARE_MAX_LORAS:
+        raise ValueError
+    return [{"name": _compare_name(x["name"]), "weight": _compare_number(float, -100, 100)(x["weight"])} for x in v]
+
+
+def _compare_hires(v):
+    """The numbers of the two hires passes. Not their upscaler: like the final one it starts at "none" every time."""
+    if not isinstance(v, list) or len(v) != 2:
+        raise ValueError
+    own = lambda x, check: "" if x in ("", None) else check(x)
+    return [{"upscaler": "", "factor": _compare_number(float, *GEN_HIRES_FACTOR)(x["factor"]), "denoise": _compare_number(float, *GEN_HIRES_DENOISE)(x["denoise"]),
+             "steps": own(x.get("steps"), _compare_number(int, 1, 150)), "cfg": own(x.get("cfg"), _compare_number(float, 0.01, 30))} for x in v]
+
+
+def _compare_parts(v):
+    """Per type the text encoder, encoder type and VAE chosen in its block."""
+    if not isinstance(v, dict) or len(v) > 100:
+        raise ValueError
+    return {_compare_name(group): {k: _compare_name(x.get(k, "")) for k in ("text_encoder", "te_type", "vae")} for group, x in v.items()}
+
+
+_compare_side = _compare_number(int, 64, 4096)
+COMPARE_KEEPS = {"width": _compare_side, "height": _compare_side, "scale": _compare_number(float, GEN_SCALE_MIN, GEN_SCALE_MAX),
+                 "seed": _compare_number(int, -1, 2 ** 64 - 1), "seeds": _compare_number(int, 1, COMPARE_MAX_SEEDS),
+                 "steps": _compare_number(int, 1, 150), "cfg": _compare_number(float, 0.01, 30), "clip_skip": _compare_number(int, 1, 2),
+                 "sampler": _compare_name, "scheduler": _compare_name, "model": _compare_name, "text_encoder": _compare_name,
+                 "te_type": _compare_name, "vae": _compare_name, "loras": _compare_loras, "hires": _compare_hires, "parts": _compare_parts}
+
+
+def _compare_kept(given):
+    """The fields of the comparison page in `given` that can be kept; what does not fit (a number half typed) is left out."""
+    fields = {}
+    for key, check in COMPARE_KEEPS.items():
+        try:
+            fields[key] = check(given[key])
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+            continue
+    return fields
+
+
+def compare_page_settings():
+    """What the comparison page starts with: its own fields as kept, or the first time what SMACLE remembers of Generate. The
+    upscaler and hires fix start off every time, as in Generate."""
+    kept = load_settings().get("compare_page")
+    fields = dict(_compare_kept(GEN_DEFAULTS), seeds=COMPARE_MAX_SEEDS, parts={})
+    fields.update(_compare_kept(kept if isinstance(kept, dict) and kept else _generate_fields()))
+    return dict(fields, upscaler="", hires_passes=0)
+
+
+def ui_gen_compare_keep(body):
+    """The comparison page tells its fields when one changes, and at Start. Nothing of them is printed or logged."""
+    fields = _compare_kept(body)
+    with changing_settings() as settings:
+        settings["compare_page"] = dict(_compare_kept(compare_page_settings()), **fields)
+    return {"ok": True}
+
+
+def ui_gen_compare_generate():
+    """Generate's fields as SMACLE remembers them, for the page's button that copies them while no Generate tab is open.
+    Hires fix and "Upscale with" start off every time in Generate, so a remembered one does not count."""
+    return dict(_generate_fields(), hires_passes=0, upscaler="")
 
 
 def compare_info(names):
@@ -3965,13 +4059,8 @@ def _size_at(pixels, width, height):
     return side((pixels * width / height) ** 0.5), side((pixels * height / width) ** 0.5)
 
 
-def _whose_settings(body):
-    """Where the comparison page's fields come from, for what it says about them: an image dropped there, or Generate."""
-    return "the image" if body.get("from_image") is True else "SMACLE Generate"
-
-
 def _saved_size(saved, o):
-    """The size saved with a model's or type's settings, at the screen's frame: the fields to set; {} when none is usable."""
+    """The size saved with a model's or type's settings, at the page's frame: the fields to set; {} when none is usable."""
     try:
         w, h, scale = int(saved["width"]), int(saved["height"]), float(saved.get("scale") or 1)
         sw, sh = int(o["width"]), int(o["height"])
@@ -3982,7 +4071,7 @@ def _saved_size(saved, o):
         return {}
 
 
-def _not_there(values, instead, whose, notes):
+def _not_there(values, instead, notes, whose="this page"):
     """A sampler or scheduler this instance does not have: the one from `instead` takes its place, and it is said."""
     for key, there in zip(("sampler", "scheduler"), _sampler_lists()):
         if there and key in values and values[key] not in there:
@@ -3990,7 +4079,7 @@ def _not_there(values, instead, whose, notes):
             values[key] = instead.get(key)
 
 
-def _best_settings(name, kind, o, presets, whose="SMACLE Generate"):
+def _best_settings(name, kind, o, presets):
     """For a type without settings in the request: (the fields to set, where they come from, notes). What the user saved for
     this model, else for its type, else SMACLE's starting settings for the type, else the screen's. The size keeps the screen's
     frame, at the number of pixels that was saved; without a saved size it is the screen's."""
@@ -4011,19 +4100,26 @@ def _best_settings(name, kind, o, presets, whose="SMACLE Generate"):
             if kind["turbo"] and not turbo:
                 notes.append("The name says turbo or distilled, and SMACLE has no starting settings for that: check its page.")
         else:
-            source = "the settings from %s (nothing saved, and SMACLE has no starting settings for this type)" % whose
-    _not_there(values, o, whose, notes)
+            source = "the sampler settings of this page (nothing saved, and SMACLE has no starting settings for this type)"
+    _not_there(values, o, notes)
     return values, source, notes
 
 
 # What a type's boxes were filled in with, as the page says it with its request ("from"); "" = left out of the sentence
 _COMPARE_FROM = {"saved": "your saved settings for the type %(group)s", "start": "SMACLE's starting settings for %(group)s",
                  "turbo": "SMACLE's turbo starting settings for %(group)s",
-                 "screen": "the settings from %(whose)s (nothing saved, and SMACLE has no starting settings for this type)",
+                 "screen": "the sampler settings of this page (nothing saved, and SMACLE has no starting settings for this type)",
                  "generate": "the settings from SMACLE Generate, given to every type", "image": "the settings from the image, given to every type"}
 
 
-def _group_settings(name, kind, part, o, presets, whose):
+def _group_size(group, part, o, presets):
+    """The size a type's images get from the size saved for it: the fields to set, {} for the page's own size."""
+    if part.get("size", True) is False or group == COMPARE_UNKNOWN:
+        return {}
+    return _saved_size((presets["types"].get(group) or {}).get("values") or {}, o)
+
+
+def _group_settings(name, kind, part, o, presets):
     """1.5.0: (the fields to set, where they come from, notes, what is missing) for one checkpoint, from what stands in its
     type's boxes on the page (part["settings"]). Only two things go before the boxes, each with its own tick there: settings
     saved for this checkpoint itself ("own"), and SMACLE's turbo starting settings for a turbo file ("turbo")."""
@@ -4034,28 +4130,26 @@ def _group_settings(name, kind, part, o, presets, whose):
     turbo = _type_starts(group)[1]
     if scope == "model" and part.get("own", True) is not False:
         values = dict(boxes, **{k: saved[k] for k in COMPARE_SETTINGS if saved.get(k) not in (None, "")})
-        _not_there(values, boxes, "the type's boxes", notes)
+        _not_there(values, boxes, notes, "the type's boxes")
         values.update(_saved_size(saved, o))
         return values, "your saved settings for this model", notes, []
     if kind["turbo"] and turbo and part.get("turbo") is True:
         values, source = _start_values(turbo), "SMACLE's turbo starting settings for %s (%s)" % (group, turbo["name"])
-        _not_there(values, boxes, "the type's boxes", notes)
+        _not_there(values, boxes, notes, "the type's boxes")
     else:
         values = boxes
-        source = _COMPARE_FROM.get(part.get("from"), "the type's boxes") % {"group": group, "whose": whose}
+        source = _COMPARE_FROM.get(part.get("from"), "the type's boxes") % {"group": group}
         words = {"sampler": "sampler", "scheduler": "scheduler", "steps": "steps", "cfg": "CFG", "clip_skip": "CLIP skip"}
         edited = [words[k] for k in COMPARE_SETTINGS if k in (part.get("edited") or [])]
         if edited:
             source += ", with your own %s" % (" and ".join([", ".join(edited[:-1]), edited[-1]] if len(edited) > 1 else edited))
         there = {"saved": (presets["types"].get(group) or {}).get("values"), "turbo": turbo and _start_values(turbo),
                  "start": _type_starts(group)[0] and _start_values(_type_starts(group)[0])}.get(part.get("from")) or {}
-        _not_there({k: there[k] for k in ("sampler", "scheduler") if there.get(k) and k not in (part.get("edited") or [])}, boxes, whose, notes)
+        _not_there({k: there[k] for k in ("sampler", "scheduler") if there.get(k) and k not in (part.get("edited") or [])}, boxes, notes)
         if kind["turbo"] and part.get("from") != "turbo":
             notes.append("The name says turbo or distilled: these settings may not suit it, check its page.")
     missing = [key for key, there in zip(("sampler", "scheduler"), _sampler_lists()) if not values[key] or (there and values[key] not in there)]
-    if part.get("size", True) is not False and group != COMPARE_UNKNOWN:
-        values = dict(values, **_saved_size((presets["types"].get(group) or {}).get("values") or {}, o))
-    return values, source, notes, missing
+    return dict(values, **_group_size(group, part, o, presets)), source, notes, missing
 
 
 def _box(part, key):
@@ -4150,14 +4244,14 @@ def _type_columns(body, o, names, cfgs):
         kind = _checkpoint_type(name, known)
         part = groups.get(kind["type"]) if isinstance(groups, dict) else None
         part = part if isinstance(part, dict) else {}
-        whose, lacks, steps = _whose_settings(body), [], []
+        lacks, steps = [], []
         if isinstance(part.get("settings"), dict):                  # 1.5.0: what stands in the type's boxes
-            values, source, notes, lacks = _group_settings(name, kind, part, o, presets, whose)
+            values, source, notes, lacks = _group_settings(name, kind, part, o, presets)
             steps = _cfg_steps(part.get("cfg"), kind["type"])
         elif mode == "best":
-            values, source, notes = _best_settings(name, kind, o, presets, whose)
+            values, source, notes = _best_settings(name, kind, o, presets)
         else:
-            values, source, notes = {}, "the settings from %s, the same for all" % whose, []
+            values, source, notes = {}, "the settings of this page, the same for all", []
         parts, missing = _type_parts(kind, part)
         # 1.5.0: "Send the negative prompt", per type; a request without it sends it, as before
         no_negative = part.get("send_negative", True) is False
@@ -4230,7 +4324,7 @@ def _compare_plan(body):
             column["prompts"] = _type_prompts(body, o, column["type"] if column["type"] in COMPARE_TIPS else "", column["before"])
     else:
         columns = [{"name": ck + " + " + te if what == "both" else ck if what == "checkpoints" else te, "ck": ck, "te": te,
-                    "source": "the settings from " + _whose_settings(body), "notes": [], "na": None, "prompts": prompts,
+                    "source": "the settings of this page", "notes": [], "na": None, "prompts": prompts,
                     "set": {k: v for k, v in (("model", ck), ("text_encoder", te)) if v is not None}}
                    for ck in cks for te in tes]      # one checkpoint after the other: each is loaded once
         for cfg in cfgs:
@@ -4295,10 +4389,34 @@ def _job_summary(jobs, no_negative=None):
     return lines
 
 
+def _type_sizes(body):
+    """1.8.0 (the author could not get 832 x 1216 and nothing on the page said why): per type the sizes its images are made at,
+    [[width, height], ...], worked out by the same functions as the jobs; {} while the page's size is not usable. A second
+    size is that of the test prompts in their own frame. A checkpoint's own saved size is not in it: its line says that one."""
+    groups, sizes = body.get("groups"), {}
+    if body.get("what") != "checkpoints" or not isinstance(groups, dict):
+        return sizes
+    o = dict(body.get("settings") or {})
+    labels = ([""] if body.get("screen", True) or body.get("own") else []) + [t for t in body.get("tests") or [] if isinstance(t, str)]
+    presets = checkpoint_presets()
+    try:
+        _check_gen_settings(dict(o, model="-", steps=1, cfg=1, hires_passes=0))
+        for group, part in list(groups.items())[:200]:
+            if not isinstance(part, dict) or not isinstance(part.get("settings"), dict):
+                continue
+            size = dict(o, **_group_size(group, part, o, presets))
+            made = [gen_size(dict(size, width=w, height=h)) for w, h in (
+                _test_size(label, int(size["width"]), int(size["height"]), bool(body.get("own_frame"))) for label in labels or [""])]
+            sizes[group] = [list(x) for x in dict.fromkeys(made)]
+    except UiError:
+        return {}
+    return sizes
+
+
 def ui_gen_compare_plan(body):
     """For the page, before Start: per ticked checkpoint what it will be made with (or why not), the number of images, and
     what stands in the way. Sends nothing, keeps nothing, logs nothing."""
-    answer = {"columns": [], "total": 0, "problem": None, "notes": [], "warnings": []}
+    answer = {"columns": [], "total": 0, "problem": None, "notes": [], "warnings": [], "sizes": _type_sizes(body)}
     try:
         plan = _compare_plan(body)
         columns = plan["columns"] + plan["na"]
@@ -4336,7 +4454,7 @@ def ui_gen_compare_plan(body):
         if loras and len(types) > 1:
             answer["warnings"].append("%s to every checkpoint, also to another type (you ticked %s). A LoRA made for one type "
                                       "usually does nothing or harm on another." % (
-                                          "The LoRA from %s goes" % _whose_settings(body) if loras == 1 else "The %d LoRAs from %s go" % (loras, _whose_settings(body)),
+                                          "The LoRA you added goes" if loras == 1 else "The %d LoRAs you added go" % loras,
                                           " and ".join([", ".join(types[:-1]), types[-1]])))
         made = [c for c in columns if not c["na"]]
         without = sorted({c["type"] for c in made if c["no_negative"]})
@@ -5722,7 +5840,7 @@ def import_settings(chunks, choices, instance=None, compare=False):
     "notes"}. The workflow inside the image counts first, then Stability Matrix's settings, then A1111-style text; each
     fills only what the ones before it did not have. Prints nothing (rule 5).
     compare: for the comparison page. The checkpoint, its text encoder and VAE are chosen there, so they are not read at all;
-    and there are no cards for LoRAs, upscaler and hires fix, so without them in the image they are off."""
+    LoRAs, upscaler and hires fix are the image's own, so without them in the image they are off."""
     texts = _import_texts(chunks)
     lists = {k: [v for v in (choices or {}).get(k) or [] if isinstance(v, str)] if isinstance(choices, dict) else []
              for k in ("checkpoints", "loras", "samplers", "schedulers", "text_encoders", "te_types", "vaes",
@@ -8480,6 +8598,8 @@ UI_ACTIONS = {   # POST /api/<name>, body {"id": ..., ...}
     "gen-compare-estimate": lambda b: ui_gen_compare_estimate(),
     "gen-compare-plan": ui_gen_compare_plan,
     "gen-compare-types": ui_gen_compare_types,
+    "gen-compare-keep": ui_gen_compare_keep,
+    "gen-compare-generate": lambda b: ui_gen_compare_generate(),
     "gen-compare-stop": lambda b: ui_gen_compare_stop(),
     "gen-compare-sent": ui_gen_compare_sent,
     "gen-saveway": lambda b: ui_gen_saveway(b),

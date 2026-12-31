@@ -70,7 +70,8 @@ def fake_comfy(path, payload=None, timeout=15, raw=False):
         lists = {"CheckpointLoaderSimple": {"ckpt_name": [ALL]}, "KSampler": {"sampler_name": [SAMPLERS], "scheduler": [SCHEDULERS]},
                  "CLIPLoader": {"clip_name": [["qwen.safetensors", "t5xxl.safetensors", "qwen-b.safetensors"]], "type": [["stable_diffusion", "cosmos", "flux"]]},
                  "VAELoader": {"vae_name": [["qwen_vae.safetensors", "ae.safetensors"]]}, "SaveImageWebsocket": {},
-                 "LoraLoader": {"lora_name": [["detail.safetensors", "generate-only.safetensors"]]}}
+                 "LoraLoader": {"lora_name": [["detail.safetensors", "generate-only.safetensors"]]},
+                 "UpscaleModelLoader": {"model_name": [["4x-final.pth", "2x-soft.pth"]]}}
         node = path.rsplit("/", 1)[1]
         return {node: {"input": {"required": lists[node]}}} if node in lists else {}
     return [] if path == "/embeddings" else {}
@@ -376,12 +377,13 @@ check(isinstance(a, dict) and a["loras"] == [] and a["fields"].get("hires_passes
       "a picture that says nothing of LoRAs, upscaler or hires fix has none: Generate's do not go along")
 check(str(dropped(png(16, 16, 9))).startswith("UiError: This image carries no settings"), "a picture without settings: refused, in plain words")
 check(not any(DROPPED in x or "a cat" in x for x in said) and json.dumps(sm.load_settings(), sort_keys=True) == kept, "nothing of it is logged or kept (rule 5)")
+# 1.8.0: the page has fields of its own, so what a picture filled in is simply "this page"; the request no longer says from_image
 IMG = dict(O, **{k: v for k, v in D.items() if k not in ("model", "text_encoder", "te_type", "vae", "loras")}, loras=[])
-plan = action("gen-compare-plan", {"settings": IMG, "from_image": True, "what": "checkpoints", "checkpoints": [ANIMA[0], ANIMA[1], ILL, ODD], "groups": PARTS, "mode": "best", "seeds": 1})
+plan = action("gen-compare-plan", {"settings": IMG, "what": "checkpoints", "checkpoints": [ANIMA[0], ANIMA[1], ILL, ODD], "groups": PARTS, "mode": "best", "seeds": 1})
 cols = {c["name"]: c for c in plan["columns"]} if isinstance(plan, dict) else {}
-check(cols and "from the image" in cols[ODD]["source"] and "from the image is used" in " ".join(cols[ANIMA[0]]["notes"]) and "SMACLE Generate" not in json.dumps(plan),
-      "with a picture's settings the page is told \"the image\", not Generate")
-G, a = run(IMG, checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], mode="best", from_image=True)
+check(cols and "settings of this page" in cols[ODD]["source"] and "from this page is used" in " ".join(cols[ANIMA[0]]["notes"]) and "SMACLE Generate" not in json.dumps(plan),
+      "where a setting comes from is said: this page, not Generate: %r" % (cols and cols[ODD]["source"],))
+G, a = run(IMG, checkpoints=[ANIMA[0], ANIMA[1], ILL, ODD], mode="best")
 got = {n: ks(g[0]) for n, g in G.items()}
 check(got == {ANIMA[0]: got.get(ANIMA[0]), ANIMA[1]: ("er_sde", "simple", 30, 4.0, 832, 1248),
               ILL: ("euler_ancestral", "normal", 25, 5.5, 1024, 1536), ODD: ("er_sde", "simple", 33, 4.5, 1024, 1536)}
@@ -461,8 +463,8 @@ try:
 except ImportError:
     sync_playwright = None
     browser_skipped("Playwright is not installed here, so the page was not tried in a browser")
-FIELDS = """() => [document.getElementById('positive').value, document.getElementById('negative').value, screenSet.sampler, String(screenSet.steps),
-  String(screenSet.cfg), String(screenSet.width), String(screenSet.height), String(screenSet.seed), (screenSet.loras || []).map(l => l.name).join()]"""
+FIELDS = """() => [document.getElementById('positive').value, document.getElementById('negative').value, pageSet.sampler, String(pageSet.steps),
+  String(pageSet.cfg), String(pageSet.width), String(pageSet.height), String(pageSet.seed), (pageSet.loras || []).map(l => l.name).join()]"""
 DROP = """([name, type, data, target]) => { const dt = new DataTransfer();
   if (type === 'link') dt.setData('text/uri-list', data); else dt.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, { type }));
   const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }), drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true });
@@ -482,43 +484,44 @@ def drop_steps(page, gen, seen, root):
     before this one is there, blind again."""
     shot = lambda name: page.screenshot(path=os.path.join(SHOTS, name), full_page=True) if SHOTS else None
     b64 = lambda data: base64.b64encode(data).decode()
-    text = lambda: page.inner_text("#from-gen") + "\n" + page.inner_text("#gen-line") + "\n" + page.text_content("#types-tip") + "\n" + page.inner_text("#take-gen")
+    text = lambda: page.inner_text("#from-gen") + "\n" + page.inner_text("#size-now") + "\n" + page.text_content("#sum-sampler")
     gen.evaluate("addLora('generate-only.safetensors', 1)")
     gen.dispatch_event("#steps", "change")
     page.evaluate("byId('setup').open = true")
-    page.wait_for_function("(screenSet.loras || []).length === 1")
+    page.click("#take-gen")
+    page.wait_for_function("(pageSet.loras || []).length === 1")
     before = page.evaluate(FIELDS)
     seen["not a png"] = page.evaluate(DROP, ["notes.txt", "text/plain", b64(b"hello"), "#positive"])
     page.wait_for_selector("text=PNG images only")
     page.evaluate(DROP, ["bare.png", "image/png", b64(png(16, 16, 5)), ""])
     page.wait_for_selector("text=carries no settings")
     seen["link"] = page.evaluate(DROP, ["", "link", "https://example.com/api/gen/image?path=x.png", ""])
-    seen["unchanged"] = page.evaluate(FIELDS) == before and page.evaluate("fromImage") is None
+    seen["unchanged"] = page.evaluate(FIELDS) == before and page.evaluate("picture") is None
     evil_name = "<img src=x onerror=window.hacked=1>.png"
     seen["file"] = page.evaluate(DROP, [evil_name, "image/png", b64(drop_png), "#positive"])
-    page.wait_for_function("!!fromImage")
+    page.wait_for_function("!!picture")
     seen["values"], seen["text"], seen["box"] = page.evaluate(FIELDS), text(), page.inner_text("#drop-box")
     page.wait_for_function("plan && !plan.problem")
     seen["odd"] = page.evaluate("boxes.lines['mystery.safetensors'].textContent")
     shot("drop_setup.png")
-    # the flag: Generate's fields change, its tab broadcasts, the window gets the focus, the lists are loaded again
+    # Generate's fields change, its tab broadcasts, the window gets the focus, the lists are loaded again
     gen.fill("#steps", "17")
     gen.fill("#positive", "typed later in Generate")
     gen.dispatch_event("#steps", "change")
-    page.wait_for_function("String(genSet.steps) === '17'")
+    page.wait_for_timeout(300)
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     page.wait_for_timeout(300)
     page.evaluate("loadOptions()")
     page.wait_for_timeout(500)
     page.check("#cmp-what-enc")
-    seen["encoders"] = page.inner_text("#cmp-intro") + page.inner_text("#gen-line")
+    seen["encoders"] = page.evaluate("(() => { const s = setupBody().settings; return [s.model, s.te_type, s.vae, s.steps]; })()")
     page.check("#cmp-what-ck")
-    page.evaluate("screenLive = false; loadOptions()")
+    page.evaluate("loadOptions()")
     page.wait_for_timeout(500)
     seen["after"], seen["after text"] = page.evaluate(FIELDS), text()
-    seen["sent"] = page.evaluate("(() => { const b = setupBody(); return [b.from_image, b.settings.positive, b.settings.steps, b.settings.loras.length]; })()")
+    seen["sent"] = page.evaluate("(() => { const b = setupBody(); return ['from_image' in b, b.settings.positive, b.settings.steps, b.settings.loras.length]; })()")
     page.click("#take-gen")
-    page.wait_for_function("String(screenSet.steps) === '17' && byId('positive').value === 'typed later in Generate'")
+    page.wait_for_function("String(pageSet.steps) === '17' && byId('positive').value === 'typed later in Generate'")
     seen["back"], seen["back text"] = page.evaluate(FIELDS), text()
     # one of the comparison's own pictures, dragged with the mouse while the names are hidden: the one of anima-01
     names = sm._compare["names"]
@@ -534,10 +537,11 @@ def drop_steps(page, gen, seen, root):
     page.mouse.move(at["x"] + 40, at["y"] + 75, steps=6)
     page.mouse.up()
     page.wait_for_timeout(400)
-    seen["slip"] = page.evaluate("fromImage") is None and not got
+    seen["slip"] = page.evaluate("picture") is None and not got
     mine.drag_to(page.locator("h1"))
-    page.wait_for_function("!!fromImage")
-    seen["blind"] = page.inner_text("#drop-box") + text() + "".join(got) + json.dumps(page.evaluate("fromImage"))
+    page.wait_for_function("!!picture")
+    seen["blind"] = page.inner_text("#drop-box") + text() + "".join(got) + json.dumps(page.evaluate("[picture, Object.assign({}, pageSet, { model: 0 })]"))
+    page.evaluate("window.wasPicture = picture")
     seen["blind values"] = page.evaluate(FIELDS)
     shot("drop_blind.png")
     page.once("dialog", lambda d: d.accept())
@@ -545,9 +549,9 @@ def drop_steps(page, gen, seen, root):
     page.wait_for_selector("text=What was sent")
     page.evaluate("byId('setup').open = false")
     mine.drag_to(page.locator("h1"))
-    page.wait_for_function("fromImage && !fromImage.blind")
+    page.wait_for_function("picture && picture !== window.wasPicture")
     seen["open"], seen["open text"] = page.evaluate(FIELDS), text()
-    seen["still here"] = page.url == root + "/compare" and page.evaluate("typeof fromImage") == "object"
+    seen["still here"] = page.url == root + "/compare" and page.evaluate("typeof picture") == "object"
     # the ticker, on the same page
     page.wait_for_selector("#ticker b", state="attached")
     seen["idle"] = page.inner_text("#ticker")
@@ -615,7 +619,7 @@ check(got == {ANIMA[0]: got.get(ANIMA[0]), ANIMA[1]: ("euler", "normal", 12, 3.2
       and G[ILL][0]["2"]["inputs"]["stop_at_clip_layer"] == -2, "every checkpoint gets what stands in the boxes of its type: %r" % (got,))
 check(got.get(ANIMA[0]) == ("euler", "normal", 44, 3.5), "one with its own saved settings keeps them (its beta57 is not here, so the type's box is used): %r" % (got.get(ANIMA[0]),))
 G, a = run(checkpoints=[ANIMA[0], ANIMA[1], "anima-turbo.safetensors"], groups=typed(type_box(own=False, turbo=False, size=False)))
-check({ks(g[0]) for g in G.values()} == {("euler", "normal", 12, 3.25, 832, 1216)}, "with its ticks off all of a type get its boxes, and Generate's size: %r" % ({ks(g[0]) for g in G.values()},))
+check({ks(g[0]) for g in G.values()} == {("euler", "normal", 12, 3.25, 832, 1216)}, "with its ticks off all of a type get its boxes, and the page's size: %r" % ({ks(g[0]) for g in G.values()},))
 G, a = run(checkpoints=[ANIMA[1], "anima-turbo.safetensors"], groups=typed(type_box(turbo=True)))
 got = {n: ks(g[0]) for n, g in G.items()}
 check(got == {ANIMA[1]: ("euler", "normal", 12, 3.25, 848, 1232), "anima-turbo.safetensors": ("er_sde", "normal", 10, 1.0, 848, 1232)}, "the turbo tick: only the turbo file gets those; the size saved for the type is used: %r" % (got,))
@@ -738,8 +742,47 @@ check(line(action("gen-compare-sent", {"letter": "A"})) is None and all(g["4"]["
 # LoRAs
 LORA = dict(O, loras=[{"name": "detail.safetensors", "weight": 1}])
 plan = plan_of(settings=LORA, checkpoints=[ANIMA[1], ILL], groups=typed())
-check("The LoRA from SMACLE Generate goes to every checkpoint, also to another type (you ticked Anima and Illustrious)" in " ".join(plan.get("warnings", "?")), "a LoRA over more than one type is said plainly: %r" % (plan.get("warnings", "?"),))
+check("The LoRA you added goes to every checkpoint, also to another type (you ticked Anima and Illustrious)" in " ".join(plan.get("warnings", "?")), "a LoRA over more than one type is said plainly: %r" % (plan.get("warnings", "?"),))
 check(not plan_of(settings=LORA, checkpoints=ANIMA[1:3], groups=typed()).get("warnings", "?") and not plan_of(checkpoints=[ANIMA[1], ILL], groups=typed()).get("warnings", "?"), "one type, or no LoRA: nothing is said")
+# 15. The page's own settings (1.8.0): kept like Generate's fields, never a prompt, and the size a type really gets --------------------------------
+SAVED = json.loads(json.dumps(sm.load_settings()))
+sm.set_settings(checkpoint_presets={"types": {"Anima": {"values": {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1, "width": "832", "height": "1216"}}}, "models": {}},
+                generate=dict(O, width=1024, height=1024, upscaler="4x-final.pth", hires_passes=2))
+for page_size, made in (((1024, 1024), (1008, 1008)), ((832, 1216), (832, 1216)), ((1216, 832), (1216, 832))):
+    settings = dict(O, width=page_size[0], height=page_size[1])
+    plan = plan_of(settings=settings, checkpoints=[ANIMA[1], ILL], groups=typed())
+    G, a = run(settings, checkpoints=[ANIMA[1], ILL], groups=typed())
+    check(isinstance(plan, dict) and (plan.get("sizes") or {}).get("Anima") == [list(made)] and (plan.get("sizes") or {}).get("Illustrious") == [list(page_size)]
+          and ks(G[ANIMA[1]][0])[4:] == made and ks(G[ILL][0])[4:] == page_size, "832 x 1216 saved, the page at %d x %d: the plan says per type the size that is sent: %r" % (page_size + (plan.get("sizes"),)))
+plan = plan_of(settings=dict(O, scale=1.5), checkpoints=[], groups=typed(type_box(size=False)), tests=[next(n for n, frame in sm.COMPARE_TEST_FRAME.items() if frame == "lying")], own_frame=True)
+check(plan["problem"] and plan.get("sizes", {}).get("Anima") == [[1248, 1824], [1824, 1248]], "also before anything is ticked, with Scale, and a test prompt in its own frame: %r" % (plan.get("sizes"),))
+check(plan_of(settings=dict(O, width="8x"), checkpoints=[], groups=typed()).get("sizes") == {}, "and nothing is said about a size that is not a number")
+
+fresh = safe(lambda: sm.compare_page_settings())
+check(isinstance(fresh, dict) and [fresh[k] for k in ("width", "height", "steps", "sampler", "model", "vae", "upscaler", "hires_passes", "seeds")] == [1024, 1024, 21, "dpmpp_2m", ANIMA[1], "qwen_vae.safetensors", "", 0, 4]
+      and not {"positive", "negative"} & set(fresh), "the first time the page starts with what SMACLE remembers of Generate, upscaler and hires fix off, no prompt: %r" % (fresh,))
+said.clear()
+KEEP = dict(O, width="832", height="1216", steps="33", cfg="4.5", seed="77", seeds="2", loras=[{"name": "detail.safetensors", "weight": "0.7"}], upscaler="4x-final.pth", hires_passes="1",
+            hires=[{"upscaler": "4x-final.pth", "factor": 1.5, "denoise": 0.4, "steps": "12", "cfg": ""}, {"upscaler": "", "factor": 1.2, "denoise": 0.25, "steps": "", "cfg": ""}],
+            parts={"Anima": dict(PARTS["Anima"], before="private tags", negative="private tags")}, judge="private judge", own=["private own"], before="private tags")
+a = action("gen-compare-keep", KEEP)
+back = safe(lambda: sm.compare_page_settings())
+check(a == {"ok": True} and [back[k] for k in ("width", "height", "steps", "cfg", "seed", "seeds", "upscaler", "hires_passes")] == [832, 1216, 33, 4.5, 77, 2, "", 0] and back["loras"] == [{"name": "detail.safetensors", "weight": 0.7}]
+      and back["hires"][0] == {"upscaler": "", "factor": 1.5, "denoise": 0.4, "steps": 12, "cfg": ""} and back["parts"] == {"Anima": PARTS["Anima"]}, "what the page tells is kept and given back; upscaler and hires fix start off again: %r" % (back,))
+part = json.dumps(sm.load_settings().get("compare_page"))
+check("detail" in part and not any(x in part + " ".join(said) for x in (SECRET, NEG, "private", "positive", "keep_meta")), "rule 5: no prompt, tags or typed text is kept or printed, also when a request carries them")
+check((sm.load_settings()["generate"]["width"], sm.load_settings()["generate"]["steps"]) == (1024, 21), "Generate's own fields stay as they were")
+bad = {"width": "83", "height": "99999", "scale": 9, "seed": "-5", "steps": "", "cfg": float("nan"), "sampler": "x" * 301, "scheduler": "a\nb", "vae": "x\u202egnp.exe", "model": {"a": 1}, "seeds": True, "clip_skip": 3,
+       "loras": [{"name": "x", "weight": 1}] * 21, "hires": [{}], "parts": {"Anima": "x"}, "extra": "y"}
+a = action("gen-compare-keep", bad)
+check(a == {"ok": True} and safe(lambda: sm.compare_page_settings()) == dict(back, width=83), "a value that cannot be right is left out, the one before it stays (rule 11)")
+sm.set_settings(compare_page=["broken"])
+check(isinstance(safe(lambda: sm.compare_page_settings()), dict) and "Error" not in str(safe(lambda: sm.compare_page_settings()))[:30], "a settings file with something odd there does not stop the page")
+a = action("gen-compare-types", {"names": ALL})
+check(isinstance(a, dict) and a.get("engine") == {"ws_save": True, "keep_meta": True, "forget_prompt": False}, "where images go and what is in them stays Generate's, and the page hears it")
+check(function(C, "x") is None and C[C.index("const PRESETS = "):].split(";")[0] == GP[GP.index("const PRESETS = "):].split(";")[0] if "const PRESETS = " in C else False, "the page offers the same sizes as Generate")
+sm.save_settings(SAVED)
+
 # the ticker of this page
 sm._gpu_info = lambda: {"name": "RTX", "total": 24 << 30, "free": 12 << 30}
 G, a = run(checkpoints=[ANIMA[1], ILL], groups=typed())
@@ -1335,8 +1378,137 @@ def seed_steps(browser, root, seen):
     context.close()
 
 
+def own_steps(browser, root, seen):
+    """In the browser (1.8.0): the page's own settings. Generate is open next to it all the time."""
+    before = json.loads(json.dumps(sm.load_settings()))
+    presets = {"types": {"Anima": {"values": {"sampler": "er_sde", "scheduler": "simple", "steps": "30", "cfg": "4", "clip_skip": 1, "width": "832", "height": "1216"}}}, "models": {}}
+    sm.save_settings(dict({k: v for k, v in before.items() if k != "compare_page"}, checkpoint_presets=presets, generate=dict(O, width=1024, height=1024, positive="remembered prompt", loras=[])))
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page, gen, errors = context.new_page(), context.new_page(), []
+    for p in (page, gen):
+        p.on("pageerror", lambda e: errors.append(str(e)))
+    tick = lambda *names: [page.evaluate("n => [...document.querySelectorAll('#cmp-list input[data-kind]')].find(i => i.value === n).click()", n) for n in names]
+    planned = lambda: (page.wait_for_function("plan && !plan.problem", timeout=9000), page.wait_for_timeout(50))
+    kept = lambda: sm.load_settings().get("compare_page") or {}
+
+    def opened():
+        page.goto(root + "/compare")
+        page.wait_for_function("boxes.groups && boxes.groups.Anima && pageSet && state")
+        page.evaluate("byId('setup').open = true")
+
+    def step(name, fn):
+        try:
+            seen[name] = fn()
+        except Exception as err:
+            seen[name] = "stopped: " + str(err).split("\n")[0]
+
+    def start():
+        run(checkpoints=[])
+        sm._gen["results"].clear()
+        planned()
+        page.wait_for_function("!byId('cmp-go').disabled", timeout=9000)
+        page.click("#cmp-go")
+        page.wait_for_function("!starting && !byId('setup').open", timeout=9000)
+        graphs = [g for _p, g in sent]
+        run(checkpoints=[])
+        page.wait_for_function("state && !state.running", timeout=9000)
+        page.evaluate("byId('setup').open = true")
+        return graphs
+
+    page.bring_to_front()
+    opened()
+    step("untouched", lambda: "compare_page" in sm.load_settings())
+    tick(ANIMA[1], ILL)
+    page.select_option("#cmp-seeds", "1")
+    planned()
+    BLOCK = "() => [boxes.groups.Anima.size1.textContent, boxes.groups.Anima.sum.textContent, byId('size-now').textContent, byId('size-types').textContent]"
+    step("square", lambda: page.evaluate(BLOCK) + [sorted(ks(g)[4:] for g in start())])
+    step("one click", lambda: (page.evaluate("boxes.groups.Anima.sizeUse.click()"), planned(), page.evaluate(BLOCK) + [page.input_value("#size-pick"), sorted(ks(g)[4:] for g in start())])[-1])
+    page.select_option("#size-pick", "1216x832")
+    page.fill("#set-seed", "555")
+    step("picked", lambda: sorted(ks(g)[4:] + (g["6"]["inputs"]["seed"],) for g in start()))
+    # Generate changes: nothing here does
+    gen.goto(root + "/generate")
+    gen.wait_for_function("document.getElementById('steps').value === '21'")
+    FIELDS_NOW = "() => JSON.stringify([pageSet, byId('positive').value, byId('negative').value, setupBody().settings.width, byId('set-width').value])"
+    was = page.evaluate(FIELDS_NOW)
+    gen.evaluate("() => { const put = (k, v) => { document.getElementById(k).value = v; }; put('width', '768'); put('height', '1344'); put('seed', '9'); put('steps', '18'); put('positive', 'typed later in Generate'); addLora('generate-only.safetensors', 0.5); setHires(1, []); put('upscaler', '2x-soft.pth'); }")
+    gen.dispatch_event("#steps", "change")
+    page.wait_for_timeout(300)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(400)
+    page.evaluate("loadOptions()")
+    page.wait_for_timeout(400)
+    step("left alone", lambda: page.evaluate(FIELDS_NOW) == was)
+    # where the images go is Generate's, and said
+    step("engine", lambda: page.inner_text("#engine-line"))
+    gen.evaluate("document.getElementById('keep_meta').click()")
+    step("engine off", lambda: (page.wait_for_function("byId('engine-line').textContent.includes('without settings')", timeout=4000), page.evaluate("setupBody().settings.keep_meta"))[-1])
+    gen.evaluate("document.getElementById('keep_meta').click()")
+    # the button
+    page.click("#take-gen")
+    page.wait_for_function("String(pageSet.width) === '768'", timeout=4000)
+    step("copied", lambda: page.evaluate("() => { const s = pageSet; return [s.width, s.height, s.seed, s.steps, s.loras.map(l => l.name + l.weight).join(), String(s.hires_passes), s.upscaler, byId('positive').value, byId('fold-loras').open, byId('fold-more').open]; }"))
+    step("copy said", lambda: page.inner_text("#copy-said"))
+    # LoRA, upscaler and hires fix of the page reach the graph
+    page.select_option("#set-upscaler", "4x-final.pth")
+    page.fill("#loras input.num", "0.85")
+    page.select_option("#set-hires_passes", "2")
+    page.evaluate("() => { const e = document.querySelectorAll('#hires .pass')[1].querySelector('[data-k=steps]'); e.value = '7'; e.dispatchEvent(new Event('input')); }")
+
+    def graph():
+        g = next(x for x in start() if x["1"]["inputs"]["ckpt_name"] == ILL)
+        nodes = list(g.values())
+        of = lambda kind: [n["inputs"] for n in nodes if n["class_type"] == kind]
+        return [[(l["lora_name"], l["strength_model"]) for l in of("LoraLoader")], [u["model_name"] for u in of("UpscaleModelLoader")], [k["steps"] for k in of("KSampler")]]
+    step("graph", graph)
+    page.wait_for_timeout(600)
+    step("kept", lambda: [kept().get("width"), kept().get("seeds"), kept().get("loras"), "typed later" in json.dumps(kept()), "remembered" in json.dumps(kept()), sorted(kept())])
+    # another browser, and a reload: the same settings, upscaler and hires fix off, the prompt filled in once
+    other = browser.new_context()
+    second = other.new_page()
+    second.goto(root + "/compare")
+    second.wait_for_function("boxes.groups && pageSet")
+    step("reloaded", lambda: second.evaluate("() => [byId('set-width').value, byId('set-height').value, byId('set-seed').value, byId('cmp-seeds').value, pageSet.loras.map(l => l.name + l.weight).join(), byId('set-upscaler').value, byId('set-hires_passes').value, pageSet.hires[1].steps, byId('positive').value, groups.Anima.text_encoder, byId('fold-more').open]"))
+    other.close()
+    # a change right before leaving is not lost
+    page.evaluate("byId('fold-sampler').open = true")
+    page.fill("#set-steps", "29")
+    opened()
+    step("last change", lambda: (page.wait_for_timeout(300), kept().get("steps"))[-1])
+    # text encoders: the page's own checkpoint and VAE; what is missing is said, not guessed
+    page.evaluate("setField('hires_passes', '0'); pageSet.loras = []; drawLoras(); fieldChanged()")
+    page.check("#cmp-what-enc")
+    page.select_option("#cmp-seeds", "1")
+    tick("qwen.safetensors", "qwen-b.safetensors")
+    page.select_option("#set-model", ANIMA[4])
+    page.select_option("#set-te_type", "flux")
+    page.select_option("#set-vae", "ae.safetensors")
+    page.fill("#set-steps", "13")
+    step("encoder graph", lambda: [(g["1"]["inputs"]["ckpt_name"], g["11"]["inputs"]["clip_name"], g["11"]["inputs"]["type"], g["12"]["inputs"]["vae_name"], ks(g)[2]) for g in start()])
+    page.evaluate("pageSet.model = 'elsewhere.safetensors'; drawFields(); fieldChanged()")
+    page.wait_for_function("plan", timeout=4000)
+    step("elsewhere", lambda: [page.inner_text("#cmp-estimate"), page.is_disabled("#cmp-go"), page.evaluate("byId('set-model').selectedOptions[0].textContent")])
+    page.evaluate("pageSet.loras = [{ name: '<img src=x onerror=window.hacked=1>', weight: 1 }]; drawLoras(); fieldChanged()")
+    step("odd lora", lambda: [page.evaluate("byId('loras').textContent.includes('Not on this instance')"), page.evaluate("pageSettings().loras.length"), page.evaluate("window.hacked || 0")])
+    # crossed: the page's VAE and encoder type
+    page.evaluate("pageSet.loras = []; pageSet.model = 'x'; drawFields(); fieldChanged()")
+    page.check("#cmp-what-both")
+    page.evaluate("cmpTicks.checkpoints.clear(); cmpTicks.checkpoints.add('%s'); cmpTicks.checkpoints.add('%s'); compareOpen()" % (ANIMA[4], ANIMA[5]))
+    step("crossed graph", lambda: sorted({(g["1"]["inputs"]["ckpt_name"], g["11"]["inputs"]["clip_name"], g["11"]["inputs"]["type"], g["12"]["inputs"]["vae_name"]) for g in start()}))
+    # a drop fills the boxes themselves
+    page.evaluate(DROP, ["mine.png", "image/png", base64.b64encode(drop_png).decode(), ""])
+    page.wait_for_function("!!picture", timeout=4000)
+    step("drop boxes", lambda: page.evaluate("() => ['width', 'height', 'seed', 'sampler', 'scheduler', 'steps', 'cfg', 'vae'].map(k => byId('set-' + k).value).concat([document.querySelector('#loras select').value, document.querySelector('#loras input').value])"))
+    seen["errors"] = errors
+    context.close()
+    sm.save_settings(before)
+
+
 def group_steps(browser, root, seen):
     """In the browser (1.5.0): a type's own settings in its block, the tips, the drop zone, and CFG in steps in the result."""
+    with sm.changing_settings() as kept_before:           # 1.8.0: the page's fields as the drops before this left them
+        kept_before.pop("compare_page", None)
     context = browser.new_context(viewport={"width": 1920, "height": 1080}, color_scheme="dark")
     context.add_init_script("window.hacked = window.hacked || 0")
     page, gen, errors = context.new_page(), context.new_page(), []
@@ -1346,7 +1518,7 @@ def group_steps(browser, root, seen):
     gen.goto(root + "/generate")
     gen.wait_for_function("document.getElementById('steps').value === '21'")
     page.goto(root + "/compare")
-    page.wait_for_function("boxes.groups && boxes.groups.Anima && screenLive")
+    page.wait_for_function("boxes.groups && boxes.groups.Anima && pageSet")
     page.bring_to_front()
     BOX = "t => ['sampler', 'scheduler', 'steps', 'cfg', 'clip_skip'].map(k => boxes.groups[t].sets[k].value)"
     box = lambda t: page.evaluate(BOX, t)
@@ -1383,18 +1555,21 @@ def group_steps(browser, root, seen):
     gen.fill("#steps", "19")
     gen.select_option("#sampler", "euler")
     gen.dispatch_event("#steps", "change")
-    page.wait_for_function("String(genSet.steps) === '19' && genSet.sampler === 'euler'")
+    page.wait_for_timeout(300)
+    step("not followed", lambda: [box("Unknown"), page.evaluate("[pageSet.steps, pageSet.sampler]")])
+    page.click("#take-gen")
+    page.wait_for_function("String(pageSet.steps) === '19' && pageSet.sampler === 'euler'")
     step("follow", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), says("Unknown")])
     page.evaluate(DROP, ["mine.png", "image/png", base64.b64encode(drop_png).decode(), "#drop-zone"])
-    page.wait_for_function("!!fromImage")
+    page.wait_for_function("!!picture")
     planned()
-    step("dropped", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), page.inner_text("#drop-box"), page.inner_text("#give-all")])
+    step("dropped", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), page.inner_text("#drop-box"), page.inner_text("#give-image")])
     shot("setup_dropped.png")
-    page.click("#give-all")
+    page.click("#give-image")
     planned()
     step("given", lambda: [box("Unknown"), box("Illustrious"), box("Anima"), ticked("Anima"), says("Anima"), page.evaluate("Object.values(boxes.lines).map(l => l.textContent).filter(x => x)")])
     page.click("#take-gen")
-    page.wait_for_function("!fromImage")
+    page.wait_for_function("!picture")
     step("still given", lambda: box("Anima"))
     [press(t, "Back to the starting values") for t in ("Anima", "Illustrious", "Unknown")]
     step("back", lambda: [box("Anima"), box("Illustrious"), box("Unknown"), ticked("Anima"), page.evaluate("boxes.groups.Anima.undo.style.display")])
@@ -1409,6 +1584,7 @@ def group_steps(browser, root, seen):
     shot("negative_off.png")
     page.evaluate("byId('preview').open = false")
     page.click("#give-all")
+    page.wait_for_function("boxes.groups.Illustrious.neg.checked", timeout=3000)
     step("negative given", lambda: page.evaluate("boxes.groups.Illustrious.neg.checked"))
     page.evaluate("boxes.groups.Illustrious.neg.click()")
     step("negative undo shown", lambda: page.evaluate("boxes.groups.Illustrious.undo.style.display"))
@@ -1427,7 +1603,7 @@ def group_steps(browser, root, seen):
     page.click("#types-tip .gotit")
     step("tip read", lambda: [page.evaluate("[...document.querySelectorAll('.hint.tip')].map(x => x.id)"), page.is_visible("#types-tip")])
     page.reload()
-    page.wait_for_function("boxes.groups && boxes.groups.Anima && screenLive")
+    page.wait_for_function("boxes.groups && boxes.groups.Anima && pageSet")
     step("tip kept", lambda: page.evaluate("[...document.querySelectorAll('.hint.tip')].map(x => x.id)"))
     page.wait_for_function("!!state")
     page.evaluate("byId('setup').open = true")
@@ -1441,8 +1617,7 @@ def group_steps(browser, root, seen):
     # CFG in steps with unequal numbers, blind
     tick(ANIMA[1], ANIMA[2], ILL)
     page.select_option("#cmp-seeds", "1")
-    gen.evaluate("addLora('detail.safetensors', 1)")
-    gen.dispatch_event("#steps", "change")
+    page.evaluate("pageSet.loras = [{ name: 'detail.safetensors', weight: 1 }]; drawLoras(); fieldChanged()")
     page.evaluate("['Anima', 'Illustrious'].forEach(t => { boxes.groups[t].box.open = true; })")
     page.evaluate("boxes.groups.Anima.cfgOn.click()")
     planned()
@@ -1544,6 +1719,9 @@ if sync_playwright and script:
             gen.wait_for_function("document.getElementById('steps').value === '21'")
             gen.fill("#positive", "typed in Generate, not saved")
             gen.dispatch_event("#positive", "change")
+            page.wait_for_timeout(400)
+            unasked = page.input_value("#positive")            # 1.8.0: nothing comes over by itself any more, the button copies it
+            page.click("#take-gen")
             page.wait_for_function("document.getElementById('positive').value === 'typed in Generate, not saved'")
             page.bring_to_front()
             page.check("#cmp-all")
@@ -1622,13 +1800,18 @@ if sync_playwright and script:
                 group_steps(browser, root, group)
             except Exception as err:
                 group["stopped early"] = str(err).split("\n")[0]
+            mine = {}
+            try:
+                own_steps(browser, root, mine)
+            except Exception as err:
+                mine["stopped early"] = str(err).split("\n")[0]
             browser.close()
     server.shutdown()
     if browser is None:
         browser_skipped("no browser could be started here: %s" % why)
     else:
-        check(alone == "remembered prompt" and "typed in Generate, not saved" not in kept_settings
-              and "typed in Generate" not in json.dumps(sm.load_settings()), "browser: the prompt comes from the open Generate tab, else from what is remembered; nothing is stored for it")
+        check(alone == unasked == "remembered prompt" and "typed in Generate, not saved" not in kept_settings
+              and "typed in Generate" not in json.dumps(sm.load_settings()), "browser: the prompt is what is remembered, and the button copies it from the open Generate tab, nothing before that; nothing is stored for it")
         check(heads and heads[0].startswith("Anima") and "14 of 14 ticked" in heads[0] and any("Flux" in h and "not made" in h for h in heads)
               and dict(opened)["Flux.1 D"] is True and dict(opened)["Anima"] is False,
               "browser: a group per type; its closed header says how many are ticked; the one with a problem is open: %r" % heads)
@@ -1646,21 +1829,21 @@ if sync_playwright and script:
               "browser: a dropped file or link never opens in place of the page, also not on a text box")
         check(got("unchanged") is True, "browser: no PNG, a PNG without settings and a link from elsewhere change nothing")
         check(got("values") == want, "browser: a dropped picture fills the prompts and the settings, with its own LoRA and not Generate's: %r" % (got("values"),))
-        check("Filled in from <img src=x onerror=window.hacked=1>.png." in got("text", "") and "The image has: er_sde" in got("text", "") and "come from\n          the image and go to every type" in got("text", "") and "Generate now has" not in got("text", "") and "prompts and settings again" in got("text", ""),
-              "browser: the page says that it is the image's, with its file name as text")
-        check("gone.safetensors" in got("box", "") and "not-here" not in got("box", "") + got("text", "") and "from the image" in got("odd", ""),
+        check("Filled in from <img src=x onerror=window.hacked=1>.png." in got("text", "") and "1024 \u00d7 1536" in got("text", "") and "er_sde, simple \u00b7 33 steps \u00b7 CFG 4.5" in got("text", "") and "Generate" not in got("text", ""),
+              "browser: the page says that the prompt is the image's, with its file name as text, and shows its settings: %r" % got("text"))
+        check("gone.safetensors" in got("box", "") and "not-here" not in got("box", "") + got("text", "") and "settings of this page" in got("odd", ""),
               "browser: what could not be taken over is said; nothing about its checkpoint")
-        check(got("after") == want and got("after text") == got("text") and got("sent") == [True, DROPPED, 33, 1],
-              "browser: the flag holds: a change in Generate, its broadcast, the focus and the lists loaded again change nothing: %r" % (got("after"),))
-        check("settings come from the image" in got("encoders", "") and "From SMACLE Generate: model " in got("encoders", ""), "browser: for text encoders too, where the model stays Generate's")
+        check(got("after") == want and got("after text") == got("text") and got("sent") == [False, DROPPED, 33, 1],
+              "browser: a change in Generate, its broadcast, the focus and the lists loaded again change nothing: %r" % (got("after"),))
+        check(got("encoders") == [ANIMA[1], "cosmos", "qwen_vae.safetensors", 33], "browser: for text encoders the picture's settings with the page's own checkpoint, encoder type and VAE: %r" % (got("encoders"),))
         check((got("back") or [""])[0] == "typed later in Generate" and got("back", ["", "", "", ""])[3] == "17" and got("back", [""])[-1] == "generate-only.safetensors"
-              and "Filled in from your open SMACLE Generate tab." in got("back text", "") and "Generate now has" in got("back text", "") and "of the image" not in got("back text", ""),
-              "browser: the button ends it: Generate's prompts and settings, and its LoRA, are back")
+              and "Filled in from your open SMACLE Generate tab." in got("back text", ""),
+              "browser: the button copies Generate's prompts and settings, and its LoRA")
         check("still blind" in got("blind", "") and "a picture from this comparison." in got("blind", "") and not any(x in got("blind", "") for x in ANIMA + ["44", "Filled in:", "beta57", "euler,"]),
               "browser: a picture of a blind comparison, dragged from the grid, does not say who made it: %r" % got("blind", "")[:200])
-        check((got("blind values") or [""])[0] == "typed in Generate, not saved" and got("blind values")[3] == "21", "browser: it gives the prompt and settings of the comparison")
+        check((got("blind values") or [""])[0] == "typed in Generate, not saved" and got("blind values")[3] == "21", "browser: it gives the prompt and settings of the comparison: %r" % (got("blind values"),))
         check(got("slip") is True, "browser: a click on a picture with a small move of the mouse is not a drop")
-        check((got("open") or [""] * 4)[2:4] == ["euler", "44"] and "The image has: euler" in got("open text", ""), "browser: with the names shown, the picture's own settings")
+        check((got("open") or [""] * 4)[2:4] == ["euler", "44"] and "euler, " in got("open text", ""), "browser: with the names shown, the picture's own settings")
         check("attention:" in got("idle", "") and "step" not in got("idle", "x step"), "browser: the ticker shows its idle line: %r" % got("idle"))
         check(all(x in got("busy", "") for x in ("RTX <b>", "VRAM 12.0/24 GB", "3.00 it/s", "step 11/44", "ETA 11s", "elapsed", "sage")) and got("below") is True,
               "browser: and under the comparison the running image's numbers: %r" % got("busy"))
@@ -1776,12 +1959,13 @@ if sync_playwright and script:
         ANI, ILLU = ["er_sde", "simple", "30", "4", "1"], ["euler_ancestral", "normal", "25", "5.5", "2"]
         first = got("prefill") if isinstance(got("prefill"), dict) else {"Anima": [0, "", 0], "Illustrious": [0, "", 0], "Unknown": [0, "", 0]}
         check(first["Anima"] == [ANI, "From what you saved for Anima.", [True, False, True]] and first["Illustrious"][0] == ILLU and "starting settings for Illustrious" in first["Illustrious"][1]
-              and first["Unknown"][0] == ["dpmpp_2m", "karras", "21", "6", "2"] and "From SMACLE Generate" in first["Unknown"][1],
-              "browser: the boxes start with what is saved, else SMACLE's starting settings, else Generate's: %r" % (first,))
+              and first["Unknown"][0] == ["dpmpp_2m", "karras", "21", "6", "2"] and "From this page's shared sampler settings" in first["Unknown"][1],
+              "browser: the boxes start with what is saved, else SMACLE's starting settings, else the page's shared ones: %r" % (first,))
         check(got("same") is True, "browser: what stands in the boxes is what goes along")
         follow, dropped_now, given = (got(k) if isinstance(got(k), list) else [[]] * 6 for k in ("follow", "dropped", "given"))
         check(follow[0] == ["euler", "karras", "13", "6", "2"] and follow[1] == ILLU[:3] + ["6.5", "2"] and follow[2] == ANI and "Changed by you: steps." in follow[3],
-              "browser: a change in Generate reaches only untouched boxes that come from Generate: %r" % (follow,))
+              "browser: the page's own settings, copied from Generate, reach only untouched boxes that come from them: %r" % (follow,))
+        check(got("not followed") == [["dpmpp_2m", "karras", "13", "6", "2"], [21, "dpmpp_2m"]], "browser: before the button a change in Generate reaches no block: %r" % (got("not followed"),))
         check(dropped_now[0] == ["er_sde", "simple", "13", "4.5", "2"] and dropped_now[1:3] == [follow[1], ANI] and "not put in the types' blocks by themselves" in dropped_now[3]
               and "Its sampler, scheduler, steps and CFG (er_sde, simple" in dropped_now[3] and "CLIP skip 2" not in dropped_now[3] and dropped_now[4] == "Give every type the picture's settings", "browser: a dropped picture leaves edited boxes and those of a type with its own settings alone: %r" % (dropped_now,))
         PIC = ["er_sde", "simple", "33", "4.5", "2"]         # a picture made with a text encoder of its own has no CLIP skip in it
@@ -1810,4 +1994,27 @@ if sync_playwright and script:
         check(sorted(got("shown") or []) == sorted(["CFG 3.1", "CFG 3.7", "CFG 4.3"] * 2 + ["CFG 6.2", "CFG 7.2"]) and "CFG step 1 \u00b7 CFG " in str(got("full caption")) and "CFG 6.2" in str(got("shown sheet")),
               "browser: with the names shown every image says its own CFG, in the sheet and the view too: %r" % (got("shown"),))
         check(got("one row") == "Show which is which (1 row still to pick)" and "1 of 1 rows" in str(got("one row picked")), "browser: rows with one image need no pick: %r, %r" % (got("one row"), got("one row picked")))
+        got = mine.get
+        where = "browser, the page's own settings: "
+        check("stopped early" not in mine and got("errors") == [] and not [k for k, v in mine.items() if str(v).startswith("stopped:")],
+              where + "it ran to its end: %s %r %r" % (got("stopped early"), got("errors"), [(k, v) for k, v in mine.items() if str(v).startswith("stopped:")]))
+        at = lambda key, n: (list(got(key)) + [None] * n)[:n] if isinstance(got(key), (list, tuple)) else [None] * n
+        a, b = at("square", 5), at("one click", 6)
+        check("1008 \u00d7 1008" in str(a[0]) and "832 \u00d7 1216 you saved" in str(a[0]) and "1008 \u00d7 1008" in str(a[1]) and "1024 \u00d7 1024" in str(a[2]) and "Anima: 1008 \u00d7 1008" in str(a[3]) and a[4] == [(1008, 1008), (1024, 1024)],
+              where + "a type's block says the size that is sent, and why it is not the page's: %r" % (a,))
+        check("832 \u00d7 1216 \u2014 the size saved" in str(b[0]) and b[3] == "" and b[4] == "832x1216" and b[5] == [(832, 1216)] * 2, where + "one click gives 832 x 1216, for every type: %r" % (b,))
+        check(got("picked") == [(1216, 832, 555)] * 2, where + "a size from the list and a seed are what is sent: %r" % (got("picked"),))
+        check(got("left alone") is True, where + "a change in Generate, the focus and the lists loaded again change no field")
+        check("straight to this PC, with the settings and prompt" in str(got("engine")) and got("engine off") is False, where + "where the images go stays Generate's, is said, and follows it: %r" % (got("engine"),))
+        check(got("copied") == ["768", "1344", "9", "18", "generate-only.safetensors0.5", "1", "2x-soft.pth", "typed later in Generate", True, True] and "Copied from your open SMACLE Generate tab" in str(got("copy said")), where + "the button copies all of it: %r" % (got("copied"),))
+        check(got("graph") == [[("generate-only.safetensors", 0.85)], ["4x-final.pth"], [25, 25, 7]], where + "its LoRA, upscaler and hires passes reach the workflow: %r" % (got("graph"),))
+        check(at("kept", 6)[:5] == [768, 1, [{"name": "generate-only.safetensors", "weight": 0.85}], False, False] and got("untouched") is False and not {"positive", "negative", "judge", "own", "ws_save"} & set(at("kept", 6)[5] or ["positive"]),
+              where + "SMACLE keeps them after a change, without any prompt: %r" % (got("kept"),))
+        check(got("reloaded") == ["768", "1344", "9", "1", "generate-only.safetensors0.85", "", "0", 7, "remembered prompt", "qwen.safetensors", False], where + "another browser opens with the same; upscaler and hires fix off, their numbers kept: %r" % (got("reloaded"),))
+        check(got("last change") == 29, where + "a change right before leaving the page is kept: %r" % (got("last change"),))
+        check(got("encoder graph") and sorted(got("encoder graph")) == [(ANIMA[4], x, "flux", "ae.safetensors", 13) for x in ("qwen-b.safetensors", "qwen.safetensors")], where + "text encoders are compared with the page's checkpoint, encoder type, VAE and steps: %r" % (got("encoder graph"),))
+        check("elsewhere.safetensors is not on this instance" in str(at("elsewhere", 3)[0]) and at("elsewhere", 3)[1] is True and "(not on this instance)" in str(at("elsewhere", 3)[2]), where + "a kept file this instance lacks is said, never swapped for another: %r" % (got("elsewhere"),))
+        check(got("odd lora") == [True, 0, 0], where + "a LoRA that is not there is named as text and not sent: %r" % (got("odd lora"),))
+        check(got("crossed graph") == sorted((c, t, "flux", "ae.safetensors") for c in ANIMA[4:6] for t in ("qwen.safetensors", "qwen-b.safetensors")), where + "crossed too: %r" % (got("crossed graph"),))
+        check(got("drop boxes") == ["1024", "1536", "4242", "er_sde", "simple", "33", "4.5", "ae.safetensors", "detail.safetensors", "0.7"], where + "a dropped picture fills the boxes themselves; the VAE stays: %r" % (got("drop boxes"),))
 finish()

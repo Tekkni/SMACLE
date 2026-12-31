@@ -194,6 +194,13 @@ COMPARE_PAGE = r"""<!doctype html>
   .dragging #drop-zone { border-style:solid; border-color:var(--tip); background:var(--tipbg); color:var(--ink); }
   .sets label { white-space:nowrap; } .sets input[type=number] { width:64px; }
   .sets :disabled { opacity:.5; }
+  /* 1.8.0: the page's own settings: short lines, and what is seldom needed folded */
+  .line { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin:6px 0; font-size:13px; }
+  .line > .name { flex:0 0 90px; color:var(--muted); } .line select.wide { flex:1 1 160px; min-width:0; }
+  .line input[type=range] { flex:1 1 110px; min-width:0; } .line .num { width:76px; }
+  .fold { border-top:1px solid var(--line); padding:7px 0; margin:0; } .fold > summary { font-size:13px; }
+  .fold .pass { border-left:2px solid var(--line); padding-left:10px; margin:8px 0; }
+  .lora { border-bottom:1px solid var(--line); padding-bottom:4px; }
   textarea { font:inherit; font-size:13px; width:100%; display:block; border:1px solid var(--line); border-radius:7px; padding:6px 8px;
              background:var(--bg); color:var(--ink); resize:vertical; margin:2px 0 6px; }
   select, input[type=number], input[type=text] { font:inherit; font-size:13px; border:1px solid var(--line); border-radius:7px; padding:3px 6px; background:var(--bg);
@@ -333,6 +340,10 @@ COMPARE_PAGE = r"""<!doctype html>
   <details class="card" id="setup" open><summary><b>Set up a comparison</b>
     <span class="muted">what to compare, the prompts and the settings</span></summary>
     <div class="warnbox" id="notready">Looking for ComfyUI… Open the tunnel to an instance on the main SMACLE screen if this stays here.</div>
+    <div id="copy-row" style="display:none; margin-top:8px"><div class="row">
+      <button onclick="takeGenerate()" id="take-gen" title="Puts the prompts and the settings SMACLE Generate has now on this page, once. The types' own blocks keep theirs.">Copy Generate's settings and prompts</button>
+      <span class="muted grow" id="copy-said" role="status">This page has settings of its own: what you change in SMACLE Generate changes nothing here. SMACLE keeps
+        them on this PC, but never your prompts.</span></div></div>
     <div class="cols" id="cols" style="display:none">
       <section>
         <h2>1. What to compare</h2>
@@ -345,10 +356,15 @@ COMPARE_PAGE = r"""<!doctype html>
           <button onclick="reloadOptions()" title="Ask the instance again which checkpoints, text encoders and VAEs it has">Reload the lists</button></div>
         <div class="muted" id="cmp-intro" style="margin:6px 0"></div>
         <div class="hint" id="types-tip"><b>Settings are per type here.</b> Each type below has its own sampler, scheduler, steps, CFG and CLIP skip in
-          its own block, and what you see there is what is sent. The seed, LoRAs, upscaler, hires fix and size (unless you saved one) come from
-          <span class="whose">Generate</span> and go to every type.</div>
-        <div class="muted" id="gen-line" style="margin:8px 0"></div>
-        <div class="row" id="give-row"><button id="give-all" onclick="giveAll()"></button><span class="muted small grow" id="give-said" role="status"></span></div>
+          its own block, and what you see there is what is sent. The size, seed, LoRAs, upscaler and hires fix under 3 go to every type
+          (a type with a saved size says so).</div>
+        <div id="made-with" style="display:none">
+          <div class="line" id="row-model"><label class="name" for="set-model">Checkpoint</label><select id="set-model" class="wide"></select></div>
+          <div class="line"><label class="name" for="set-te_type">Encoder type</label><select id="set-te_type" class="wide" title="The kind of model the text encoders are for"></select></div>
+          <div class="line"><label class="name" for="set-vae">VAE</label><select id="set-vae" class="wide"></select></div></div>
+        <div class="row" id="give-row"><button id="give-all" onclick="giveAll('generate')" title="Puts the sampler, scheduler, steps, CFG and CLIP skip SMACLE Generate has now in every type's block">Give every type Generate's settings</button>
+          <button id="give-image" onclick="giveAll('image')" style="display:none" title="Puts the picture's sampler, scheduler, steps, CFG and CLIP skip in every type's block">Give every type the picture's settings</button>
+          <span class="muted small grow" id="give-said" role="status"></span></div>
         <div id="plain-cfg" style="display:none">
           <label class="opt" style="margin-top:8px"><input type="checkbox" id="cfg-on" onchange="cfgTick()"> <span><b>CFG in steps</b>: each
             prompt and seed again for every value</span></label>
@@ -367,11 +383,10 @@ COMPARE_PAGE = r"""<!doctype html>
         <div class="hint" id="drop-zone"><b>Drop a picture here to use its prompt and settings</b><br>A PNG made by SMACLE, ComfyUI or Stability
           Matrix, or one with A1111-style settings inside. Anywhere on this page works too. It is read on this PC only.</div>
         <label class="opt"><input type="checkbox" id="cmp-screen" checked onchange="compareEstimate()"> Your prompt from the Prompt box</label>
-        <textarea id="positive" rows="4" autocomplete="off" aria-label="Prompt" placeholder="Prompt" oninput="typed.positive = true; compareEstimate()"></textarea>
+        <textarea id="positive" rows="4" autocomplete="off" aria-label="Prompt" placeholder="Prompt" oninput="compareEstimate()"></textarea>
         <label class="muted" for="negative">Negative prompt (goes with every prompt<span id="neg-types">; you can switch it off per type</span>)</label>
-        <textarea id="negative" rows="2" autocomplete="off" oninput="typed.negative = true; compareEstimate()"></textarea>
-        <div class="row muted"><span class="grow" id="from-gen"></span>
-          <button onclick="takePrompts()" id="take-gen"></button></div>
+        <textarea id="negative" rows="2" autocomplete="off" oninput="compareEstimate()"></textarea>
+        <div class="muted" id="from-gen"></div>
         <div class="warnbox" id="own-head" style="display:none"></div>
         <details id="cmp-tests-box" style="margin:8px 0"><summary class="muted">Test prompts from SMACLE: each tests one thing</summary>
           <div class="muted" id="cmp-heads" style="margin:4px 0"></div>
@@ -388,9 +403,38 @@ COMPARE_PAGE = r"""<!doctype html>
       </section>
       <section>
         <h2>3. Settings</h2>
-        <div class="row" style="margin-top:8px"><label>Seeds <select id="cmp-seeds" onchange="compareEstimate()"><option>1</option>
-          <option>2</option><option>3</option><option selected>4</option></select></label>
-          <label class="opt"><input type="checkbox" id="cmp-blind" checked> blind: A, B, C… in a random order</label></div>
+        <div class="line"><label class="name" for="size-pick">Size</label><select id="size-pick" class="wide" onchange="pickSize()"></select></div>
+        <div class="line"><span class="name"></span><input id="set-width" class="num" type="number" min="64" max="4096" step="8" aria-label="Width" title="Width"> &times;
+          <input id="set-height" class="num" type="number" min="64" max="4096" step="8" aria-label="Height" title="Height">
+          <button onclick="swapSize()" title="Swap width and height">&#8646;</button></div>
+        <div class="line"><label class="name" for="set-scale">Scale</label><input id="set-scale" type="range" min="1" max="2" step="0.05"
+          title="Makes the image bigger in the same ratio, so there is more room for what you describe"><span id="scale-now" class="muted"></span></div>
+        <div id="size-now" class="small"></div>
+        <div id="size-types" class="small muted"></div>
+        <div class="line" style="margin-top:10px"><label class="name" for="set-seed">First seed</label><input id="set-seed" type="text" inputmode="numeric" style="width:150px" autocomplete="off">
+          <button onclick="setField('seed', -1)" title="A new random seed at every Start">Random</button>
+          <label>Seeds <select id="cmp-seeds" onchange="keepSoon(); compareEstimate()"><option>1</option>
+          <option>2</option><option>3</option><option selected>4</option></select></label></div>
+        <div class="small muted" id="seed-now"></div>
+        <label class="opt" style="margin:8px 0"><input type="checkbox" id="cmp-blind" checked onchange="compareEstimate()"> blind: A, B, C… in a random order</label>
+        <details class="fold" id="fold-sampler"><summary><b id="sampler-name">Sampler settings</b> <span class="muted" id="sum-sampler"></span></summary>
+          <div class="muted small" id="sampler-who"></div>
+          <div class="line"><label class="name" for="set-sampler">Sampler</label><select id="set-sampler" class="wide"></select></div>
+          <div class="line"><label class="name" for="set-scheduler">Scheduler</label><select id="set-scheduler" class="wide"></select></div>
+          <div class="line"><label class="name" for="set-steps">Steps</label><input id="set-steps" class="num" type="number" min="1" max="150" step="1">
+            <label>CFG <input id="set-cfg" class="num" type="number" min="0.1" max="30" step="0.1"></label>
+            <label id="row-clip">CLIP skip <select id="set-clip_skip"><option>1</option><option>2</option></select></label></div></details>
+        <details class="fold" id="fold-loras"><summary><b>LoRAs</b> <span class="muted" id="sum-loras"></span></summary>
+          <div id="loras"></div>
+          <button class="small" id="lora-add" onclick="addLora()">+ Add LoRA</button> <span class="muted small" id="lora-said"></span>
+          <div class="muted small" style="margin-top:4px">They go to every image. Weight 1 = full strength. Trigger words go in the prompt.</div></details>
+        <details class="fold" id="fold-more"><summary><b>Upscaler and hires fix</b> <span class="muted" id="sum-more"></span></summary>
+          <div class="line"><label class="name" for="set-upscaler">Upscale with</label><select id="set-upscaler" class="wide"
+            title="Enlarges the finished image with an upscale model on the instance. A few seconds more GPU time per image."></select></div>
+          <div class="line"><label class="name" for="set-hires_passes">Hires fix</label><select id="set-hires_passes"><option value="0">Off</option>
+            <option value="1">1 pass</option><option value="2">2 passes</option></select></div>
+          <div id="hires"></div>
+          <div class="muted small">Both cost GPU time for every image, and start off each time this page opens. Hires fix enlarges the image and paints it again, for finer detail.</div></details>
         <div class="row" style="margin-top:6px"><label for="cmp-judge">You judge on <span class="muted">(optional)</span></label>
           <input type="text" id="cmp-judge" class="grow" list="cmp-judge-list" maxlength="60" autocomplete="off" placeholder="for example: follows the prompt"
             title="Only a reminder for yourself: it is shown while you pick and next to the result">
@@ -398,6 +442,7 @@ COMPARE_PAGE = r"""<!doctype html>
         <div id="cmp-estimate" style="margin:10px 0"></div>
         <div class="warnbox" id="cmp-warnings" style="display:none"></div>
         <div class="muted" id="cmp-notes"></div>
+        <div class="muted small" id="engine-line" style="margin-top:8px"></div>
         <div class="row" style="margin-top:8px"><button class="primary" id="cmp-go" onclick="compareStart()" disabled>Start</button>
           <span class="muted" id="cmp-busy"></span></div>
         <div class="warnbox" id="confirm" style="display:none"><div id="confirm-text"></div>
@@ -451,63 +496,176 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 const byId = id => document.getElementById(id);
-let opts = null, genSet = null, fromImage = null, screenSet = null, screenLive = false, plan = null, planAt = 0, planTimer = null, wantTimer = null, state = null;
-const typed = { positive: false, negative: false };      // a box you typed in is not filled from Generate again by itself
+let opts = null, pageSet = null, picture = null, engine = {}, sizesNow = {}, plan = null, planAt = 0, planTimer = null, wantTimer = null, state = null;
 const cmpTicks = { encoders: new Set(), checkpoints: new Set() };
 const groups = {};                                       // per type: its text encoder, encoder type, VAE and the two boxes
 const boxes = {};                                        // per type: the elements that change after each look at the plan
 const FROM_CK = "@checkpoint";
 
-// The fields of SMACLE Generate: from its open tab when there is one (straight from tab to tab, nothing is stored or sent
-// anywhere), else as SMACLE remembers them. With "Forget my prompts" SMACLE remembers no prompts, so none come from there.
+// ---- SMACLE Generate is the engine, not the source (1.8.0) ----
+// This page has settings of its own (pageSet), kept by SMACLE on this PC; nothing Generate says changes them, only a click on
+// "Copy Generate's settings and prompts" (or a dropped picture) does. Generate's fields come from its open tab when there is one
+// (straight from tab to tab, nothing is stored or sent anywhere), else as SMACLE remembers them. What stays Generate's is where the
+// images go and what is saved in them (engine): that is only shown here.
 const genTab = "BroadcastChannel" in window ? new BroadcastChannel("smacle-generate") : null;
+const answered = new Set();                                          // who waits for an answer of Generate's tab
 if (genTab) genTab.onmessage = e => {
   if (e.data && e.data.saved) refreshTypes();                       // 1.5.0: settings saved or forgotten in another tab
   if (!e.data || !e.data.settings) return;
-  const same = screenLive && JSON.stringify(e.data.settings) === JSON.stringify(genSet);
-  screenLive = true;
-  if (!same) takeScreen(e.data.settings);                           // nothing new: Start stays as it is
+  drawEngine(e.data.settings);
+  answered.forEach(ok => ok(e.data.settings)); answered.clear();
 };
-function askGenerate() { if (genTab) genTab.postMessage({ ask: true }); }
-window.addEventListener("focus", () => { askGenerate(); refreshTypes(); });
-// Where the prompts and settings come from: SMACLE Generate (genSet, always its latest), or a picture dropped on this page
-// (fromImage; null = Generate). While fromImage is set, nothing from Generate reaches the prompts and the settings, and only
-// "Take Generate's prompts and settings again" ends that. A setting the picture does not have stays as it was at the drop; only the
-// fields below are never the picture's and keep following Generate.
-const NOT_FROM_IMAGE = ["model", "text_encoder", "te_type", "vae", "ws_save", "keep_meta", "forget_prompt"];
-function mixSettings() {
-  screenSet = !genSet || !fromImage ? genSet : Object.assign({}, fromImage.settings, Object.fromEntries(NOT_FROM_IMAGE.map(k => [k, genSet[k]])));
+async function latestGenerate() {
+  const live = !genTab ? null : await new Promise(ok => { answered.add(ok); genTab.postMessage({ ask: true }); setTimeout(() => ok(null), 300); });
+  return live ? { live: true, set: live } : { live: false, set: await act("gen-compare-generate") };
 }
-function takeScreen(s) { genSet = s; mixSettings(); showScreen(); }
-function showScreen() {
-  const s = screenSet, what = compareWhat();
-  if (!opts || !s) return;
-  if (!fromImage) ["positive", "negative"].forEach(k => { if (!typed[k]) byId(k).value = s[k] || ""; });
-  prefillGroup(); refreshGroups();
-  const te = what === "encoders" ? "" : ", text encoder " + (s.text_encoder || "from the checkpoint");
-  const model = what === "checkpoints" ? "" : "model " + s.model + te + ", encoder type " + (s.te_type || "none") + ", VAE " + (s.vae || "from the checkpoint");
-  byId("gen-line").textContent = (!fromImage ? "Generate now has: " : fromImage.blind ? "This comparison was started with: " : "The image has: ") +
-    [s.sampler + ", " + s.scheduler, s.steps + " steps", "CFG " + s.cfg, "CLIP skip " + s.clip_skip,
-    s.width + " \u00d7 " + s.height + (s.scale > 1 ? " (Scale \u00d7" + s.scale + ")" : ""), "seed " + (Number(s.seed) < 0 ? "random" : s.seed)].join(" \u00b7 ") +
-    (model && !fromImage ? ", " + model : "") +
-    ((s.loras || []).length ? " \u00b7 LoRAs: " + s.loras.length : "") + (+s.hires_passes ? " \u00b7 hires fix on" : "") +
-    (s.upscaler ? " \u00b7 upscaled with " + s.upscaler : "") + "." +
-    (!fromImage ? " Change these in SMACLE Generate." : (fromImage.kept.length ? " Not taken from the image, so left as before: " + fromImage.kept.join(", ") + "." : "") +
-      (model ? " From SMACLE Generate: " + model + "." : ""));
-  byId("from-gen").textContent = fromImage ? "Filled in from " + fromImage.name + "." : screenLive ? "Filled in from your open SMACLE Generate tab." :
-    "Filled in from what SMACLE remembers of Generate (no Generate tab is open).";
-  byId("take-gen").textContent = fromImage ? "Take Generate's prompts and settings again" : "Take Generate's prompts again";
-  byId("take-gen").title = fromImage ? "Lets go of the image: Generate's prompts and settings take its place"
-    : "Puts Generate's prompt and negative prompt in these two boxes again";
-  document.querySelectorAll(".whose").forEach(e => { e.textContent = fromImage ? "the image" : "Generate"; });
-  byId("give-all").textContent = "Give every type " + (fromImage ? "the picture's" : "Generate's") + " settings";
-  byId("give-all").title = "Puts the sampler, scheduler, steps, CFG and CLIP skip of " + (fromImage ? "the picture" : "SMACLE Generate") + " in every type's block";
-  drawIntro();
-  compareEstimate();
+window.addEventListener("focus", () => { refreshTypes(); });
+function drawEngine(s) {
+  engine = { ws_save: !!s.ws_save && !!(!opts || opts.ws_save_available), keep_meta: s.keep_meta !== false, forget_prompt: !!s.forget_prompt };
+  byId("engine-line").replaceChildren("Images go " + (engine.ws_save ? "straight to this PC" : "to this PC via the instance") + ", " +
+    (engine.keep_meta ? "with the settings and prompt saved inside each one" : "without settings or prompt inside them") + ". Change that in ",
+    el("a", { href: "/generate", target: "_blank" }, "SMACLE Generate"), ", under \u201cWhere your images go\u201d.");
 }
-function takePrompts() {
-  typed.positive = typed.negative = false; fromImage = null; dropCount++; dropSay(); byId("give-said").textContent = "";        // also a picture still being read
-  mixSettings(); showScreen(); askGenerate();
+async function takeGenerate() {
+  const at = ++dropCount, said = text => { byId("copy-said").textContent = text; };       // also lets go of a picture still being read
+  let got;
+  if (!opts) return;
+  try { got = await latestGenerate(); } catch (e) { return said("Nothing was copied: " + e.message); }
+  if (at !== dropCount) return;                           // a picture was dropped meanwhile
+  const s = got.set, type = infoOf(s.model);
+  picture = null; dropSay(); byId("give-said").textContent = "";
+  fillPrompts(got);
+  putFields(Object.fromEntries(PAGE_KEYS.filter(k => k in s).map(k => [k, s[k]])));
+  if (type.needs && s.text_encoder) partsFromPage(true);
+  foldNow(); showPage(); keepSoon();
+  said("Copied from " + (got.live ? "your open SMACLE Generate tab" : "what SMACLE remembers of Generate (no Generate tab is open; upscaler and hires fix are off)") +
+    ": the prompts, size, seed, LoRAs, upscaler, hires fix and sampler settings" + (type.needs && s.text_encoder ? ", and the text encoder and VAE for " + type.type : "") +
+    "." + (compareWhat() === "checkpoints" ? " Types with sampler settings of their own keep those." : ""));
+}
+function fillPrompts(got) {
+  ["positive", "negative"].forEach(k => { byId(k).value = got.set[k] || ""; });
+  byId("from-gen").textContent = got.live ? "Filled in from your open SMACLE Generate tab. It stays as it is here."
+    : "Filled in from what SMACLE remembers of Generate (no Generate tab is open). It stays as it is here.";
+}
+
+// ---- The page's own settings ----
+const PAGE_KEYS = ["width", "height", "scale", "seed", "sampler", "scheduler", "steps", "cfg", "clip_skip", "model", "text_encoder", "te_type", "vae", "upscaler", "hires_passes", "hires", "loras"];
+const SIMPLE = PAGE_KEYS.filter(k => !["text_encoder", "hires", "loras"].includes(k));      // one box each, "set-" and its name
+const PRESETS = [["1024 x 1024 (SDXL square)",1024,1024],["832 x 1216 (SDXL portrait)",832,1216],
+  ["896 x 1152 (SDXL portrait)",896,1152],["768 x 1344 (SDXL tall)",768,1344],["1216 x 832 (SDXL landscape)",1216,832],
+  ["1152 x 896 (SDXL landscape)",1152,896],["1344 x 768 (SDXL wide)",1344,768],["512 x 512 (SD 1.5)",512,512],
+  ["512 x 768 (SD 1.5 portrait)",512,768],["768 x 512 (SD 1.5 landscape)",768,512]];
+const has = (list, v) => (list || []).includes(v);
+// A list with the value that is set; one this instance does not have stays visible as such, and is never sent
+function fillList(box, list, value, first) {
+  box.replaceChildren(...first.map(([v, t]) => el("option", { value: v }, t)), ...(list || []).map(v => el("option", { value: v }, v)));
+  if (value && !has(list, value) && !first.some(([v]) => v === value)) box.append(el("option", { value }, value + " (not on this instance)"));
+  box.value = value || "";
+  if (box.selectedIndex < 0) box.selectedIndex = 0;
+}
+function drawFields() {
+  const s = pageSet, choose = [["", "Choose\u2026"]];
+  fillList(byId("set-model"), opts.checkpoints, s.model, choose); fillList(byId("set-te_type"), opts.te_types, s.te_type, choose);
+  fillList(byId("set-vae"), opts.vaes, s.vae, [["", "From the checkpoint"]]);
+  fillList(byId("set-sampler"), opts.samplers, s.sampler, choose); fillList(byId("set-scheduler"), opts.schedulers, s.scheduler, choose);
+  fillList(byId("set-upscaler"), opts.upscalers, s.upscaler, [["", "none"]]);
+  ["width", "height", "scale", "seed", "steps", "cfg", "clip_skip", "hires_passes"].forEach(k => { byId("set-" + k).value = String(s[k]); });
+  drawLoras(); drawHires(); drawTexts();
+}
+function putFields(values) {
+  Object.assign(pageSet, values);
+  pageSet.loras = (pageSet.loras || []).map(l => ({ name: String(l.name), weight: l.weight }));
+  pageSet.hires = [0, 1].map(i => Object.assign({ upscaler: "", factor: 1.25, denoise: 0.3, steps: "", cfg: "" }, (pageSet.hires || [])[i]));
+  drawFields();
+}
+function setField(key, value) { pageSet[key] = value; if (byId("set-" + key)) byId("set-" + key).value = String(value); fieldChanged(); }
+function fieldChanged() { drawTexts(); refreshGroups(); keepSoon(); compareEstimate(); }
+SIMPLE.forEach(k => { const box = byId("set-" + k); box[box.tagName === "SELECT" ? "onchange" : "oninput"] = () => { pageSet[k] = box.value; fieldChanged(); }; });
+byId("size-pick").replaceChildren(el("option", { value: "" }, "Own size"), ...PRESETS.map(p => el("option", { value: p[1] + "x" + p[2] }, p[0])));
+function pickSize() { const p = PRESETS.find(x => x[1] + "x" + x[2] === byId("size-pick").value); if (p) setSize(p[1], p[2]); }
+function setSize(w, h) { pageSet.height = h; byId("set-height").value = h; setField("width", w); }
+function swapSize() { setSize(pageSet.height, pageSet.width); }
+// The real size, as gen_size and hires_passes in smacle.py work it out (and scaleText and hiresText in Generate's page)
+const bigger = (n, by) => Math.max(64, Math.round(n * by / 16) * 16), sizeWord = (w, h) => w + " \u00d7 " + h;
+function realSizes() {
+  const s = pageSet, by = Number(s.scale) || 1, side = n => by <= 1 ? n : bigger(n, by), w = side(parseInt(s.width, 10)), h = side(parseInt(s.height, 10));
+  if (!(w > 0 && h > 0)) return [];
+  const out = [[w, h]];
+  s.hires.slice(0, Number(s.hires_passes) || 0).forEach(p => { const [a, b] = out[out.length - 1]; out.push([bigger(a, Number(p.factor) || 1), bigger(b, Number(p.factor) || 1)]); });
+  return out;
+}
+function drawTexts() {
+  const s = pageSet, what = compareWhat(), sizes = realSizes(), scale = Number(s.scale) || 1, big = sizes.some(x => Math.max(...x) > 4096), n = Number(s.hires_passes) || 0;
+  byId("size-pick").value = s.width + "x" + s.height; if (byId("size-pick").selectedIndex < 0) byId("size-pick").value = "";
+  byId("scale-now").textContent = "\u00d7" + scale.toFixed(2);
+  const line = byId("size-now"); line.className = big || scale > 1 ? "small warn" : "small";
+  line.replaceChildren(...(!sizes.length ? ["Fill in a width and a height."] : ["Images are made at ", el("b", {}, sizeWord(...sizes[0])), " (" + (sizes[0][0] * sizes[0][1] / 1e6).toFixed(1) + " MP)" +
+    (scale > 1 ? ": Scale is \u00d7" + scale.toFixed(2) + ", so not " + sizeWord(s.width, s.height) : "") + sizes.slice(1).map((x, i) => ", hires pass " + (i + 1) + " makes that " + sizeWord(...x)).join("") +
+    (s.upscaler ? ", then enlarged by the upscaler" : "") + "." + (big ? " Too big: at most 4096 per side." : scale >= 1.5 - 1e-9 ? " From about \u00d71.5 many models start to repeat things, such as a second figure." : "")]));
+  const seed = String(s.seed).trim(), count = Number(byId("cmp-seeds").value), more = count > 1 ? ", and the " + (count - 1 === 1 ? "one" : count - 1) + " after it" : "";
+  byId("seed-now").textContent = seed === "" || seed === "-1" ? "-1 = a new random seed at every Start" + more + "." : "Every column gets seed " + seed + more + ".";
+  byId("sampler-name").textContent = what === "checkpoints" ? "Shared sampler settings" : "Sampler settings";
+  byId("sum-sampler").textContent = setText(s);
+  byId("sum-loras").textContent = s.loras.length ? s.loras.map(l => l.name.split(/[\\/]/).pop().replace(/\.safetensors$/, "") + " " + l.weight).join(", ") : "none";
+  byId("sum-more").textContent = [n ? "hires fix, " + n + (n === 1 ? " pass" : " passes") : "", s.upscaler ? "upscaled with " + s.upscaler : ""].filter(Boolean).join(" \u00b7 ") || "off";
+  document.querySelectorAll("#hires .pass").forEach((box, i) => { box.style.display = i < n ? "" : "none";
+    box.querySelectorAll("output").forEach(o => { o.textContent = (o.dataset.k === "factor" ? "\u00d7" : "") + Number(s.hires[i][o.dataset.k]).toFixed(2); }); });
+}
+function drawHires() {
+  byId("hires").replaceChildren(...[0, 1].map(i => { const p = pageSet.hires[i], set = (k, v) => { p[k] = v; fieldChanged(); };
+    const up = el("select", { className: "wide", title: "Enlarges the image before it is painted again; none = plainly" }), slide = (k, min, max, step) => { const e = el("input", { type: "range", min, max, step }), o = el("output"); o.dataset.k = e.dataset.k = k;
+      e.value = p[k]; e.oninput = () => set(k, Number(e.value)); return [e, o]; };
+    fillList(up, opts.upscalers, p.upscaler, [["", "none: plainly"]]); up.onchange = () => set("upscaler", up.value);
+    const own = (k, least, most, by) => { const e = el("input", { type: "number", className: "num", min: least, max: most, step: by, placeholder: "same" }); e.value = p[k]; e.dataset.k = k; e.oninput = () => set(k, e.value.trim()); return e; };
+    return el("div", { className: "pass" }, el("b", { className: "small" }, "Pass " + (i + 1)), el("div", { className: "line" }, el("span", { className: "name" }, "Upscaler"), up),
+      el("div", { className: "line" }, el("span", { className: "name" }, "Upscale by"), ...slide("factor", 1, 2, 0.05)),
+      el("div", { className: "line", title: "How much is painted again: low keeps the image and adds detail, high changes more" }, el("span", { className: "name" }, "Denoise"), ...slide("denoise", 0.05, 1, 0.01)),
+      el("div", { className: "line", title: "Empty: the same as the image itself gets" }, el("span", { className: "name" }, "Steps"), own("steps", 1, 150, 1), el("label", {}, "CFG ", own("cfg", 0.1, 30, 0.1)))); }));
+}
+function drawLoras() {
+  const list = pageSet.loras;
+  byId("lora-add").disabled = !(opts.loras || []).length; byId("lora-said").textContent = (opts.loras || []).length ? "" : "There are no LoRAs on the instance.";
+  byId("loras").replaceChildren(...list.map((l, i) => { const pick = el("select", { className: "wide", "aria-label": "LoRA " + (i + 1) }), there = has(opts.loras, l.name);
+    fillList(pick, opts.loras, l.name, []); pick.onchange = () => { l.name = pick.value; drawLoras(); fieldChanged(); };
+    const weight = el("input", { type: "number", className: "num", min: -100, max: 100, step: 0.05, title: "Weight", "aria-label": "Weight" }); weight.value = l.weight; weight.oninput = () => { l.weight = weight.value; fieldChanged(); };
+    const away = el("button", { className: "small", title: "Remove this LoRA" }, "\u00d7"); away.onclick = () => { list.splice(i, 1); drawLoras(); fieldChanged(); };
+    const words = (((opts.lora_info || {})[l.name.split(/[\\/]/).pop()] || {}).triggers || []).join(", ");
+    return el("div", { className: "lora" }, el("div", { className: "line" }, pick, weight, away), !there ? el("div", { className: "warn small" }, "Not on this instance, so it is not used.") : words ? el("div", { className: "muted small" }, "Trigger words: " + words) : null); }));
+}
+function addLora() { pageSet.loras.push({ name: opts.loras[0], weight: 1 }); drawLoras(); fieldChanged(); }
+function foldNow() { byId("fold-loras").open = pageSet.loras.length > 0; byId("fold-more").open = !!pageSet.upscaler || Number(pageSet.hires_passes) > 0; }
+// SMACLE keeps these on this PC a moment after a change, and at Start. No prompt is among them: PAGE_KEYS has none (rule 5)
+let keepTimer = null;
+function keepBody() { return Object.assign(Object.fromEntries(PAGE_KEYS.map(k => [k, pageSet[k]])), { seeds: byId("cmp-seeds").value,
+  parts: Object.fromEntries(Object.entries(groups).filter(([, g]) => g.text_encoder || g.te_type || g.vae).map(([t, g]) => [t, { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae }])) }); }
+function keepSoon() { clearTimeout(keepTimer); keepTimer = setTimeout(keepNow, 400); }
+function keepNow() {
+  clearTimeout(keepTimer); keepTimer = null;
+  return fetch("/api/gen-compare-keep", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Smacle-Token": TOKEN }, body: JSON.stringify(keepBody()) }).catch(() => {});
+}
+window.addEventListener("pagehide", () => { if (keepTimer) keepNow(); });
+// What the server could not say as clearly: what is still to be chosen or filled in under 3
+function pageGap() {
+  const s = pageSet, what = compareWhat(), seed = String(s.seed).trim(), missing = (list, v, word, empty) => !v && !empty ? "Choose " + word + "." : v && !has(list, v) ? v + " is not on this instance: choose " + word + "." : "";
+  const parts = what === "checkpoints" ? "" : (what === "encoders" ? missing(opts.checkpoints, s.model, "the checkpoint to make them with") : "") || missing(opts.te_types, s.te_type, "the encoder type") || missing(opts.vaes, s.vae, "a VAE", true) ||
+    missing(opts.samplers, s.sampler, "a sampler under Sampler settings") || missing(opts.schedulers, s.scheduler, "a scheduler under Sampler settings");
+  if (parts) return parts;
+  const steps = Number(s.steps), cfg = Number(s.cfg);
+  if (!(Number.isInteger(steps) && steps >= 1 && steps <= 150 && cfg > 0 && cfg <= 30)) return "Under \u201c" + byId("sampler-name").textContent + "\u201d: steps must be a whole number from 1 to 150, and CFG above 0 and at most 30.";
+  if (!(seed === "" || seed === "-1" || (/^\d{1,20}$/.test(seed) && BigInt(seed) < 2n ** 64n - 4n))) return "The first seed must be a whole number, or -1 for a random one.";
+  if (s.loras.some(l => String(l.weight).trim() === "" || !Number.isFinite(Number(l.weight)))) return "Fill in a weight for every LoRA.";
+  return "";
+}
+function pageSettings() {
+  const s = pageSet, there = (list, v) => has(list, v) ? v : "";
+  return Object.assign(Object.fromEntries(PAGE_KEYS.map(k => [k, s[k]])), engine, { seed: String(s.seed).trim() || -1, scale: Number(s.scale), clip_skip: Number(s.clip_skip), hires_passes: Number(s.hires_passes),
+    upscaler: there(opts.upscalers, s.upscaler), hires: s.hires.map(p => Object.assign({}, p, { upscaler: there(opts.upscalers, p.upscaler) })),
+    loras: s.loras.filter(l => has(opts.loras, l.name)).map(l => ({ name: l.name, weight: Number(l.weight) })) });
+}
+function showPage() {
+  if (!opts || !pageSet) return;
+  byId("give-image").style.display = picture ? "" : "none";
+  drawTexts(); refreshGroups(); drawIntro(); compareEstimate();
 }
 
 // ---- One-time tips (1.5.0): a bright frame around a hint until "Got it", remembered in this browser only ----
@@ -524,7 +682,7 @@ function tipOnce(id) {
 }
 ["types-tip", "drop-zone"].forEach(tipOnce);
 
-// ---- A picture dropped on this page: its prompt and settings, never its checkpoint, text encoder or VAE ----
+// ---- A picture dropped on this page: its prompt and settings go into the page's own fields, never its checkpoint, text encoder or VAE ----
 // It is read in this browser; only its text goes to SMACLE on this PC, which keeps and logs nothing of it.
 let dropCount = 0;
 function dropSay(...lines) {
@@ -536,7 +694,7 @@ function dropSay(...lines) {
 }
 async function takeImage(file, name) {
   const at = ++dropCount, wrong = text => { if (at === dropCount) dropSay(el("div", { className: "warn" }, text + " Nothing was changed.")); };
-  if (!opts || !genSet) return wrong("Wait until this page has its lists from the instance, then drop it again.");
+  if (!opts || !pageSet) return wrong("Wait until this page has its lists from the instance, then drop it again.");
   let chunks = null, r;
   try { chunks = pngTexts(await file.arrayBuffer()); } catch (e) {}
   if (chunks === null) return wrong("SMACLE reads the settings from PNG images only, and this is not one.");
@@ -544,28 +702,29 @@ async function takeImage(file, name) {
   try { r = await act("gen-compare-import", { chunks, size: file.size, choices: { loras: opts.loras, samplers: opts.samplers, schedulers: opts.schedulers, upscalers: opts.upscalers || [] } }); }
   catch (e) { return wrong(e.message); }
   if (at !== dropCount) return;                           // another picture, or Generate's fields were taken meanwhile
-  const f = r.fields, before = screenSet;
+  const f = r.fields;
   // the image's own size: the scale goes back to 1; its own LoRAs, upscaler and hires fix, or none
-  fromImage = { name: r.blind ? "a picture from this comparison" : name, blind: r.blind, kept: r.kept,
-                settings: Object.assign({}, before, "width" in f ? { scale: 1 } : {}, f, { loras: r.loras }) };
-  NOT_FROM_IMAGE.forEach(k => delete fromImage.settings[k]);
-  ["positive", "negative"].forEach(k => { if (k in f) { byId(k).value = f[k]; typed[k] = false; } });
+  putFields(Object.assign("width" in f ? { scale: 1 } : {}, Object.fromEntries(Object.entries(f).filter(([k]) => PAGE_KEYS.includes(k))), { loras: r.loras }));
+  picture = { name: r.blind ? "a picture from this comparison" : name, settings: Object.fromEntries(SET_KEYS.map(k => [k, pageSet[k]])) };
+  ["positive", "negative"].forEach(k => { if (k in f) byId(k).value = f[k]; });
+  byId("from-gen").textContent = "Filled in from " + picture.name + ".";
+  byId("copy-said").textContent = "";
   const none = { "LoRAs": r.loras.length, "hires fix": f.hires_passes, "upscaler": f.upscaler };
   // 1.5.0: checkpoints have their settings per type, and a picture does not change those by itself
-  const perType = compareWhat() === "checkpoints", ofType = perType ? Object.values(SET_NAMES) : [], s = fromImage.settings, has = SET_KEYS.filter(k => k in f).map(k => SET_NAMES[k]);
-  const give = el("button", {}, "Give every type the picture's settings"); give.onclick = giveAll;
+  const perType = compareWhat() === "checkpoints", ofType = perType ? Object.values(SET_NAMES) : [], s = picture.settings, given = SET_KEYS.filter(k => k in f).map(k => SET_NAMES[k]);
+  const give = el("button", {}, "Give every type the picture's settings"); give.onclick = () => giveAll("image");
   byId("give-said").textContent = "";
-  dropSay(el("b", {}, "Settings from the image"), " ", el("span", { className: "muted" }, fromImage.name),
+  dropSay(el("b", {}, "Settings from the image"), " ", el("span", { className: "muted" }, picture.name),
     r.blind ? el("div", {}, "This comparison is still blind, so only what all its pictures share was filled in: the prompt, the seed and the settings the " +
         "comparison was started with. For this picture's own settings, press \u201cShow which is which\u201d first and drop it again.")
       : el("div", {}, "Filled in: " + r.filled.filter(x => !ofType.includes(x)).map(x => x in none && !none[x] ? x + " (none)" : x).join(", ") + "."),
-    perType && has.length ? el("div", { style: "margin:4px 0" }, (r.blind ? "The comparison's " : "Its ") + has.join(", ").replace(/, ([^,]*)$/, " and $1") + " (" + setText(s) + ("clip_skip" in f ? ", CLIP skip " + s.clip_skip : "") +
+    perType && given.length ? el("div", { style: "margin:4px 0" }, (r.blind ? "The comparison's " : "Its ") + given.join(", ").replace(/, ([^,]*)$/, " and $1") + " (" + setText(s) + ("clip_skip" in f ? ", CLIP skip " + s.clip_skip : "") +
       ") are not put in the types' blocks by themselves. ", give) : null,
     r.kept.length ? el("div", { className: "muted" }, "Not in the image or not available here, so left as before: " + r.kept.join(", ") + ".") : null,
     r.notes.length ? el("ul", { style: "margin:6px 0 0 18px; padding:0" }, ...r.notes.map(n => el("li", { className: "warn" }, n))) : null,
-    el("div", { className: "muted" }, "The checkpoints, text encoder and VAE stay as you chose them. SMACLE Generate changes nothing here until you press \u201cTake Generate's prompts and settings again\u201d."));
+    el("div", { className: "muted" }, "The checkpoints, text encoder and VAE stay as you chose them. You can change everything here afterwards."));
   byId("setup").open = true;
-  mixSettings(); showScreen();
+  foldNow(); showPage(); keepSoon();
 }
 // A file is always caught, wherever it lands: the browser would open it in place of this page, and what is typed here would be
 // gone. So is a link, except in a text box, where it is only put in as text. Of the links only a picture of SMACLE is read.
@@ -601,16 +760,22 @@ document.addEventListener("drop", async e => {
 
 async function loadOptions() {
   clearTimeout(wantTimer);
-  try { opts = await call("/api/gen/options"); }
+  let first = null;                                       // the prompt boxes are filled once, as the page opens; never again by themselves
+  try { if (pageSet) opts = await call("/api/gen/options"); else [opts, first] = await Promise.all([call("/api/gen/options"), latestGenerate()]); }
   catch (e) { if (!opts) { byId("notready").textContent = e.message; wantTimer = setTimeout(loadOptions, 5000); } else say(e.message); return; }
-  byId("notready").style.display = "none"; byId("cols").style.display = "";
+  byId("notready").style.display = "none"; byId("cols").style.display = byId("copy-row").style.display = "";
   for (const k of ["checkpoints", "encoders"]) { const have = new Set(k === "encoders" ? opts.text_encoders : opts.checkpoints);
     cmpTicks[k].forEach(n => { if (!have.has(n)) cmpTicks[k].delete(n); }); }
-  // hires fix and "Upscale with" start off every time in Generate, so a remembered one does not count here either
-  if (!screenLive) genSet = Object.assign({}, opts.settings, { hires_passes: 0, upscaler: "", ws_save: opts.settings.ws_save && opts.ws_save_available });
-  mixSettings();
+  drawEngine(opts.settings);
+  if (first) {
+    const kept = opts.compare_settings;
+    pageSet = {}; byId("cmp-seeds").value = String(kept.seeds);
+    Object.entries(kept.parts).forEach(([type, p]) => Object.assign(groupState(type), p));
+    fillPrompts(first);
+    putFields(Object.fromEntries(PAGE_KEYS.map(k => [k, kept[k]])));
+    foldNow(); partsFromPage(false);
+  } else drawFields();
   compareOpen();
-  askGenerate();
 }
 function reloadOptions() { say(""); loadOptions(); }
 function say(text) { byId("cmp-said").textContent = text || ""; }
@@ -652,29 +817,29 @@ function drawCounts() {
 }
 
 function select(list, value, first, onpick) {
-  const s = el("select", {}, ...first.map(([v, t]) => el("option", { value: v }, t)), ...(list || []).map(v => el("option", { value: v }, v)));
-  s.value = value; if (s.value !== value) s.value = first[0][0];
+  const s = el("select", {});
+  fillList(s, list, value, first);
   s.onchange = () => { onpick(s.value); compareEstimate(); };
   return s;
 }
 function groupState(type) {
-  return groups[type] = groups[type] || { text_encoder: "", te_type: "", vae: "", before: "", negative: "", advised: false, open: false, touched: false,
+  return groups[type] = groups[type] || { text_encoder: "", te_type: "", vae: "", before: "", negative: "", advised: false, open: false,
     // 1.5.0: what you changed in its settings; given = by the button for every type; typed = by hand; own, turbo, size: its ticks (null = as they start)
     edit: {}, given: "", typed: [], own: null, turbo: null, size: null, sendNeg: true, cfgOn: false, cfg: null, said: "", saidBad: false };
 }
 // ---- 1.5.0: a type's own sampler, scheduler, steps, CFG and CLIP skip. A box you did not touch follows where it comes from (what you
-// saved for the type, else SMACLE's starting settings, else Generate or the picture); one you changed stays as you left it.
+// saved for the type, else SMACLE's starting settings, else this page's shared sampler settings); one you changed stays as you left it.
 const SET_NAMES = { sampler: "sampler", scheduler: "scheduler", steps: "steps", cfg: "CFG", clip_skip: "CLIP skip" }, SET_KEYS = Object.keys(SET_NAMES);
 const setText = v => v.sampler + ", " + v.scheduler + " \u00b7 " + v.steps + " steps \u00b7 CFG " + v.cfg;
 function typeNow(type) {
-  const g = groupState(type), names = boxes.groups[type].names, t = (opts.compare_types || {})[type] || {}, s = screenSet || {}, whose = fromImage ? "the image" : "SMACLE Generate";
+  const g = groupState(type), names = boxes.groups[type].names, t = (opts.compare_types || {})[type] || {}, s = pageSet || {};
   const turbos = names.filter(n => infoOf(n).turbo).length, start = turbos === names.length ? t.turbo || t.start : t.start || t.turbo, src = t.saved || start || s;
   const from = g.given || (t.saved ? "saved" : start ? (start === t.turbo ? "turbo" : "start") : "screen"), values = {}, notes = [];
   const fit = (k, v) => { const list = k === "sampler" ? opts.samplers : k === "scheduler" ? opts.schedulers : null, x = v === null || v === undefined ? "" : String(v); return !list || list.includes(x) ? x : ""; };
   SET_KEYS.forEach(k => {
     if (k in g.edit) { values[k] = fit(k, g.edit[k]); return; }
     values[k] = fit(k, src[k]) || fit(k, s[k]);
-    if (src[k] && !fit(k, src[k])) notes.push("The " + SET_NAMES[k] + " " + src[k] + " is not on this instance" + (values[k] ? ", so " + values[k] + " from " + whose + " is used." : ": choose one."));
+    if (src[k] && !fit(k, src[k])) notes.push("The " + SET_NAMES[k] + " " + src[k] + " is not on this instance" + (values[k] ? ", so " + values[k] + " from this page's shared sampler settings is used." : ": choose one."));
   });
   return { from, values, notes, start, owns: names.filter(n => infoOf(n).saved === "model").length, turbos: turbos < names.length && t.turbo ? turbos : 0, turboSet: t.turbo, sizeSet: t.size,
     own: g.own === null ? !g.given : g.own, turbo: !!t.turbo && turbos < names.length && (g.turbo === null ? from === "start" : g.turbo), size: g.size === null ? !g.given : g.size };
@@ -683,11 +848,29 @@ function sourceText(type, now) {
   const g = groupState(type), typed = g.typed.map(k => SET_NAMES[k]);
   return { saved: "From what you saved for " + type + ".", start: "SMACLE's starting settings for " + type + (now.start ? " (" + now.start.name + ")" : "") + ".",
     turbo: "SMACLE's turbo starting settings for " + type + (now.start ? " (" + now.start.name + ")" : "") + ".",
-    screen: "From " + (fromImage ? "the image" : "SMACLE Generate") + ": nothing is saved for this type, and SMACLE has no starting settings for it.",
+    screen: "From this page's shared sampler settings (under 3): nothing is saved for this type, and SMACLE has no starting settings for it.",
     generate: "From SMACLE Generate, given to every type.", image: "From the picture, given to every type." }[now.from] +
     (typed.length ? " Changed by you: " + typed.join(", ") + "." : "") + (now.notes.length ? " " + now.notes.join(" ") : "");
 }
-function refreshGroups() { Object.keys(boxes.groups || {}).forEach(refreshGroup); }
+function refreshGroups() {
+  Object.keys(boxes.groups || {}).forEach(refreshGroup);
+  if (compareWhat() !== "checkpoints") { byId("sampler-who").textContent = ""; return; }
+  const users = Object.keys(boxes.groups || {}).filter(t => boxes.groups[t].names.some(n => cmpTicks.checkpoints.has(n)) && typeNow(t).from === "screen");
+  byId("sampler-who").textContent = "Only for a type with nothing saved and no starting settings of SMACLE's: its block starts with these. " +
+    (users.length ? "Used now by: " + users.join(", ") + "." : "No ticked type uses them now.");
+}
+// The size this type's images are made at, as SMACLE worked it out for the plan: the number that is sent
+function drawSize(type, now) {
+  const b = boxes.groups[type], sizes = (sizesNow[type] || []).map(x => sizeWord(...x)), page = sizeWord(pageSet.width, pageSet.height), saved = now.sizeSet && sizeWord(...now.sizeSet), scale = Number(pageSet.scale) > 1;
+  b.size1.replaceChildren(); b.sizeUse.style.display = "none";
+  if (!sizes.length) return;
+  const own = now.own ? (plan && plan.columns || []).filter(c => c.type === type && !c.na && infoOf(c.name).saved === "model" && Object.fromEntries(c.lines || []).Size !== (sizesNow[type] || []).map(x => x.join(" x ")).join(", ")).length : 0;
+  b.size1.append("Size: ", el("b", {}, sizes[0]), sizes[1] ? " (test prompts in their own frame: " + sizes[1] + ")" : "",
+    !saved || !now.size ? " \u2014 this page's size" + (scale ? ", with its Scale" : "") + "." : sizes[0] === saved ? " \u2014 the size saved for this type" + (scale ? "; Scale does not count for it." : ".") :
+      " \u2014 not " + page + ": about as many pixels as the " + saved + " you saved for this type, in the shape of this page's size" + (scale ? "; Scale does not count for it. " : ". "),
+    own ? " " + own + (own === 1 ? " checkpoint has a saved size of its own: see its line." : " checkpoints have a saved size of their own: see their lines.") : "");
+  if (saved && now.size && sizes[0] !== saved && !(now.sizeSet[0] % 8 || now.sizeSet[1] % 8)) { b.sizeUse.style.display = ""; b.sizeUse.textContent = "Make this page's size " + saved; }
+}
 function refreshGroup(type) {
   const b = boxes.groups[type], g = groupState(type), now = typeNow(type), put = (box, on, shown) => { box.checked = on; box.closest("label").style.display = shown ? "" : "none"; };
   SET_KEYS.forEach(k => { if (b.sets[k].value !== now.values[k]) b.sets[k].value = now.values[k]; });
@@ -695,7 +878,8 @@ function refreshGroup(type) {
   put(b.own, now.own, now.owns); put(b.turbo, now.turbo, now.turbos); put(b.size, now.size, now.sizeSet);
   b.ownText.textContent = "Checkpoints with their own saved settings keep them (" + now.owns + " here)";
   b.turboText.textContent = !now.turbos ? "" : "Turbo or distilled checkpoints (" + now.turbos + " here) get SMACLE's turbo starting settings instead: " + setText(now.turboSet);
-  b.sizeText.textContent = !now.sizeSet ? "" : "Use the size saved for this type (as many pixels as " + now.sizeSet[0] + " \u00d7 " + now.sizeSet[1] + ", in the shape of " + (fromImage ? "the image" : "Generate") + "'s size)";
+  b.sizeText.textContent = !now.sizeSet ? "" : "Use the size saved for this type (" + sizeWord(...now.sizeSet) + "): its number of pixels, in the shape of this page's size";
+  drawSize(type, now);
   const noClip = g.text_encoder && g.text_encoder !== FROM_CK && !b.names.some(n => infoOf(n).aio);
   b.sets.clip_skip.disabled = !!noClip; b.sets.clip_skip.title = noClip ? "Not used: CLIP skip does nothing with a text encoder of its own" : "";
   b.sets.cfg.disabled = g.cfgOn; b.sets.cfg.title = g.cfgOn ? "Not used now: CFG in steps takes its place" : "";
@@ -703,14 +887,17 @@ function refreshGroup(type) {
   b.neg.checked = g.sendNeg;
   b.undo.style.display = !g.sendNeg || g.given || g.typed.length || g.own !== null || g.turbo !== null || g.size !== null ? "" : "none";
   b.said.textContent = g.said; b.said.className = g.saidBad ? "warn small" : "muted small";
-  b.sum.textContent = b.names.some(n => cmpTicks.checkpoints.has(n)) ? setText(Object.assign({}, now.values, g.cfgOn ? { cfg: g.cfg.from + " to " + g.cfg.to } : {})) + (g.sendNeg ? "" : " \u00b7 no negative prompt") : "";
+  b.sum.textContent = b.names.some(n => cmpTicks.checkpoints.has(n)) ? setText(Object.assign({}, now.values, g.cfgOn ? { cfg: g.cfg.from + " to " + g.cfg.to } : {})) + ((sizesNow[type] || []).length ? " \u00b7 " + sizeWord(...sizesNow[type][0]) : "") + (g.sendNeg ? "" : " \u00b7 no negative prompt") : "";
 }
 function changed(type) { const g = groupState(type); g.said = ""; refreshGroup(type); compareEstimate(); }
-function giveAll() {
-  if (!screenSet || compareWhat() !== "checkpoints") return;
+async function giveAll(from) {
+  if (!opts || compareWhat() !== "checkpoints") return;
+  let set = from === "image" ? picture && picture.settings : null;
+  if (from !== "image") try { set = (await latestGenerate()).set; } catch (e) { byId("give-said").textContent = "Nothing was changed: " + e.message; return; }
+  if (!set) return;
   Object.keys(boxes.groups).forEach(type => { const g = groupState(type);
-    Object.assign(g, { edit: Object.fromEntries(SET_KEYS.map(k => [k, String(screenSet[k])])), given: fromImage ? "image" : "generate", typed: [], own: null, turbo: null, size: null, sendNeg: true, said: "" }); });
-  byId("give-said").textContent = "Every type now has " + (fromImage ? "the picture's" : "Generate's") + " settings, also the checkpoints with saved settings of their own. \u201cBack to the starting values\u201d in a type undoes it.";
+    Object.assign(g, { edit: Object.fromEntries(SET_KEYS.map(k => [k, String(set[k])])), given: from, typed: [], own: null, turbo: null, size: null, sendNeg: true, said: "" }); });
+  byId("give-said").textContent = "Every type now has " + (from === "image" ? "the picture's" : "Generate's") + " settings, also the checkpoints with saved settings of their own. \u201cBack to the starting values\u201d in a type undoes it.";
   refreshGroups(); compareEstimate();
 }
 function undoType(type) { Object.assign(groupState(type), { edit: {}, given: "", typed: [], own: null, turbo: null, size: null, sendNeg: true }); byId("give-said").textContent = ""; changed(type); }
@@ -719,7 +906,7 @@ async function saveType(type) {
   const g = groupState(type), now = typeNow(type), v = Object.assign({}, now.values), said = (text, bad) => { g.said = text; g.saidBad = !!bad; if (boxes.groups[type]) refreshGroup(type); };
   if (SET_KEYS.some(k => !v[k]) || !(v.steps >= 1 && v.steps <= 150 && Number.isInteger(Number(v.steps))) || !(v.cfg > 0 && v.cfg <= 30)) return said("Not saved: fill in all five first (steps 1 to 150, CFG above 0 and at most 30).", true);
   let saved;
-  try { saved = await act("preset-save", { scope: "type", key: type, values: v, merge: true, forget_prompt: !!(genSet && genSet.forget_prompt) }); }
+  try { saved = await act("preset-save", { scope: "type", key: type, values: v, merge: true, forget_prompt: !!engine.forget_prompt }); }
   catch (e) { return said("Not saved: " + e.message, true); }
   if (genTab) genTab.postMessage({ saved });
   if (await refreshTypes(false)) {                    // from here on the boxes come from what was just saved
@@ -735,25 +922,24 @@ async function refreshTypes(show = true) {
   if (!opts) return false;
   let got;
   try { got = await act("gen-compare-types", { names: opts.checkpoints || [] }); } catch (e) { return false; }
+  drawEngine(got.engine);
   if (JSON.stringify([got.info, got.types]) === JSON.stringify([opts.compare_info, opts.compare_types])) return true;
   opts.compare_info = got.info; opts.compare_types = got.types;
   if (show) compareOpen();
   return true;
 }
-// A type that needs its own text encoder starts with Generate's choice when Generate's model is of that same type
-function prefillGroup() {
-  const s = screenSet, info = s && infoOf(s.model);
-  if (!info || !info.needs) return;
-  const g = groupState(info.type);
-  if (g.touched) return;
-  const same = ["text_encoder", "te_type", "vae"].every(k => g[k] === (s[k] || ""));
+// The text encoder and VAE that came along with the page's checkpoint go to that checkpoint's type, when it needs its own. As the
+// page opens only for a type nothing is chosen for yet; with a copy of Generate's settings always
+function partsFromPage(copy) {
+  const s = pageSet, info = infoOf(s.model), g = groupState(info.type);
+  if (!info.needs || (!copy && (g.text_encoder || g.te_type || g.vae))) return;
   Object.assign(g, { text_encoder: s.text_encoder || "", te_type: s.text_encoder ? s.te_type || "" : "", vae: s.vae || "" });
-  if (!same && boxes.groups && boxes.groups[info.type]) fillParts(info.type);
+  if (boxes.groups && boxes.groups[info.type]) fillParts(info.type);
 }
 function fillParts(type) {
   const b = boxes.groups[type], g = groupState(type), needs = b.needs;
   const first = needs ? [["", "Choose…"], [FROM_CK, "From the checkpoint"]] : [["", "From the checkpoint"]];
-  const set = k => v => { g[k] = v; g.touched = true; refreshGroup(type); b.typeRow.style.display = g.text_encoder && g.text_encoder !== FROM_CK ? "" : "none"; };
+  const set = k => v => { g[k] = v; keepSoon(); refreshGroup(type); b.typeRow.style.display = g.text_encoder && g.text_encoder !== FROM_CK ? "" : "none"; };
   b.typeRow.replaceChildren("Encoder type ", select(opts.te_types, g.te_type, [["", "Choose…"]], set("te_type")));
   b.parts.replaceChildren(el("label", {}, "Text encoder ", select(opts.text_encoders, g.text_encoder, first, set("text_encoder"))), b.typeRow,
     el("label", {}, "VAE ", select(opts.vaes, g.vae, first, set("vae"))));
@@ -788,6 +974,7 @@ function groupBlock(type, names) {
     e[list ? "onchange" : "oninput"] = () => { g.edit[k] = e.value; if (!g.typed.includes(k)) g.typed.push(k); changed(type); }; });
   const setRow = el("div", { className: "parts sets" }, ...SET_KEYS.map(k => el("label", {}, SET_NAMES[k][0].toUpperCase() + SET_NAMES[k].slice(1) + " ", b.sets[k])));
   b.source = el("div", { className: "muted small" });
+  b.size1 = el("span"); b.sizeUse = el("button", { className: "small", style: "display:none" }); b.sizeUse.onclick = () => { const at = typeNow(type).sizeSet; pageSet.scale = 1; byId("set-scale").value = 1; setSize(Number(at[0]), Number(at[1])); };
   const choice = key => { const box = b[key] = el("input", { type: "checkbox" }), text = b[key + "Text"] = el("span"); box.onchange = () => { g[key] = box.checked; changed(type); }; return el("label", { className: "opt small" }, box, text); };
   const ticks = [choice("own"), choice("turbo"), choice("size")];
   // the negative prompt, on unless you switch it off (some model cards need none); what the card says, and what CFG 1 does to it
@@ -822,7 +1009,7 @@ function groupBlock(type, names) {
   b.box = el("details", { className: "grp", open: g.open }, b.head,
     el("div", { className: "muted small" }, type === "Unknown" ? "SMACLE does not know the type of these, so it cannot tell whether they need a text encoder of " +
       "their own. \"Identify via Civitai\" in SMACLE Generate can find out." : needs ? "This type needs its own text encoder and VAE. They go to this type only." : ""),
-    b.parts, setRow, b.source, ...ticks, negTick, cfgTick, b.cfgRow, b.turboNote, el("div", { className: "row", style: "margin:6px 0" }, save, b.undo, b.said),
+    b.parts, setRow, b.source, el("div", { className: "small", style: "margin:4px 0" }, b.size1, " ", b.sizeUse), ...ticks, negTick, cfgTick, b.cfgRow, b.turboNote, el("div", { className: "row", style: "margin:6px 0" }, save, b.undo, b.said),
     el("details", { className: "sub", open: !!(g.before || g.negative) }, el("summary", { className: "muted" }, "Quality tags for this type (optional)"),
       el("label", { className: "opt" }, tick, el("span", {}, "Fill in the advised quality tags ", el("span", { className: "muted small" }, advice))),
       area("before", 2, "Goes before your prompt, with an empty line after it"), area("negative", 2, "Goes before your negative prompt")),
@@ -837,14 +1024,12 @@ function tipBlock(tip) { const d = el("div", { className: "muted" }); d.innerHTM
   '<div style="margin-top:6px"><a href="' + esc(tip.src) + '" target="smacle-card" rel="noopener">model card &#8599;</a></div>'; return d; }
 
 function drawIntro() {
-  const what = compareWhat(), cap = opts.compare_limits || {}, own = what === "encoders" ? "the checkpoint and the VAE" : "the encoder type and the VAE";
+  const what = compareWhat(), cap = opts.compare_limits || {};
   byId("cmp-intro").textContent = what === "encoders"
-    ? "Tick two or more (at most " + cap.encoders + "). " + (fromImage ? "The settings come from the image, " + own + " from SMACLE Generate" : "Everything else comes from SMACLE Generate") +
-      "; every encoder gets the same prompts and the same seeds."
+    ? "Tick two or more (at most " + cap.encoders + "). Every encoder gets the same checkpoint, prompts, seeds and settings."
     : what === "checkpoints"
     ? "Tick two or more, grouped by type. The prompts and seeds are the same for all."
-    : "Tick 2 to 4 checkpoints of one type and 2 to 4 text encoders: every checkpoint is made with every encoder, " +
-      (fromImage ? "the settings from the image, " + own + " from SMACLE Generate. " : "the rest from SMACLE Generate. ") +
+    : "Tick 2 to 4 checkpoints of one type and 2 to 4 text encoders: every checkpoint is made with every encoder, with the settings under 3. " +
       "In the grid a letter is a checkpoint and a digit an encoder: C2 is checkpoint C with encoder 2.";
 }
 function compareOpen() {
@@ -859,14 +1044,17 @@ function compareOpen() {
   byId("cmp-all-row").style.display = what === "checkpoints" ? "" : "none";
   byId("types-tip").style.display = byId("give-row").style.display = what === "checkpoints" ? "" : "none";
   byId("neg-types").style.display = what === "checkpoints" ? "" : "none";
-  byId("plain-cfg").style.display = what === "checkpoints" ? "none" : "";
+  byId("plain-cfg").style.display = byId("made-with").style.display = what === "checkpoints" ? "none" : "";
+  byId("row-model").style.display = what === "encoders" ? "" : "none";
+  byId("row-clip").style.display = what === "checkpoints" ? "" : "none";       // CLIP skip does nothing with a text encoder of its own
+  if (compareOpen.was !== what) { byId("fold-sampler").open = what !== "checkpoints"; compareOpen.was = what; }
   drawTests(); ticksChanged();
-  showScreen();
+  showPage();
 }
 // ---- tips and test prompts (0.88.0 to 0.97.0, moved here from Generate in 1.3.0) ----
-let cmpTipBase = null;       // which base model the tips and test prompts are for (null: from Generate's model)
+let cmpTipBase = null;       // which base model the tips and test prompts are for (null: from the page's checkpoint)
 function cmpBaseOf(name) { const t = infoOf(name).type; return ((opts && opts.compare_tips) || {})[t] ? t : ""; }
-function cmpScreenBase() { return screenSet ? cmpBaseOf(screenSet.model) : ""; }
+function cmpScreenBase() { return pageSet ? cmpBaseOf(pageSet.model) : ""; }
 // the base models "Tips for:" offers: those of the ticked checkpoints (when checkpoints are compared), else those on the
 // instance, else all with tips; in the order of the tips
 function cmpBases() {
@@ -919,11 +1107,11 @@ function drawTests() {
     ...tests.filter(x => x[2] === kind).map(test), el("div", { className: "listhead" }, "Also useful"), ...tests.filter(x => x[2] !== kind).map(test));
 }
 // 0.96.0 (the author: "sometimes composition has a big effect"): a ticked test prompt written for the other frame
-// than Generate's size gets a quiet warning, and the choice to make it in its own frame
+// than the page's size gets a quiet warning, and the choice to make it in its own frame
 function compareFrames() {
   const box = byId("cmp-frame");
-  if (!opts || !screenSet) return;
-  const w = parseInt(screenSet.width, 10), h = parseInt(screenSet.height, 10);
+  if (!opts || !pageSet) return;
+  const w = parseInt(pageSet.width, 10), h = parseInt(pageSet.height, 10);
   const have = h > w ? "standing" : w > h ? "lying" : "", ticked = new Set(comparePrompts().tests);
   const off = (opts.compare_tests || []).filter(t => ticked.has(t[0]) && t[3] && have && t[3] !== have).map(t => t[0]);
   box.style.display = off.length ? "" : "none";
@@ -952,7 +1140,7 @@ function drawOwnHead() {
   box.style.display = found ? "" : "none";
   if (!found) return;
   const take = el("button", {}, "Take them out of this box");
-  take.onclick = () => { byId("positive").value = text.trim() === all[found].positive ? "" : text.slice(all[found].positive.length + 2); typed.positive = true; compareEstimate(); };
+  take.onclick = () => { byId("positive").value = text.trim() === all[found].positive ? "" : text.slice(all[found].positive.length + 2); compareEstimate(); };
   box.replaceChildren("Your prompt starts with the advised tags for " + found + ". As it stands, every type gets them" +
     (((groups[found] || {}).before || "").trim().startsWith(all[found].positive) ? ", and " + found + " twice (its own box has them too)" : "") + ". ", take);
 }
@@ -960,27 +1148,29 @@ function cfgTick() { byId("cfg-row").style.display = byId("cfg-on").checked ? ""
 
 // ---- the plan: SMACLE works out what will be made, and this page shows it before Start ----
 function setupBody() {
-  const what = compareWhat(), body = Object.assign({ what, seeds: Number(byId("cmp-seeds").value), blind: byId("cmp-blind").checked,
-    settings: Object.assign({}, screenSet, { positive: byId("positive").value, negative: byId("negative").value }),
+  const what = compareWhat(), there = (list, v) => v === FROM_CK || has(list, v) ? v : "", body = Object.assign({ what, seeds: Number(byId("cmp-seeds").value), blind: byId("cmp-blind").checked,
+    settings: Object.assign(pageSettings(), { positive: byId("positive").value, negative: byId("negative").value }),
     checkpoints: what === "encoders" ? [] : compareTicked("checkpoints"), encoders: what === "checkpoints" ? [] : compareTicked("encoders"),
-    own_frame: byId("cmp-own-frame").checked, from_image: !!fromImage, base: cmpBase(), judge: byId("cmp-judge").value }, comparePrompts());
+    own_frame: byId("cmp-own-frame").checked, base: cmpBase(), judge: byId("cmp-judge").value }, comparePrompts());
   if (what === "checkpoints") { body.mode = "best"; body.groups = {};
     Object.keys(boxes.groups).forEach(t => { const g = groupState(t), now = typeNow(t);       // exactly what stands in its block
-      body.groups[t] = { text_encoder: g.text_encoder, te_type: g.te_type, vae: g.vae, before: g.before, negative: g.negative, send_negative: g.sendNeg,
+      body.groups[t] = { text_encoder: there(opts.text_encoders, g.text_encoder), te_type: there(opts.te_types, g.te_type), vae: there(opts.vaes, g.vae), before: g.before, negative: g.negative, send_negative: g.sendNeg,
         settings: now.values, from: now.from, edited: g.typed, own: now.own, turbo: now.turbo, size: now.size, cfg: g.cfgOn ? g.cfg : null }; }); }
   else if (byId("cfg-on").checked) body.cfg = { from: byId("cfg-from").value, to: byId("cfg-to").value, step: byId("cfg-step").value };
   return body;
 }
 function compareEstimate() {
-  if (!opts || !screenSet) return;
+  if (!opts || !pageSet) return;
   compareFrames(); drawOwnHead(); drawHeads(); confirmHide();
   plan = null; planAt++; drawGo();                        // nothing can be started on an old plan
   clearTimeout(planTimer); planTimer = setTimeout(askPlan, 250);
 }
 async function askPlan() {
   const at = planAt;
-  let got;
-  try { got = await act("gen-compare-plan", setupBody()); } catch (e) { got = { problem: e.message, columns: [], notes: [], total: 0 }; }
+  const gap = pageGap();
+  let got = { problem: gap, columns: [], notes: [], total: 0 };
+  if (gap) byId("fold-sampler").open = byId("fold-sampler").open || gap.includes("sampler settings") || gap.includes("Sampler settings");
+  else try { got = await act("gen-compare-plan", setupBody()); } catch (e) { got.problem = e.message; }
   if (at !== planAt) return;                              // something was changed meanwhile
   plan = got;
   drawPlan();
@@ -993,6 +1183,9 @@ function timeText(p) {
 }
 function drawPlan() {
   const p = plan, what = compareWhat(), columns = p.columns || [];
+  sizesNow = p.sizes || {}; Object.keys(boxes.groups).forEach(refreshGroup);
+  const page = realSizes()[0], other = Object.keys(sizesNow).filter(t => boxes.groups[t] && boxes.groups[t].names.some(n => cmpTicks.checkpoints.has(n)) && page && sizeWord(...sizesNow[t][0]) !== sizeWord(...page));
+  byId("size-types").textContent = other.length ? "Not for " + other.map(t => t + ": " + sizeWord(...sizesNow[t][0])).join(", ") + " (a size is saved for " + (other.length === 1 ? "that type" : "those types") + "; see the block)." : "";
   Object.values(boxes.lines).forEach(l => { l.textContent = ""; l.className = "muted small"; });
   columns.forEach(c => { const l = boxes.lines[c.name]; if (!l) return;
     const line = Object.fromEntries(c.lines || []);
@@ -1052,7 +1245,7 @@ async function compareStart(sure) {
     byId("confirm-text").textContent = "This makes " + total + " images on your rented machine. " + timeText(plan);
     byId("confirm-yes").textContent = "Yes, make " + total + " images"; byId("confirm").style.display = ""; return;
   }
-  confirmHide(); say(""); starting = true; drawGo();
+  confirmHide(); say(""); starting = true; drawGo(); keepNow();
   try {
     const sending = act("gen-compare", Object.assign(setupBody(), sure ? { confirmed: total } : {}));
     byId("setup").open = false;
@@ -2214,7 +2407,7 @@ GEN_PAGE = r"""<!doctype html>
       <section class="card">
         <h2>Compare checkpoints, text encoders or CFG values</h2>
         <div class="row"><span class="grow muted">One or more prompts through all your checkpoints, side by side and blind if you
-          like. It has a page of its own, which starts with the prompt and settings of this screen.</span>
+          like. It has a page and settings of its own; a button there copies the prompt and settings of this screen.</span>
           <button class="primary" onclick="compareOpenPage()">Open the comparison page</button></div>
         <div class="muted" id="cmp-status" style="margin-top:4px"></div>
       </section>
