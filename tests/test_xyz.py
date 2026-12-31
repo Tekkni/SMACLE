@@ -17,7 +17,7 @@ import subprocess
 import threading
 import zlib
 
-from _helpers import check, finish, fresh_home, load
+from _helpers import browser_skipped, check, finish, fresh_home, load
 
 HOME = fresh_home()
 sm = load()
@@ -460,7 +460,7 @@ try:
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
-    print("     (skipped: Playwright is not installed here, so the page was not tried in a browser)")
+    browser_skipped("Playwright is not installed here, so the page was not tried in a browser")
 FIELDS = """() => [document.getElementById('positive').value, document.getElementById('negative').value, screenSet.sampler, String(screenSet.steps),
   String(screenSet.cfg), String(screenSet.width), String(screenSet.height), String(screenSet.seed), (screenSet.loras || []).map(l => l.name).join()]"""
 DROP = """([name, type, data, target]) => { const dt = new DataTransfer();
@@ -1625,7 +1625,7 @@ if sync_playwright and script:
             browser.close()
     server.shutdown()
     if browser is None:
-        print("     (skipped: no browser could be started here: %s)" % why)
+        browser_skipped("no browser could be started here: %s" % why)
     else:
         check(alone == "remembered prompt" and "typed in Generate, not saved" not in kept_settings
               and "typed in Generate" not in json.dumps(sm.load_settings()), "browser: the prompt comes from the open Generate tab, else from what is remembered; nothing is stored for it")

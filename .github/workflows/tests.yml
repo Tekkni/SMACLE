@@ -10,12 +10,19 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      SMACLE_REQUIRE_BROWSER: "1"   # a browser check that cannot run fails here, instead of being skipped
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      # for the tests only; SMACLE itself needs nothing besides Python's standard library
+      - name: Playwright and Chromium, for the checks of the pages in a real browser
+        run: |
+          python -m pip install playwright==1.63.0
+          python -m playwright install --with-deps chromium
       - name: Core (settings, model list, remote commands, downloads, tunnels)
         run: python tests/test_core.py
       - name: Vast.ai's ComfyUI template, the one kind of instance

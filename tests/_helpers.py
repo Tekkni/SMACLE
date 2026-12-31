@@ -34,6 +34,15 @@ def check(condition, message):
     print(("PASS " if condition else "FAIL ") + message, flush=True)
 
 
+def browser_skipped(why):
+    """The browser checks cannot run here. On a developer's PC that is a note; where SMACLE_REQUIRE_BROWSER=1 is set
+    (GitHub, .github/workflows/tests.yml) it is a failure, so a green run there means they ran."""
+    if os.environ.get("SMACLE_REQUIRE_BROWSER") == "1":
+        check(False, "browser checks did not run, and SMACLE_REQUIRE_BROWSER=1 asks for them: " + why)
+    else:
+        print("     (skipped: %s)" % why)
+
+
 def finish():
     failed = _results.count(False)
     print("%d passed, %d failed" % (len(_results) - failed, failed), flush=True)

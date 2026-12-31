@@ -12,7 +12,7 @@ import threading
 import time
 import zlib
 
-from _helpers import ROOT, check, finish, fresh_home, load
+from _helpers import ROOT, browser_skipped, check, finish, fresh_home, load
 
 HOME = fresh_home()
 sm = load()
@@ -312,7 +312,7 @@ try:
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
-    print("     (skipped: Playwright is not installed here, so the box was not tried in a browser)")
+    browser_skipped("Playwright is not installed here, so the box was not tried in a browser")
 if sync_playwright:
     sm.ui_gen_options = lambda: {"checkpoints": ["moss_v1.safetensors"], "loras": [], "samplers": ["euler"], "schedulers": ["simple"],
                                  "text_encoders": [], "te_types": [], "vaes": [], "upscalers": [], "embeddings": [],
@@ -376,7 +376,7 @@ if sync_playwright:
             hacked = page.evaluate("window.hacked")
             browser.close()
     if browser is None:
-        print("     (skipped: no browser could be started here: %s)" % why)
+        browser_skipped("no browser could be started here: %s" % why)
     else:
         check(before == (True, False), "browser: Discord post is there; Tweakers post only after -tnet, without a reload: %r" % (before,))
         check(not ticked and "FIRSTPROMPT" not in plain and "Seed: 234875765666466" in plain and markup in with_prompt and hacked is None,
