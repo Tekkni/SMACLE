@@ -22,11 +22,19 @@ so 1008 x 1008 was made, and nothing on the page said what came out.
   for a type and 832 x 1216 on the page, 1.7.1 made 848 x 1232; this makes 832 x 1216. So a set-up with saved sizes can
   give a slightly different size than before. A clearly different saved size (512 x 512, say) still counts, and the
   page's Scale does not count for it.
+- Fixed before the release: the line under **Seeds** did not follow a change of their number (seen on the real
+  instance with the first build; the fix is seen only with a simulated instance).
 - Known: the seed of a dropped picture is rounded when it is above about 9 million billion, as before (seen in the
   tests, not on a real picture); SMACLE's own random seeds stay below that. With two comparison pages open, the last
   change is the one kept (read in the code, not tried).
-- Tested with a simulated instance only, the pages also in a real browser there. 1297 checks in the whole suite.
-- **Not yet seen** on a real instance.
+- Tested with a simulated instance, the pages also in a real browser there. 1299 checks in the whole suite.
+- **Seen** on a real instance on 31 December (RTX PRO 4500 Blackwell; by the assistant with the author's permission; it
+  read `terminal.txt`): the "is up:" line with this version's files (77907619, pages 28f514b3); a size changed in
+  Generate did not change the page; the copy button took that size from an open Generate tab, and without one what
+  SMACLE remembers of Generate (updated at a Generate, not by typing), saying so; a blind run of 4 Anima checkpoints
+  with 2 seeds at 832 x 1216 made all 8 images in that size, and the log held no prompt.
+- **Not yet seen:** a saved size, LoRAs, upscaler or hires fix on this page, the text encoder comparisons, the "Give
+  every type" buttons and a dropped picture.
 
 ## 1.7.1 - 31 December 2026
 SMACLE now asks ComfyUI under `/api` (review item 16b).
@@ -71,7 +79,9 @@ KoboldCpp models can be deleted from the instance, without deleting the whole in
   that number would make SMACLE refuse the delete, and Stop would end it (read in the code, not tried).
 - Tested: `tests/test_kobold.py` (95 checks, 35 of them new), 1247 checks in the whole suite, with the instance as a
   local bash with real files; the card in a headless browser against made-up instances and made-up models.
-- **Not yet seen:** anything of this on a real instance.
+- **Seen** on a real instance on 31 December, by the author with 1.8.0 running (the assistant read `terminal.txt`):
+  Stop KoboldCpp, then one downloaded model deleted (4.48 GB; "deleted" is logged only on the instance's answer).
+- **Not yet seen:** a refused delete (model in use, a download running) and deleting an unfinished download.
 
 ## 1.6.0 - 27 December 2026
 The full-size view on the comparison page can zoom, to judge hands, eyes and other details (the author: it was too
