@@ -266,7 +266,8 @@ exists yet; it was only seen through the stand-in that was removed in 0.98.0); t
 - End users never need a terminal.
 - What SMACLE tells another site about you is kept to what a feature needs. Checkpoints it does not know are looked
   up at Civitai by a fingerprint of the file, without your Civitai token (only when Civitai does not know a file
-  that way is it asked again with the token); this can be switched off in the main screen, under Models.
+  that way is it asked again with the token); this can be switched off in the main screen, under Models. It is on by default because
+  it is part of how SMACLE works: without a checkpoint's type it cannot offer the right starting settings.
 - Assume good will: a model takes text literally and people make mistakes; an unwanted result is simply deleted.
 - **An aim, not a guarantee:** SMACLE aims to leave none of your prompts, stories or generated images on the rented
   machine (only the models and programs stay there), and to keep as few copies as possible on your own PC. That is what SMACLE is built for, and what it does in the author's tests, but a mistake in the code,

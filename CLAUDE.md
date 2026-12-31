@@ -79,9 +79,18 @@ break it unnoticed. Those named tests are not written yet.
    that are only shown is still open (Parked ideas, "Safety and privacy").
 12. What needs attendance, meaning the user being there, is opt-in (the author, 20 and 25 December 2026). Protection and
    clean-up are on by default and explained in plain words; extras, third-party lookups and anything that acts while the
-   user is away are off until the user switches them on. Not followed yet: `auto_identify` is on by default, Civitai is
-   asked on opening the Models screen, and ComfyUI is restarted automatically; which of these fall under the rule is
-   still the author's to say.
+   user is away are off until the user switches them on.
+   - **The engine is on by default** (the author, 31 December 2026): what SMACLE needs to do properly what the user
+     asked for or chose is part of how it works; it stays on and is explained as such, without asking again for each
+     small thing. The test: does that thing work properly without it? If so, it is an extra and stays off. The
+     exception is narrow: it only looks something up, or applies a choice the user (or the launcher) made. It never
+     spends money, rents, deletes files or sends prompts or images anywhere; where it reaches another site, the screen
+     says so, with a switch.
+   - Under it: `auto_identify` (an unknown checkpoint's type, by fingerprint), and the one restart of ComfyUI that
+     applies a chosen attention, preview method or node pack.
+   - Not under it, so not followed yet: SMACLE Generate's "Get models from Civitai" card asks Civitai as soon as the
+     page loads (favourites with the user's key, else a search; read in `smacle_pages.py`, not run). By this line it
+     should wait for a click; not built.
 
 ## How to work here
 
@@ -502,6 +511,9 @@ image route removed, one lasting SSH connection, two security read-throughs with
 
 ## Standing notes
 
+- To change with the next version (31 December): the notice about `auto_identify` on the main screen's Models card
+  still says "so Stability Matrix and SMACLE Generate know what they are"; the first half is out of date since 0.98.0,
+  and it does not yet say that the look-up is part of how SMACLE works (rule 12, "the engine").
 - An easter egg (0.70.0, the author's wish): `smacle.bat -tekk` opens a snake game (`TEKK_PAGE`, route `/tekk`).
   Keep it calm (rule 10) and keep it.
 - Temporary, to be removed by the developers or an assistant when Stability Matrix asks per job for a preview:
