@@ -20,7 +20,12 @@ SMACLE now asks ComfyUI under `/api` (review item 16b).
   route from coming back. 1260 checks in the whole suite.
 - Not changed, noted while testing: a reply that is not a queue, such as "404", still counts as idle for the automatic
   stop.
-- **Not yet seen:** anything of this on a real instance.
+- **Seen** (31 December, RTX PRO 4500 Blackwell, ComfyUI 0.46.0; by the author and by the assistant in the built-in
+  browser; the assistant read `terminal.txt`): the "is up:" line with the released files; Generate with images straight
+  to this PC, one with a hires pass; one image "Via the instance", which arrived on the PC and then answered "not found"
+  on the instance; Stop on a batch of six, after which ComfyUI's queue was empty; KoboldCpp ready.
+- **Not yet seen:** the automatic stop reading the queue (it was off), "Restart ComfyUI" with 1.7.1, an attention
+  restart, package mode, ComfyUI 0.50.0 or newer.
 
 ## 1.7.0 - 30 December 2026
 KoboldCpp models can be deleted from the instance, without deleting the whole instance (the author asked for it).
