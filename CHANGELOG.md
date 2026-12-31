@@ -7,6 +7,38 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.6.0 - 27 December 2026
+The full-size view on the comparison page can zoom, to judge hands, eyes and other details (the author: it was too
+static).
+- New: **Zoom** from the whole image to 4x: a slider under the image, the mouse wheel over the image (towards the
+  pointer), or `]` in and `[` out (with or without Ctrl). `0` or a double click on the slider shows the whole image.
+- New: zoomed in, a hand cursor; drag to move the picture. A click without dragging still puts a mark, on the spot in
+  the picture; marks move with the picture and keep their own size.
+- New: going to another image with the arrow keys keeps zoom and position, so the same detail can be compared across
+  models; another image you click (in the grid or the small position map) starts as a whole image again (the author).
+- Changed: **Side by side / Below each other** is now also there with one prompt and several seeds without CFG steps,
+  so the seeds can stand next to each other (the author, with a small comparison). Below is as it was. Side by side the
+  texts say "block" where one row used to be meant. The choice is the same remembered one as for several prompts.
+- New: **Show the names anyway**, only after **Stop this comparison** (or a run that ended early) on a blind comparison
+  with rows still to pick. It asks first. The locked **Show which is which** button is unchanged.
+- Changed: in the view over the grid the panel is a little wider and the image a little lower, so a standing image's
+  panel fits the window.
+- Fixed: Generate's opt-in quality prompts added the advised block in front of a prompt that already started with those
+  tags (for example from a dropped picture), so they stood there twice. It now adds nothing, and says which advised
+  tags are not in your text.
+- Known: a block of another model that is already in the box after a reload or a drop stays when you change to a model
+  that advises its own; a weighted tag such as `(masterpiece:1.2)` is not seen as that tag. In the "why" field of a
+  mark, `[`, `]` and `0` are typed as text.
+- Tested: `tests/test_xyz.py` (225 checks), `tests/test_bases.py` (46), 1212 checks in the whole suite; the page in a
+  headless browser against a made-up instance with generated pictures.
+- **Seen** (27 December, RTX 3080 Ti, Windows, before the release): by the author with a real mouse, zooming works as
+  it should and the arrow keys keep the zoom; by the assistant in the built-in browser, **Show the names anyway**
+  appears after **Stop this comparison**, next to the locked button. The quality prompt fix was tried by the author on
+  his PC: a dropped picture's prompt was left as it was, with the missing tag named. Later that evening: the author
+  clicked **Show the names anyway** and the names and tally appeared; the assistant saw the seeds side by side (4 seeds,
+  3 checkpoints, 1920 px: the images are under 100 px wide, as each block repeats the prompt and seed column).
+- **Not yet seen:** the reset at a click on another image, a trackpad, other browsers than the two named.
+
 ## 1.5.0 - 27 December 2026
 The comparison page's settings stand with their type, where you choose the type's text encoder.
 - Changed: each type's block has its own **Sampler, Scheduler, Steps, CFG and CLIP skip**, filled in beforehand (what you

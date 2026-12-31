@@ -1,14 +1,28 @@
 # SMACLE
 
-> SMACLE's own repository, in which Stability Matrix's developers take part. Version 1.0.0 (18 December 2026) is the
-> author's decision and does not mean everything is finished: development goes on. Feedback is what the author wants most: see "What helps" under "What SMACLE does" below.
+**Make images with ComfyUI on a rented Vast.ai GPU, from your own Windows PC.** You rent a graphics card by the hour;
+SMACLE connects to it through a private SSH tunnel, puts your models on it, makes and compares images from its own
+screens in your browser, and brings the results home.
 
-**SMACLE is its own program, by its own author.** It can be used by itself as a simple text-to-image tool (SMACLE
-Generate), and it is built to sit behind Stability Matrix's Inference as well (through a Stability Matrix package that
-does not exist yet, see below), but it is not part of Stability Matrix and not an official Stability Matrix product. Stability Matrix's developers take part as
-collaborators and advisers, not as SMACLE's authors.
+- **Free and open source** (GNU AGPL v3). A small Python program with no account and no server of its own. Your keys
+  and tokens are kept on your PC; a Civitai or Hugging Face token goes to your rented instance for the downloads that
+  need it, and SMACLE aims to remove it there afterwards.
+- **For** people who already use ComfyUI or Stability Matrix. Tested on Windows 11; Linux is for advanced users.
+- **Work in progress**, tested mostly by one person:
+  [what works, and how sure that is](#what-works-and-how-sure-that-is).
+- **Start here:** [GETTING_STARTED.md](GETTING_STARTED.md), from nothing to a first image. Download:
+  [the newest release](https://github.com/Tekkni/SMACLE/releases/latest).
+- **A rented instance costs money while it runs.** SMACLE never rents one for you; you do that on Vast.ai's website.
 
-**Who it is for:** people who already use ComfyUI or Stability Matrix on their own PC.
+**What you get:** text to image with LoRAs, hires fix and upscaling; a blind comparison (XYZ) of checkpoints, text
+encoders and CFG values; a model list that downloads from Civitai and Hugging Face to the instance; settings read back
+from an image; and a chat with a language model (KoboldCpp) on the same GPU.
+
+**SMACLE is its own program, by its own author.** It is built to sit behind Stability Matrix's Inference as well (through
+a Stability Matrix package that does not exist yet, see below), but it is not part of Stability Matrix and not an
+official Stability Matrix product. Stability Matrix's developers take part in this repository as collaborators and
+advisers, not as SMACLE's authors. Version 1.0.0 (18 December 2026) was the author's decision and does not mean
+everything is finished: development goes on.
 
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
 
@@ -24,10 +38,6 @@ New to Vast.ai? [Signing up through this link](https://cloud.vast.ai/?ref_id=668
 SMACLE stands for "Surely Making Artificially Created Legends Exciting". This repository holds the program and its
 documents only: no settings, no keys, no personal data, no working notes. The current version is `VERSION` in
 `smacle.py`; `CHANGELOG.md` has every version.
-
-SMACLE lets you use a ComfyUI that runs on a rented Vast.ai GPU from your own Windows PC, through a private SSH
-tunnel: from its own small screen (SMACLE Generate), and, once Stability Matrix has a package for it, from its
-Inference.
 
 ## What SMACLE does
 
@@ -63,8 +73,8 @@ own: your keys and settings stay on your PC.
   (a KoboldAI Lite save, `.json`) is put on the instance only for the start and removed again. What you type in the chat
   goes from your browser straight to KoboldCpp through the tunnel, SMACLE never writes it to its log, and KoboldCpp is
   started in its quiet mode (in the author's own log of 18 December only time and token lines appeared, no text). It comes from the author's own side track and was tried by him on a real instance
-  before 1.0.0; since then the fixed download with its check, Start and Stop were seen in the log of a real instance, but
-  the story file and the chat column in Generate were not; see the table below. KoboldCpp and ComfyUI share the GPU's memory. KoboldCpp is a separate
+  before 1.0.0; since then the fixed download with its check, Start and Stop, a story file and the chat column in
+  Generate were seen with a real instance, but not yet that the story file is removed afterwards; see the table below. KoboldCpp and ComfyUI share the GPU's memory. KoboldCpp is a separate
   program under the GNU AGPL v3 (`docs/SOURCE_REFERENCES.md`, row 99); SMACLE does not include it, it downloads it onto the instance.
 
 **What helps.** The author tests alone, on rented GPUs that cost money, so what you see is worth more than what he
@@ -80,7 +90,7 @@ Changing code or documents: see `CONTRIBUTING.md`. A security problem goes throu
 not into an Issue.
 SMACLE is free. A few people helping to test is how it gets better.
 
-**How it works.** You rent an instance by hand on the Vast.ai website; SMACLE does the rest from two screens in your browser, both only
+**How it works.** You rent an instance by hand on the Vast.ai website; SMACLE does the rest from screens in your browser, only
 on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a first image.
 
 **The main screen**
@@ -123,7 +133,8 @@ on your own PC (`127.0.0.1`). `GETTING_STARTED.md` takes you from nothing to a f
   puts a numbered red ring around what looks off (several per image, each with an optional word why, listed under the
   image), counted per model, with how many images came out without a mark. Blocks stand side by side or below each
   other, on a wide window the full-size view stands beside the grid and says where the image is, and you can write down
-  what you judge on. Tips and test prompts follow the base model
+  what you judge on. In the full-size view you can zoom up to 4x and drag; with one prompt the seeds can stand side by
+  side; after stopping a blind comparison early you can still ask for the names. Tips and test prompts follow the base model
   (six are covered, a neutral block for others). Test prompts can be made in the frame they were written for (standing
   or lying). Saved as one sheet without names, or with your picks and marks drawn on and the reasons under each image.
 - **Settings from an image**: drop a PNG on the screen (or press the button at the top) and its settings are filled in:
@@ -213,6 +224,8 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | The comparison page "XYZ": all checkpoints by type, each with its own settings or the same for all, CFG in steps, up to 200 images, Stop, a dropped picture, the ticker (1.3.0) | in part, 27 December 2026: one prompt through 15 checkpoints of two types, blind; CFG in steps with "Each with its own settings"; Stop; a dropped picture (dropped by a script, not from Explorer); the ticker. Text encoder comparisons not yet seen |
 | Comparison page round 2: blocks side by side or below each other, the full-size view beside the grid, a short tally, "You judge on", no upscaler tiles in the speed line (1.4.0) | in part, 27 December 2026: a crossed comparison of 8 upscaled images, both block layouts, the full-size view beside the grid, the tally, the speed line, Stop. The saved sheet and narrow windows not yet seen |
 | Comparison page: sampler, scheduler, steps, CFG and CLIP skip per type, CFG in steps per type, a drop zone, one-time hints (1.5.0) | in part, 27 December (per-type runs, CFG in steps, the negative prompt off); Save for this type and the rest only simulated |
+| Comparison page: zoom and drag in the full-size view, "Show the names anyway" after Stop (1.6.0) | yes, 27 December |
+| Comparison page: seeds side by side with one prompt, zoom reset on clicking another image (1.6.0) | side by side: yes, 27 December; the reset: not yet |
 | "Discord post" and "Tweakers post" under an image (1.2.0) | seen on 26 December 2026, both posts pasted into the real Discord and Tweakers (one checkpoint, no LoRAs) |
 | "SMACLE aims to save nothing on the instance" wording (0.98.4) | yes, seen (13 December: the text under "Straight to this PC", the line under the prompt and the log line per batch, and, later that day, the note on "Got an image you did not want?") |
 | Settings from an image (0.81.0) | yes, seen (2 December: an image from Stability Matrix's Inference, with HiresFix, read from the workflow inside it) |
@@ -294,12 +307,12 @@ anything, and it is public like everything else here.
 
 "Written by AI" is neither a reason to trust code nor a reason to distrust it, so this is what is there to check it with:
 
-- **Tests.** Over 600 automatic checks in `tests/`, which run on GitHub on every push (`.github/workflows/tests.yml`).
+- **Tests.** Over 1200 automatic checks in `tests/`, which run on GitHub on every push (`.github/workflows/tests.yml`).
   The rule is that a bug is reproduced with a check before it is fixed; a changelog entry says when a check was seen
   failing first.
 - **Three kinds of evidence, kept apart.** Every report and every "Seen" line says whether something was *verified on a
   real instance*, *tested with a simulated instance*, or *read in the source and not run*. The table "What works, and how
-  sure that is" below is built on that, and what is not known is said to be not known.
+  sure that is" above is built on that, and what is not known is said to be not known.
 - **No claims about other people's code from memory.** A statement about Stability Matrix, ComfyUI, Vast.ai or Civitai
   names file, line and commit and goes in `docs/SOURCE_REFERENCES.md`. The assistants have been wrong there before; the
   corrections are listed in that file, and it also says which rows were read against the source again and which were not.
@@ -320,6 +333,6 @@ please open an *Issue*: that is exactly the feedback this project asks for.
   SMACLE release is a git tag `<version>`, without a v (since 0.48.0; before that the version was in the file name and
   `smacle.bat` removed older copies). `smacle.bat` only starts `smacle.py`, for people who start it by double-click.
 - `tests/` runs on GitHub on every push; see `tests/README.md`.
-- Three Python files, `smacle.py`, `smacle_pages.py` (the screen's pages, split off in 0.98.3) and `smacle_kobold.py` (KoboldCpp, 1.0.0), standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client. Keep the three together: a git clone or the release's zip has both; `smacle.py` alone stops at start with an import error.
+- Three Python files, `smacle.py`, `smacle_pages.py` (the screen's pages, split off in 0.98.3) and `smacle_kobold.py` (KoboldCpp, 1.0.0), standard library only, on purpose: nothing to install besides Python and Windows' OpenSSH client. Keep the three together: a git clone or the release's zip has all three; `smacle.py` alone stops at start with an import error.
 - Code and documents are in British English.
 - Licence: GNU Affero General Public License v3.0 (AGPL-3.0), the same licence as Stability Matrix; see `LICENSE`. The text was taken unchanged from Stability Matrix's repository.

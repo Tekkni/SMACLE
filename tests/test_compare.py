@@ -283,7 +283,7 @@ check('id="cmp-what-ck"' in C and "info.turbo" in C and "For checkpoints: how th
       and 'compareTicked("checkpoints")' in C and "qwen_image_vae" in GT
       and "score_1, score_2, score_3, artist name, " in GT and "chromatic aberration" in GT and "SMACLE adds " in GT,
       "setting up: encoders or checkpoints, a turbo hint, the test prompts grouped, Anima's base settings in the tip")
-check("function openAt(row, letter)" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("openAt(") >= 4,
+check("function openAt(row, letter" in C and ".lightbox {" in C and 'target="_blank"' not in C and C.count("openAt(") >= 4,
       "0.89.4: full size floats over the comparison's screen, as in Generate, instead of opening a tab")
 check('c.what === "checkpoints" ? "checkpoint" : "encoder"' in C, "the comparison's screen speaks of checkpoints when it compares them")
 # 0.90.0 (the author, 6 December 2026: "it would be nice if these worked together"): checkpoints and text encoders

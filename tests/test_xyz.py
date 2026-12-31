@@ -11,7 +11,9 @@ import itertools
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import threading
 import zlib
 
@@ -420,6 +422,39 @@ def function(page, name):
 
 check(all(function(C, n) and function(C, n) == function(GP, n) for n in ("pngTexts", "dropKind", "fmtTime", "drawTicker")),
       "the ticker and the reading of a PNG are the same code on both pages")
+
+# 1.6.0 (the author, 27 December 2026): zoom in the full-size view. The sums, run in node without a page
+node = shutil.which("node")
+if not node:
+    print("     (skipped: node is not installed here, so the zoom's sums were not run)")
+elif not (function(C, "zoomRect") and function(C, "zoomSpot")):
+    check(False, "the page has zoomRect and zoomSpot to run in node")
+else:
+    sums = function(C, "zoomRect") + function(C, "zoomSpot") + """
+const bad = [], near = (a, b) => Math.abs(a - b) < 1e-6;
+const f = zoomRect(500, 700, 832, 1216, 1, 0.5, 0.5);
+if (!near(f.height, 700) || !near(f.left, (500 - f.width) / 2) || !near(f.top, 0)) bad.push("fit");
+if (JSON.stringify(zoomRect(500, 700, 832, 1216, 1, 0.1, 0.9)) !== JSON.stringify(f)) bad.push("fit is not moved");
+let pinned = 0;
+for (const [bw, bh, nw, nh] of [[500, 700, 832, 1216], [700, 500, 832, 1216], [600, 600, 1024, 1024], [500, 700, 1536, 640]])
+  for (let z = 1; z <= 4.01; z += 0.1) for (const cx of [-1, 0, 0.3, 0.5, 1, 2]) for (const cy of [-1, 0, 0.6, 1, 2]) {
+    const r = zoomRect(bw, bh, nw, nh, z, cx, cy), say = [bw, bh, nw, nh, z.toFixed(1), cx, cy].join();
+    if (!near(r.width / r.height, nw / nh)) bad.push("shape " + say);
+    for (const [at, size, room] of [[r.left, r.width, bw], [r.top, r.height, bh]])
+      if (size > room + 1e-9 ? at > 1e-9 || at + size < room - 1e-9 : !near(at, (room - size) / 2)) bad.push("edge " + say);
+    // zooming in further around a point: what was under it stays there, unless an edge is in the way
+    const px = bw * 0.4, py = bh * 0.7, u = (px - r.left) / r.width, v = (py - r.top) / r.height, to = zoomSpot(bw, bh, r, px, py, 1.5, 0, 0), n = zoomRect(bw, bh, nw, nh, z * 1.5, to.cx, to.cy);
+    if (r.width >= bw && r.height >= bh) { pinned++; if (!near(n.left + u * n.width, px) || !near(n.top + v * n.height, py)) bad.push("point " + say); }
+    const m = zoomSpot(bw, bh, r, 0, 0, 1, 7, -9);
+    if (!near(bw / 2 - m.cx * r.width, r.left + 7) || !near(bh / 2 - m.cy * r.height, r.top - 9)) bad.push("move " + say);
+  }
+console.log(JSON.stringify([bad.slice(0, 5), pinned > 100]));"""
+    result = subprocess.run([node, "-e", sums], capture_output=True, text=True, timeout=60)
+    check(result.returncode == 0 and json.loads(result.stdout) == [[], True], "zoom, the sums (in node): the shape stays, no edge comes inside the box, the point under the mouse stays, a move is a move: %s"
+          % (result.stdout + result.stderr[-300:]).strip())
+view_code = C[C.index("function lbZoomEvents"):C.index("function lbClickImage")] if "function lbZoomEvents" in C else ""
+check("] in and [ out" in C and "mouse wheel over the image" in C and "drag the image to move it" in C and 'id="lbzoom" type="range" min="100" max="400" step="10"' in C, "zoom: the slider, and the help line names the wheel, the keys and the drag")
+check(view_code and "innerHTML" not in view_code and "Storage" not in view_code and "transition" not in C[C.index("  .lightbox .stage {"):C.index("  #steps {")], "zoom: nothing from outside in HTML, nothing stored, no animation")
 
 try:
     from playwright.sync_api import sync_playwright
@@ -889,7 +924,415 @@ def view_steps(context, root, seen):
     page.wait_for_timeout(300)
     step("columns small", lambda: page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"))
     shot("setup_900.png")
+    page.evaluate("localStorage.clear()")         # "Side by side" is kept, also for the steps after these
     page.close()
+
+
+# where the picture is on the screen, from what the browser drew: its own transform and shape, not the page's sums
+DRAWN = """() => { const i = document.querySelector('.lightbox .stage img'), s = i.parentNode.getBoundingClientRect(), r = i.getBoundingClientRect(),
+  k = Math.min(r.width / i.naturalWidth, r.height / i.naturalHeight), w = i.naturalWidth * k, h = i.naturalHeight * k;
+  return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h, box: [s.left, s.top, s.right, s.bottom], z: r.width / s.width,
+    cursor: getComputedStyle(i).cursor, says: byId('lbzoomed').textContent, slider: byId('lbzoom').value,
+    marks: [...i.parentNode.querySelectorAll('.spot')].map(m => { const b = m.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2, b.width, getComputedStyle(m).visibility]; }) }; }"""
+
+
+def zoom_steps(context, root, seen, width, height):
+    """In the browser (1.6.0): zooming and moving in the full-size view, with a real wheel, mouse and keys."""
+    run(settings=dict(O, width=1216, height=832), checkpoints=ANIMA[:2], tests=["Full body"], own_frame=True)     # a lying and a standing row
+    sm._gen["results"].clear()
+    deliver()
+    page = context.new_page()
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(root + "/compare")
+    page.wait_for_function("document.querySelectorAll('#grid img').length === 4", timeout=9000)
+    drawn = lambda: page.evaluate(DRAWN)
+    spots = lambda: [m[:2] for v in sm._compare["flaws"].values() for m in v]
+    shot = lambda name: page.screenshot(path=os.path.join(SHOTS, name % width)) if SHOTS else None
+    at = lambda d, x, y: ((x - d["left"]) / d["width"], (y - d["top"]) / d["height"])
+    near = lambda a, b, by: all(abs(p - q) <= by for p, q in zip(a, b))
+    covers = lambda d: d["left"] <= d["box"][0] + 1 and d["top"] <= d["box"][1] + 1 and d["left"] + d["width"] >= d["box"][2] - 1 and d["top"] + d["height"] >= d["box"][3] - 1
+
+    def click(x, y):
+        """A click on the image; the mark that came of it, once SMACLE has it."""
+        had = len(spots())
+        page.mouse.click(x, y)
+        for _ in range(20):
+            page.wait_for_timeout(50)
+            if len(spots()) > had:
+                break
+        page.wait_for_timeout(150)
+        page.evaluate("document.activeElement.blur()")
+        return spots()[had:]
+
+    def drag(x, y, dx, dy):
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for i in range(1, 6):
+            page.mouse.move(x + dx * i / 5, y + dy * i / 5)
+        cursor = drawn()["cursor"]
+        page.mouse.up()
+        page.wait_for_timeout(100)
+        return cursor
+
+    def step(name, fn):
+        try:
+            seen[name] = fn()
+        except Exception as err:
+            seen[name] = "stopped: " + str(err).split("\n")[0]
+
+    page.click("#grid .full >> nth=2")            # the standing row
+    page.wait_for_function("document.querySelector('.lightbox .stage img').naturalHeight > 0")
+    page.wait_for_timeout(300)
+    fit = drawn()
+    seen["fit"] = [round(fit["z"], 3), fit["cursor"], fit["says"], fit["slider"]]
+    step("whole", lambda: page.evaluate("() => { const p = document.querySelector('.lightbox .panel'), r = p.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && p.scrollHeight <= p.clientHeight + 1; }"))
+    x, y = fit["left"] + fit["width"] * 0.45, fit["top"] + fit["height"] * 0.4
+    step("mark at fit", lambda: near(click(x, y)[0], (0.45, 0.4), 0.002))
+    fit = drawn()                                 # with a mark the caption can take a line more, as before
+    x, y = fit["left"] + fit["width"] * 0.45, fit["top"] + fit["height"] * 0.4
+
+    def still():
+        """A drag at the whole image: the browser takes the picture along, as before; no mark, and the picture stays."""
+        had = len(spots())
+        drag(x, y, 50, 30)
+        page.wait_for_timeout(300)
+        return [len(spots()) - had, drawn()["left"] == fit["left"], page.query_selector(".lightbox") is not None]
+    step("drag at fit", still)
+
+    def wheel():
+        scrolled = page.evaluate("scrollY")
+        page.mouse.move(x, y)
+        page.mouse.wheel(0, -500)
+        page.wait_for_timeout(100)
+        d = drawn()
+        return [round(d["z"], 2), d["says"], d["slider"], d["cursor"], near(at(d, x, y), (0.45, 0.4), 0.002), d["box"] == fit["box"], page.evaluate("scrollY") == scrolled,
+                near(d["marks"][0][:2], (x, y), 1.5), d["marks"][0][2] == fit["marks"][0][2] if fit["marks"] else d["marks"][0][2] == 46]
+    step("wheel", wheel)
+
+    def pan():
+        before, had = drawn(), len(spots())
+        cursor = drag(x, y, 60, 40)
+        d = drawn()
+        return [cursor, d["cursor"], round(d["left"] - before["left"]), round(d["top"] - before["top"]), near(d["marks"][0][:2], (x + 60, y + 40), 1.5), len(spots()) - had]
+    step("pan", pan)
+
+    def mark():
+        d = drawn()
+        u, px, py = [], d["box"][0] + 0.6 * (d["box"][2] - d["box"][0]), d["box"][1] + 0.7 * (d["box"][3] - d["box"][1])
+        u.append(near(click(px, py)[0], at(d, px, py), 0.002))
+        page.mouse.move(px - 60, py - 60)             # a hand that is not quite still still clicks
+        page.mouse.down()
+        page.mouse.move(px - 58, py - 59)
+        page.mouse.up()
+        page.wait_for_timeout(500)
+        u.append(near(spots()[-1], at(d, px - 58, py - 59), 0.004))
+        page.evaluate("document.activeElement.blur()")
+        d = drawn()
+        u.append(near(d["marks"][1][:2], (px, py), 1.5))
+        page.mouse.click(d["marks"][0][0], d["marks"][0][1])
+        page.wait_for_timeout(100)
+        u.append(page.evaluate("document.querySelector('.lightbox .spot.sel').dataset.i"))
+        page.evaluate("document.activeElement.blur()")
+        return u + [len(spots())]
+    step("mark zoomed", mark)
+    shot("zoomed_marks_%d.png")
+
+    def edges():
+        out, had = [], len(spots())
+        for _ in range(8):                                      # far enough in for marks to go out of sight
+            page.keyboard.press("]")
+        for way in (1, -1):                                     # to one corner, and on; then to the other
+            d = drawn()
+            mid = (d["box"][0] + d["box"][2]) / 2, (d["box"][1] + d["box"][3]) / 2
+            for _ in range(8):
+                drag(mid[0], mid[1], way * 0.45 * (d["box"][2] - d["box"][0]), way * 0.45 * (d["box"][3] - d["box"][1]))
+            out.append(covers(drawn()))
+        d = drawn()
+        out.append([(m[3] == "hidden") == (not (d["box"][0] <= m[0] <= d["box"][2] and d["box"][1] <= m[1] <= d["box"][3])) for m in d["marks"]] == [True] * 3 and "hidden" in [m[3] for m in d["marks"]])
+        return out + [len(spots()) - had, page.query_selector(".lightbox") is not None]
+    step("edges", edges)
+
+    def beside_it():
+        d, had = drawn(), len(spots())
+        page.mouse.move(d["box"][0] + 80, d["box"][1] + 80)
+        page.mouse.down()
+        page.mouse.move(d["box"][0] + 20, d["box"][1] + 60)
+        page.mouse.move(d["box"][0] - 60, d["box"][1] + 60)     # let go outside the view
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        return [page.query_selector(".lightbox") is not None, len(spots()) - had]
+    step("let go outside", beside_it)
+
+    def keys():
+        page.keyboard.press("0")
+        out = [round(drawn()["z"], 2)]
+        for key in ("]", "]", "[", "Control+]", "Control+]", "Control+["):
+            page.keyboard.press(key)
+            out.append(round(drawn()["z"], 2))
+        # AltGr on a German keyboard, as Windows sends it; and with Cmd (back, on a Mac) it is not ours
+        out.append(page.evaluate("[[{ key: ']', ctrlKey: true, altKey: true }], [{ key: '[', metaKey: true }], [{ key: '0', ctrlKey: true }]].map(([o]) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, o))))"))
+        out.append(round(drawn()["z"], 2))
+        for _ in range(40):
+            page.keyboard.press("]")
+        out.append(round(drawn()["z"], 2))
+        return out
+    step("keys", keys)
+
+    def slider():
+        out = []
+        for value in ("250", "100", "400"):
+            page.fill("#lbzoom", value)
+            d = drawn()
+            out.append([round(d["z"], 2), d["says"], near(at(d, (d["box"][0] + d["box"][2]) / 2, (d["box"][1] + d["box"][3]) / 2), (0.5, 0.5), 0.3), d["box"] == fit["box"]])
+        page.dblclick("#lbzoom")
+        out.append([round(drawn()["z"], 2), page.evaluate("document.activeElement.id")])
+        page.click("#lbzoom")
+        out.append([1.5 < drawn()["z"] < 3.5, page.evaluate("document.activeElement.id")])
+        page.focus("#lbzoom")
+        page.keyboard.press("0")
+        out.append(round(drawn()["z"], 2))
+        page.evaluate("document.activeElement.blur()")
+        return out
+    step("slider", slider)
+
+    def others():
+        page.keyboard.press("0")
+        page.mouse.move(x, y)
+        page.mouse.wheel(0, -1000)
+        page.wait_for_timeout(100)
+        middle = lambda d: at(d, (d["box"][0] + d["box"][2]) / 2, (d["box"][1] + d["box"][3]) / 2)
+        one = drawn()
+        out = []
+        for key in ("ArrowRight", "ArrowUp", "ArrowDown"):        # the same shape, the lying row, and back
+            page.keyboard.press(key)
+            page.wait_for_timeout(300)
+            d = drawn()
+            out.append([page.inner_text(".lightbox .cap b"), round(d["z"], 2), covers(d), [round(v, 3) for v in middle(d)]])
+        return [[round(v, 3) for v in middle(one)]] + out
+    step("others", others)
+    shot("zoomed_other_%d.png")
+
+    def outside():
+        page.evaluate("document.body.style.paddingBottom = '3000px'; scrollTo(0, 0)")
+        z = drawn()["z"]
+        page.mouse.move(20, 300)
+        page.mouse.wheel(0, 200)
+        page.wait_for_timeout(300)
+        out = [page.evaluate("scrollY") > 0, drawn()["z"] == z]
+        page.evaluate("document.body.style.paddingBottom = ''")
+        return out
+    step("wheel elsewhere", outside)
+
+    def typing():
+        page.keyboard.press("ArrowLeft")
+        d = drawn()
+        page.mouse.click(d["marks"][0][0], d["marks"][0][1]) if d["marks"][0][3] == "visible" else page.focus("#lbword")
+        page.fill("#lbword", "")
+        page.keyboard.type("[0]")
+        page.keyboard.press("Control+[")
+        drag(d["box"][0] + 100, d["box"][1] + 200, 30, 10)
+        out = [page.input_value("#lbword"), page.evaluate("document.activeElement.id"), round(d["z"] - drawn()["z"], 2)]
+        page.evaluate("document.activeElement.blur()")
+        return out
+    step("typing", typing)
+
+    def named():
+        for row in sm._compare["rows"]:
+            sm.ui_gen_compare_pick({"row": row["key"], "letter": "A"})
+        page.wait_for_function("!byId('reveal').disabled", timeout=6000)
+        sm.ui_gen_compare_reveal()
+        page.wait_for_function("last.c.names", timeout=6000)
+        page.wait_for_timeout(300)
+        page.mouse.move(x, y)
+        z, had = drawn()["z"], len(spots())
+        page.mouse.wheel(0, 100)
+        page.wait_for_timeout(100)
+        d = drawn()
+        drag(x, y, -40, -30)
+        e = drawn()
+        page.mouse.click(x, y)
+        page.wait_for_timeout(300)
+        return [round(z - d["z"], 2), round(e["left"] - d["left"]), round(e["top"] - d["top"]), len(spots()) - had]
+    step("names shown", named)
+
+    def again():
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        page.click("#grid img >> nth=2")
+        page.wait_for_timeout(300)
+        return [round(drawn()["z"], 2), page.evaluate("Object.keys(localStorage).concat(Object.keys(sessionStorage)).filter(k => /zoom/i.test(k)).length")]
+    step("opened again", again)
+    page.close()
+
+
+def anyway_steps(context, root, seen):
+    """In the browser (1.6.0): "Show the names anyway", only for a stopped blind comparison with rows still to pick."""
+    page, asked = context.new_page(), []
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    there = lambda: [page.is_visible("#reveal-anyway"), page.is_visible("#reveal") and page.is_disabled("#reveal")]
+
+    def fresh(most, stop=False, **body):
+        run(checkpoints=ANIMA[:3], seeds=3, **body)
+        sm._gen["results"].clear()
+        deliver(most)
+        if stop:
+            action("gen-compare-stop")
+        page.goto(root + "/compare")
+        page.wait_for_function("document.querySelectorAll('#grid img').length === %d" % (most or 9), timeout=9000)
+        page.wait_for_timeout(200)
+
+    def answer(yes):
+        page.once("dialog", lambda d: (asked.append(d.message), d.accept() if yes else d.dismiss()))
+        page.click("#reveal-anyway")
+        page.wait_for_timeout(400)
+
+    fresh(5)
+    seen["busy"] = there()
+    fresh(None)
+    seen["done"] = there()
+    fresh(8, stop=True, blind=False)
+    seen["not blind"] = there()
+    fresh(8, stop=True)                           # A and B whole, two of C
+    seen["stopped"] = there()
+    rows = [row["key"] for row in sm._compare["rows"]]
+    sm.ui_gen_compare_pick({"row": rows[0], "letter": "B"})
+    sm.ui_gen_compare_flaw({"row": rows[1], "letter": "A", "x": 0.5, "y": 0.5, "label": "hand"})
+    page.wait_for_function("byId('reveal').textContent.includes('2 rows')", timeout=6000)
+    answer(False)
+    seen["refused"] = there() + [sm._compare["revealed"]]
+    answer(True)
+    names = sm._compare["names"]
+    seen["shown"] = there() + [sm._compare["revealed"], all(n in page.inner_text("#grid") for n in names.values()), page.is_visible("#hide")]
+    seen["tally"] = page.inner_text("#tally")
+    seen["tally right"] = [names[l] in seen["tally"] for l in "ABC"]
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, "anyway_1920.png"))
+    with page.expect_download() as dl:
+        page.click("#savejudged")
+    seen["sheet"] = [open(dl.value.path(), "rb").read(8) == b"\x89PNG\r\n\x1a\n", page.inner_text("#saved")]
+    if SHOTS:
+        dl.value.save_as(os.path.join(SHOTS, "anyway_sheet.png"))
+    page.click("#hide")
+    page.wait_for_timeout(400)
+    seen["hidden"] = there()
+    for key in rows[1:]:
+        sm.ui_gen_compare_pick({"row": key, "letter": "A"})
+    page.wait_for_function("!byId('reveal').disabled", timeout=6000)
+    seen["all picked"] = there()
+    sm.ui_gen_compare_pick({"row": rows[1], "letter": None})
+    fresh(8, stop=True)
+    answer(True)                                  # nothing picked, nothing marked
+    seen["nothing"] = [page.inner_text("#tally"), page.is_visible("#savejudged")]
+    seen["asked"] = asked[0]
+    page.close()
+
+
+def seed_steps(browser, root, seen):
+    """In the browser (1.6.0): seeds as blocks without CFG steps, and the whole image again when another one is clicked."""
+    context = browser.new_context(viewport={"width": 1920, "height": 1080}, color_scheme="dark")       # nothing kept from other steps
+    page, errors = context.new_page(), []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    shot = lambda name: page.screenshot(path=os.path.join(SHOTS, name)) if SHOTS else None
+    cap = lambda: page.inner_text(".lightbox .cap")
+    zoom = lambda: page.evaluate("[lb.z, lb.cx, lb.cy].map(v => Math.round(v * 1000) / 1000)")
+    tables = lambda: page.eval_on_selector_all("#grid table", "els => els.map(e => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; })")
+    texts = lambda: "|".join(page.inner_text(x) for x in ("#reveal", "#steps", "#tally"))
+
+    def step(name, fn):
+        try:
+            seen[name] = fn()
+        except Exception as err:
+            seen[name] = "stopped: " + str(err).split("\n")[0]
+
+    def fresh(n, **body):
+        run(**body)
+        sm._gen["results"].clear()
+        deliver()
+        page.goto(root + "/compare")
+        page.wait_for_function("document.querySelectorAll('#grid img').length === %d" % n, timeout=20000)
+        page.wait_for_timeout(300)
+
+    def click(what):
+        page.click(what, timeout=2000)
+        page.wait_for_timeout(200)
+
+    def sheet(button="#save", name=None):
+        with page.expect_download() as dl:
+            page.click(button)
+        if SHOTS and name:
+            dl.value.save_as(os.path.join(SHOTS, name))
+        return page.evaluate(GAPS, base64.b64encode(open(dl.value.path(), "rb").read()).decode())
+
+    step("start", lambda: fresh(6, checkpoints=ANIMA[:2], seeds=3))
+    step("below", lambda: [page.is_visible("#view"), page.inner_text("#view-what"), page.get_attribute("#view-below", "aria-pressed"), len(tables()), page.query_selector("#grid tr.first") is None,
+                           page.query_selector("#grid h3") is None])
+    step("below texts", texts)
+    step("below widths", lambda: page.evaluate(WIDTHS))
+    step("sheet below", sheet)
+    shot("seeds_below_1920.png")
+    step("side", lambda: (click("#view-side"), tables())[-1])
+    step("titles", lambda: page.eval_on_selector_all("#grid h3", "els => els.map(e => e.textContent)"))
+    seen["seeds"] = ["Seed %s" % row["seed"] for row in sm._compare["rows"]]
+    step("side widths", lambda: page.evaluate(WIDTHS))
+    step("side texts", lambda: texts() + "|" + page.get_attribute("#grid img", "title"))
+    step("sheet side", lambda: sheet(name="seeds_sheet_side.png"))
+    shot("seeds_side_1920.png")
+    # the full-size view: where it is, the map, the keys
+    rows = [row["key"] for row in sm._compare["rows"]]
+    cell = lambda i, l: '#grid .cell[data-at="%s|%s"]' % (rows[i], l)
+    step("open", lambda: (click(cell(0, "B") + " .full"), page.wait_for_timeout(300), cap())[-1])
+    step("map", lambda: page.evaluate("() => [byId('lbmap').className, document.querySelectorAll('.map .line').length, [...document.querySelectorAll('.map i:not(.sep)')].findIndex(x => x.className === 'now')]"))
+    step("keys", lambda: [(page.keyboard.press(k), page.wait_for_timeout(100), " ".join(cap().split()))[-1] for k in ("Shift+ArrowRight", "ArrowRight", "Shift+ArrowLeft", "ArrowUp", "ArrowDown")])
+
+    # the zoom: a click on another image starts with the whole image, the arrow keys keep it
+    def zoomed():
+        b = page.query_selector(".lightbox .stage").bounding_box()
+        page.mouse.move(b["x"] + b["width"] * 0.6, b["y"] + b["height"] * 0.4)
+        page.mouse.wheel(0, -500)
+        page.wait_for_timeout(150)
+        return zoom()
+
+    def keeps(what):
+        was = zoomed()
+        what()
+        page.wait_for_timeout(200)
+        return [was[0] > 1, zoom() == was, zoom(), page.inner_text("#lbzoomed"), page.evaluate("document.querySelector('.lightbox .stage img').style.transform")]
+    step("zoom arrow", lambda: keeps(lambda: page.keyboard.press("ArrowRight"))[:2])
+    step("zoom map", lambda: keeps(lambda: page.click(".map i:not(.sep) >> nth=1", timeout=2000))[1:])
+    step("zoom cell", lambda: keeps(lambda: page.click(cell(1, "A") + " .full", timeout=2000))[1:])
+    step("zoom same", lambda: [keeps(lambda: page.click(cell(1, "A") + " .full", timeout=2000))[1], keeps(lambda: page.click(".map i.now", timeout=2000))[1]])
+    page.keyboard.press("Escape")
+    # picks and marks, the names, the other sheet
+    for key, letter in zip(rows[:2], "AB"):
+        sm.ui_gen_compare_pick({"row": key, "letter": letter})
+    sm.ui_gen_compare_flaw({"row": rows[1], "letter": "A", "x": 0.5, "y": 0.5, "label": "hand"})
+    step("one left", lambda: (page.wait_for_function("byId('reveal').textContent.includes('1 ')", timeout=6000), page.wait_for_timeout(200), texts())[-1])
+    sm.ui_gen_compare_pick({"row": rows[2], "letter": "A"})
+    page.wait_for_function("!byId('reveal').disabled", timeout=6000)
+    page.once("dialog", lambda d: d.accept())
+    page.click("#reveal")
+    page.wait_for_selector("text=What was sent")
+    step("tally", lambda: page.inner_text("#tally"))
+    step("sheet judged", lambda: sheet("#savejudged", "seeds_sheet_judged.png"))
+    shot("seeds_names_1920.png")
+    step("open named", lambda: (click(cell(0, "A") + " img"), page.wait_for_timeout(200), keeps(lambda: page.click(cell(2, "B") + " img", timeout=2000))[1:])[-1])
+    page.keyboard.press("Escape")
+    # one row per encoder's block in a crossed comparison: that stays a row, over all blocks together
+    step("crossed", lambda: (fresh(4, **dict(cross, checkpoints=ANIMA[:2], seeds=1)), click("#view-below"), len(tables()), texts())[-2:])
+    # a stopped one, and many columns: the grid scrolls sideways, the page does not
+    page.evaluate("byId('setup').open = false")
+    step("many", lambda: fresh(56, checkpoints=ANIMA[:14], seeds=4))
+    WIDE = """() => { const g = byId('grid'), i = [...g.querySelectorAll('img')].map(x => x.getBoundingClientRect()), b = g.getBoundingClientRect();
+      return [document.documentElement.scrollWidth - document.documentElement.clientWidth, g.scrollWidth > g.clientWidth, i[0].left >= b.left, Math.min(...i.map(x => Math.round(x.width))), new Set(i.map(x => Math.round(x.top))).size]; }"""
+    step("many side", lambda: page.evaluate(WIDE))
+    shot("seeds_many_1920.png")
+    step("many beside", lambda: (click("#grid .full"), page.keyboard.press("Control+ArrowRight"), page.wait_for_timeout(500), page.evaluate(WIDE)[:2], " ".join(cap().split()), page.evaluate("""() => {
+      const h = document.querySelector('#grid .here').getBoundingClientRect(), g = byId('grid').getBoundingClientRect(), p = document.querySelector('.lightbox .panel').getBoundingClientRect(), m = byId('lbmap').getBoundingClientRect();
+      return [h.left >= g.left - 1 && h.right <= g.right + 1, p.left >= g.right, m.right <= p.right && m.left >= p.left]; }"""))[-3:])
+    shot("seeds_many_beside_1920.png")
+    step("many sheet", lambda: (page.keyboard.press("Escape"), sheet(name="seeds_sheet_many.png")[2:])[-1])
+    seen["errors"] = errors
+    context.close()
 
 
 def group_steps(browser, root, seen):
@@ -1157,6 +1600,23 @@ if sync_playwright and script:
                 view_steps(context, root, view)
             except Exception as err:
                 view["stopped early"] = str(err).split("\n")[0]
+            anyway = {}
+            try:
+                anyway_steps(context, root, anyway)
+            except Exception as err:
+                anyway["stopped early"] = str(err).split("\n")[0]
+            zooms = {}
+            for size in ((1920, 1080), (1100, 800)):
+                zooms[size[0]] = {}
+                try:
+                    zoom_steps(context, root, zooms[size[0]], *size)
+                except Exception as err:
+                    zooms[size[0]]["stopped early"] = str(err).split("\n")[0]
+            seedy = {}
+            try:
+                seed_steps(browser, root, seedy)
+            except Exception as err:
+                seedy["stopped early"] = str(err).split("\n")[0]
             group = {}
             try:
                 group_steps(browser, root, group)
@@ -1250,6 +1710,66 @@ if sync_playwright and script:
               and got("cfg one") is False, "browser: with CFG in steps the seeds can stand side by side; with one group there is nothing to choose: %r" % (got("cfg below"),))
         check(isinstance(got("columns"), int) and got("columns") >= 2 and got("columns small") == 0, "browser: a type's list uses more columns when there is room: %r" % got("columns"))
         check(not errors, "browser: no script errors in any of it: %r" % errors)
+        got = anyway.get
+        check([got(k) for k in ("busy", "done", "not blind", "stopped", "hidden", "all picked")] == [[False, True], [False, True], [False, False], [True, True], [True, True], [False, False]],
+              "browser: \"Show the names anyway\" is only there after a stop, blind, with rows still to pick; the other button stays locked as it was: %s %r"
+              % (got("stopped early"), [got(k) for k in ("busy", "done", "not blind", "stopped", "hidden", "all picked")]))
+        check(got("refused") == [True, True, False] and got("shown") == [False, False, True, True, True] and "without a pick in every row" in str(got("asked")) and "picks and marks stay as they are" in str(got("asked"))
+              and "hide the names again" in str(got("asked")), "browser: it asks first; No changes nothing, Yes shows the names: %r %r %r" % (got("refused"), got("shown"), got("asked")))
+        check("Your blind picks: 1 of 3 rows" in str(got("tally")) and got("tally right") == [True, True, False] and "No picks or marks: C." in str(got("tally")) and got("sheet", [0])[0] is True
+              and got("nothing") == ["No picks were made before the names were shown.", False], "browser: the tally says how many rows have a pick, the judged sheet is made: %r %r %r" % (got("tally"), got("sheet"), got("nothing")))
+        for size, view in zooms.items():
+            got, where = view.get, "browser, zoom, %s the grid: " % ("beside" if size >= 1400 else "over")
+            check("stopped early" not in view and not [v for v in view.values() if str(v).startswith("stopped:")], where + "it ran to its end: %s %r"
+                  % (got("stopped early"), [(k, v) for k, v in view.items() if str(v).startswith("stopped:")]))
+            check(got("fit") == [1, "crosshair", "100%", "100"] and got("whole") is True and got("mark at fit") is True, where + "it opens with the whole image, and the panel fits: %r" % (got("fit"),))
+            check(got("wheel") == [2, "200%", "200", "grab", True, True, True, True, True], where + "the wheel zooms towards the pointer; the box stays, the page does not scroll, the mark stays on its spot at its own size: %r" % (got("wheel"),))
+            check(got("pan") == ["grabbing", "grab", 60, 40, True, 0] and got("drag at fit") == [0, True, True], where + "a drag moves the picture and its mark along, and sets none; at the whole image it does nothing: %r %r" % (got("pan"), got("drag at fit")))
+            check(got("mark zoomed") == [True, True, True, "0", 3], where + "a click zoomed in and moved marks the right spot, also with an unsteady hand; a click on a mark selects it: %r" % (got("mark zoomed"),))
+            check(got("edges") == [True, True, True, 0, True] and got("let go outside") == [True, 0], where + "the picture cannot leave its box, marks out of sight are hidden, letting go outside sets no mark and closes nothing: %r %r"
+                  % (got("edges"), got("let go outside")))
+            check(got("keys") == [1, 1.1, 1.2, 1.1, 1.2, 1.3, 1.2, [False, True, True], 1.3, 4], where + "[ and ], also with Ctrl or AltGr, and 0; Cmd+[ and Ctrl+0 stay the browser's: %r" % (got("keys"),))
+            check(got("slider") == [[2.5, "250%", True, True], [1, "100%", True, True], [4, "400%", True, True], [1, ""], [True, ""], 1],
+                  where + "the slider, a double click on it, and the keys go to the images again after the mouse: %r" % (got("slider"),))
+            others = got("others") if isinstance(got("others"), list) else [0] * 4
+            check([o and o[:3] for o in others[1:]] == [["B", 3, True]] * 3 and others[1][3] == others[0] == others[3][3] and max(abs(p - q) for p, q in zip(others[2][3], others[0])) < 0.05,
+                  where + "another image shows the same spot at the same zoom, also in another shape: %r" % (others,))
+            check(got("wheel elsewhere") == [True, True], where + "the wheel elsewhere scrolls the page: %r" % (got("wheel elsewhere"),))
+            check(got("typing") == ["[0]", "lbword", 0.1], where + "in the word field [ and 0 are typed, Ctrl+[ zooms, and moving the picture keeps the word: %r" % (got("typing"),))
+            check(got("names shown") == [0.2, -40, -30, 0], where + "with the names shown it still zooms and moves, and nothing is marked: %r" % (got("names shown"),))
+            check(got("opened again") == [1, 0], where + "opened again it starts with the whole image; nothing is stored: %r" % (got("opened again"),))
+        got, where = seedy.get, "browser, seeds as blocks: "
+        text = lambda key: str(got(key))
+        listed = lambda key, n: got(key) if isinstance(got(key), (list, tuple)) and len(got(key)) >= n else [None] * n
+        check("stopped early" not in seedy and got("errors") == [] and not [k for k, v in seedy.items() if str(v).startswith("stopped:")],
+              where + "it ran to its end: %s %r %r" % (got("stopped early"), got("errors"), [(k, v) for k, v in seedy.items() if str(v).startswith("stopped:")]))
+        check(got("below") == [True, "The seeds:", "true", 1, True, True], where + "one prompt with several seeds has the choice, below each other at first, without lines between the seeds: %r" % (got("below"),))
+        tops = sorted({y for _x, y, _w, _h in got("below widths") or []})
+        high = (got("below widths") or [[0] * 4])[0][3]
+        check(len(tops) == 3 and all(abs(b - a - high - 8) <= 1 for a, b in zip(tops, tops[1:])) and "3 rows still to pick" in text("below texts") and "block" not in text("below texts"),
+              where + "below each other it is as it was: %r %r" % (tops, text("below texts")))
+        side = got("side") if isinstance(got("side"), list) else []
+        small, large = ([w for _x, _y, w, _h in got(k)] if isinstance(got(k), list) else [0] for k in ("side widths", "below widths"))
+        check(len(side) == 3 and len({t for _l, t in side}) == 1 and sorted(l for l, _t in side) == [l for l, _t in side] and got("titles") == got("seeds") and 100 < min(small) == max(small) < min(large),
+              where + "side by side every seed is a block with its number, the images smaller: %r %r %r" % (side, got("titles"), small[:1]))
+        check("(3 blocks still to pick)" in text("side texts") and "best image of each block" in text("side texts") and "A block is one prompt with one seed: pick the best of all its 2 images." in text("side texts")
+              and "best of its block" in text("side texts") and "row" not in text("side texts").replace("arrow", ""), where + "then a pick is per block, and the texts say so: %r" % text("side texts"))
+        check("1 block still to pick" in text("one left") and "Your picks so far: 2 of 3 blocks" in text("one left") and "Your blind picks: 3 of 3 blocks" in text("tally"), where + "the tally too: %r %r" % (text("one left"), text("tally")))
+        a, b, j = listed("sheet side", 4), listed("sheet below", 4), listed("sheet judged", 4)
+        check(a[0] is not None and len(a[0]) == 5 and min(a[0][1], a[0][3]) > 10 * max(a[0][0], a[0][2], a[0][4]) and a[1] == [] and len(b[0]) == 1 and len(b[1]) == 2 and abs(b[1][0] - b[1][1]) <= 1 and b[1][0] < 30
+              and a[2] > 2 * b[2] and j[2] == a[2] and j[3] > a[3], where + "the saved sheets are as the screen, the one below without wider gaps: %r %r %r" % (a, b, j))
+        check("column 2 of 2, block 1 of 3" in text("open") and got("map") == ["map", 3, 1], where + "the view says which block, the map has the blocks: %r %r" % (got("open"), got("map")))
+        check([x[0] + x[x.find("column"):] for x in listed("keys", 5) if x] == [l + "column %d of 2, block %d of 3" % (c, n) for l, c, n in (("B", 2, 2), ("A", 1, 3), ("A", 1, 2), ("A", 1, 1), ("A", 1, 2))],
+              where + "Shift and an arrow key jump to the same place in the next block: %r" % (got("keys"),))
+        whole = [False, [1, 0.5, 0.5], "100%", ""]
+        check(got("zoom map") == whole and got("zoom cell") == whole and got("open named") == whole, "browser, zoom: another image clicked in the map or the grid starts whole: %r %r %r" % (got("zoom map"), got("zoom cell"), got("open named")))
+        check(got("zoom arrow") == [True, True] and got("zoom same") == [True, True], "browser, zoom: the arrow keys keep zoom and spot, and so does a click on the image already shown: %r %r" % (got("zoom arrow"), got("zoom same")))
+        crossed = listed("crossed", 2)
+        check(crossed[0] == 2 and "1 row still to pick" in str(crossed[1]) and "from all blocks together" in str(crossed[1]), where + "a crossed comparison with one seed keeps its row over all blocks: %r" % (crossed,))
+        many = listed("many side", 5)
+        check(many[:3] == [0, True, True] and (many[3] or 0) >= 90 and many[4] == 1, where + "14 checkpoints and 4 seeds: the grid scrolls sideways from its first image, the page does not: %r" % (many,))
+        many = listed("many beside", 3)
+        check(many[0] == [0, True] and "column 14 of 14, block 4 of 4" in str(many[1]) and many[2] == [True, True, True] and listed("many sheet", 2)[0] is not None, where + "beside the view too, scrolled to the image shown, and it can be saved: %r %r" % (many, got("many sheet")))
         got = group.get
         check("stopped early" not in group and not got("errors") and not [k for k, v in group.items() if str(v).startswith("stopped:")],
               "browser, settings per type: it ran to its end: %s %r %r" % (got("stopped early"), got("errors"), [(k, v) for k, v in group.items() if str(v).startswith("stopped:")]))

@@ -265,6 +265,20 @@ run("before_off", () => { const e = on("a cat", "", false); e.api.qpMaybe("NoobA
                           e.api.qpMaybe("MOSS Image"); return [mid, e.box()]; });
 run("after_reload", () => { const e = on(OPTS.quality_prompts["Pony"].positive + "\n\na cat", "", true);
                             e.api.qpMaybe("ZImageTurbo"); return [e.box(), e.said.slice(-1)[0] || ""]; });
+// 1.6.0: own text that already starts with the advised tags (a dropped picture's prompt, say) gets no block in front of it
+const NOOB = OPTS.quality_prompts["NoobAI"], own = (name, base, pos, neg, before) => run(name, () => { const e = on(pos, neg, before !== false);
+  e.api.qpMaybe(base); return [e.box(), e.said.slice(-1)[0] || ""]; });
+own("has_all", "Illustrious", "Masterpiece, best quality, good quality, 1girl, PRIVATE", "");
+own("has_most", "Anima", "best quality, score_7, 1girl, PRIVATE. Safe.", "");
+own("has_one", "Illustrious", "masterpiece, 1girl, PRIVATE", "");
+own("has_late", "Illustrious", "1girl, a, b, c, d, e, f, masterpiece, best quality, good quality", "");
+own("has_negative", "NoobAI", "a cat", NOOB.negative + ", PRIVATE");
+own("has_before_off", "Illustrious", "masterpiece, best quality, good quality, 1girl", "", false);
+run("has_after_block", () => { const e = on("masterpiece, best quality, good quality, 1girl", "", true); e.api.qpMaybe("NoobAI"); const mid = e.box()[0];
+                               e.api.qpMaybe("Illustrious"); return [e.box(), e.said.slice(-1)[0] || "", mid]; });
+run("has_switch", () => { const e = on("masterpiece, best quality, good quality, 1girl", "", true); e.api.qpMaybe("Illustrious"); const il = e.box()[0];
+                          e.api.qpMaybe("Pony"); const pony = e.box()[0]; e.api.qpMaybe("Illustrious"); return [il, pony, e.box()[0], e.said.slice(-1)[0] || ""]; });
+run("has_ticks", () => { const e = env("masterpiece, best quality, good quality, 1girl", "", true); e.api.qpMaybe("Illustrious"); e.tick(true); e.tick(false); e.tick(true); return e.box()[0]; });
 console.log(JSON.stringify(out));
 """ % (json.dumps(QP), json.dumps({"quality_prompts": sm.QUALITY_PROMPTS,
                                     "prompt_defaults": {"positive": D["positive"], "negative": D["negative"]}}))
@@ -319,5 +333,27 @@ console.log(JSON.stringify(out));
           and res.get("change_still") == IL + "\n\na cat",
           "no advice for the base, or an unknown base: nothing happens and nothing fails; a base change still fills in: %r"
           % {k: res.get(k) for k in ("no_advice", "unknown", "change_still")})
+    # 9. 1.6.0 (the author, 27 December 2026): own text that already starts with the advised tags does not get them twice
+    has = lambda k: res.get(k) if isinstance(res.get(k), list) else [["", ""], ""]
+    allof, most = has("has_all"), has("has_most")
+    check(allof == [["Masterpiece, best quality, good quality, 1girl, PRIVATE", ""],
+                    "Your prompt already starts with the tags advised for Illustrious, so nothing was added to it."],
+          "own text that starts with the advised tags gets no second block, and the message says why: %r" % allof)
+    check(most[0][0] == "best quality, score_7, 1girl, PRIVATE. Safe." and "already starts with tags advised for Anima" in most[1]
+          and most[1].endswith("Advised, but not in your text: newest.") and "PRIVATE" not in most[1],
+          "with only a part of them it names the advised tags that are missing, and nothing of the user's text: %r" % most)
+    check(has("has_one")[0][0] == IL + "\n\nmasterpiece, 1girl, PRIVATE" and has("has_late")[0][0].startswith(IL + "\n\n1girl, a,"),
+          "one advised tag, or the tags far into the text, is not enough: the block goes in front as before: %r" % [has("has_one"), has("has_late")])
+    neg = has("has_negative")
+    check(neg[0] == [NB + "\n\na cat", NN + ", PRIVATE"] and "Your negative prompt already starts with the tags" in neg[1] and "PRIVATE" not in neg[1],
+          "each box for itself: the prompt is filled in, a negative prompt that has the tags is left alone: %r" % neg)
+    check(has("has_before_off")[0][0] == "masterpiece, best quality, good quality, 1girl" and "already has your own text" in has("has_before_off")[1],
+          "with 'before' off own text is left alone, as before: %r" % has("has_before_off"))
+    late = has("has_after_block")
+    check(late[2:] == [NB + "\n\nmasterpiece, best quality, good quality, 1girl"] and late[0][0] == "masterpiece, best quality, good quality, 1girl" and "Took the advised block of NoobAI out of the prompt" in late[1]
+          and "already starts with the tags advised for Illustrious" in late[1], "the block of another base goes, and no new one comes: %r" % late)
+    text, sw = "masterpiece, best quality, good quality, 1girl", has("has_switch")
+    check(sw[:3] == [text, PB + "\n\n" + text, text] and res.get("has_ticks") == text,
+          "to Pony and back, and the tick off and on: Pony's block comes and goes, nothing stacks: %r %r" % (sw, res.get("has_ticks")))
 
 finish()

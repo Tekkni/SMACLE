@@ -59,14 +59,17 @@ instances with their cost per hour; **Start** and **Stop** are there too.
 4. Which text encoder suits your model best, or which checkpoint? In the card **Compare checkpoints, text encoders or CFG values** press **Open the
    comparison page**. Under **1. What to compare** choose checkpoints, text encoders, or both crossed, and tick
    two or more (take the one a model was made with along, as a reference). Checkpoints are listed by type; open a type to
-   choose its text encoder and VAE. Under **2. Prompts** use yours, SMACLE's **test prompts** (each testing one thing
-   such as colours or counting) or your own, one per line. Under **3. Settings** choose **Each with its own
-   settings** or **Same for all**, the number of seeds and, if you like, CFG in steps. The page shows how many images that makes; press
-   **Start**.
+   choose its text encoder and VAE, and to see its own sampler, scheduler, steps, CFG and CLIP skip: they are filled in
+   beforehand, what stands there is what is sent, and each type can have CFG in steps. **Give every type Generate's
+   settings** makes them all alike. Under **2. Prompts** use yours, SMACLE's **test prompts** (each testing one thing
+   such as colours or counting) or your own, one per line. Under **3. Settings** choose the number of seeds. The page
+   shows how many images that makes; press **Start**.
    Have a picture whose prompt and settings you want to test? Drop it anywhere on this page.
    It is blind: click the best image in each
-   row, then press **Show which is which** to see whose picks won. **⤢** opens an image full size: the arrow keys go
-   through the images, **F** picks it, and a click on the image puts a numbered red ring around what looks off, with
+   row, then press **Show which is which** to see whose picks won (after **Stop this comparison**, **Show the names
+   anyway** does it without all the picks). **⤢** opens an image full size: the arrow keys go
+   through the images, **F** picks it, the slider under the image, the mouse wheel or **]** and **[** zoom in (drag to
+   move, **0** for the whole image), and a click on the image puts a numbered red ring around what looks off, with
    the cursor ready for a word why ("hands", "hair"; Enter keeps it, and the word is optional). The reasons stand
    under the image. Click a ring to change its word; **Delete** (or **Remove this mark**) takes it away. The marks are
    counted per model. **Save as one image** (one sheet at full size) keeps it blind and leaves your picks off, to
@@ -115,18 +118,19 @@ still costs storage; a deleted one costs nothing and is gone, with everything on
 
 SMACLE can start KoboldCpp on the same running instance, so you can talk to a language model on its GPU, for example to
 brainstorm prompts with a character card. KoboldCpp and ComfyUI share the GPU's memory, so a small or medium model is
-the safer start. Not yet seen on a real instance in this version (see the table in `README.md`).
+the safer start. A large model also needs that much free disk space on the instance. What was and was not seen of
+this on a real instance is in the table in `README.md`.
 
 1. On SMACLE's main screen, find the card **KoboldCpp: chat with a language model**.
-2. Choose the instance and a model: one of the four ready-made ones, or "a model from your own link" with a direct
+2. Choose the instance and a model: one of the four ready-made ones, or **Your own link to a .gguf file…** with a direct
    `https` link to one `.gguf` file that downloads without signing in. SMACLE remembers your own links on this PC.
 3. Optional: a **Story file**, the full path of a KoboldAI Lite save (`.json`, at most 2 MB), then **Use**. It goes to the
    instance only for the start and is removed again when KoboldCpp has read it.
 4. Press **Start KoboldCpp**. The first start downloads KoboldCpp (one fixed version, checked by its fingerprint) and
    the model; a large model takes a while. When the card says it is ready, press **Open KoboldAI Lite**. In a wide window
    (at least 1700 pixels) SMACLE Generate shows the chat in a column on the right.
-5. When you are done, press **Stop KoboldCpp**. The files stay on the instance for a next start; a deleted instance takes
-   everything with it. Remember that an instance you leave running keeps costing money.
+5. When you are done, press **Stop KoboldCpp**. The files stay on the instance for a next start; SMACLE has no button yet to
+   delete a downloaded KoboldCpp model, and a deleted instance takes everything with it. Remember that an instance you leave running keeps costing money.
 
 What you type in the chat is not written to SMACLE's log.
 

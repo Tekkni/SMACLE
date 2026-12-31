@@ -5,8 +5,8 @@ SSH key. A report that something leaks or could leak, even a little, is very wel
 
 ## Which versions
 
-Only the latest release (the newest tag on the repository's Releases page) is looked after. SMACLE is at 0.x, so there
-is no older line that gets fixes of its own.
+Only the latest release (the newest tag on the repository's Releases page) is looked after; there is no older line
+that gets fixes of its own.
 
 ## How to report
 

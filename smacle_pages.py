@@ -272,8 +272,14 @@ COMPARE_PAGE = r"""<!doctype html>
              font-weight:600; white-space:nowrap; background:rgba(255,255,255,.9); color:var(--bad); border-radius:4px;
              padding:0 5px; font-style:normal; }
   #grid .spot .w { display:none; }
-  .lightbox .stage { position:relative; display:inline-block; }
+  .lightbox .stage { position:relative; width:fit-content; margin:0 auto; user-select:none; -webkit-user-select:none; }
   .lightbox .stage img { cursor:crosshair; }
+  /* 1.6.0: zoomed in, the image's box stays as it is and cuts off what does not fit, the marks too */
+  .lightbox .stage.zoomed { overflow:clip; border-radius:6px; touch-action:none; }
+  .lightbox .stage.zoomed img { transform-origin:0 0; cursor:grab; }
+  .lightbox .stage.panning, .lightbox .stage.panning img, .lightbox .stage.panning .spot { cursor:grabbing; }
+  .lightbox .zoom { display:flex; gap:8px; align-items:center; margin-top:6px; font-size:12px; width:0; min-width:100%; }
+  .lightbox .zoom input { flex:0 1 260px; min-width:0; margin:0; }
   /* the caption, the reasons and the keys wrap to the image's width instead of widening the panel */
   .lightbox .cap, .lightbox .keys { width:0; min-width:100%; }
   .lightbox .why { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; width:0; min-width:100%; }
@@ -284,12 +290,13 @@ COMPARE_PAGE = r"""<!doctype html>
               justify-content:center; }
   .lightbox .panel { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px;
               padding:10px; box-shadow:0 10px 40px rgba(0,0,0,.45); max-width:92vw; }
-  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 235px); height:calc(92vh - 235px); width:auto;
+  .lightbox:not(.beside) .panel { min-width:min(560px, 92vw); }      /* 1.6.0: room for the text under a standing image, so that all of it fits */
+  .lightbox img { max-width:calc(92vw - 20px); max-height:calc(92vh - 245px); height:calc(92vh - 245px); width:auto;
               object-fit:contain; display:block; border-radius:6px; }
   /* 1.4.0: on a wide window it stands beside the grid, which gets the rest of the width (--side: the panel's) */
   .lightbox.beside { inset:8px 12px auto auto; width:var(--side); background:none; z-index:5; }
   .lightbox.beside .panel { width:100%; max-width:none; max-height:calc(100vh - 16px); overflow:auto; }
-  .lightbox.beside .stage { display:block; }
+  .lightbox.beside .stage { width:auto; }
   .lightbox.beside img { width:100%; max-width:100%; height:calc(100vh - 330px); max-height:none; }
   .lightbox.beside .x { top:6px; right:6px; z-index:2; }
   body.beside main { padding-right:calc(var(--side) + 28px); }
@@ -404,6 +411,7 @@ COMPARE_PAGE = r"""<!doctype html>
     <div class="row"><b class="grow" id="progress">Looking for a comparison…</b>
       <button onclick="stopRun()" id="stoprun" style="display:none" title="Stops only this comparison's own images: what is in already stays, and other jobs on the instance go on">Stop this comparison</button>
       <button onclick="reveal()" id="reveal" style="display:none">Show which is which</button>
+      <button class="small" onclick="revealAnyway()" id="reveal-anyway" style="display:none" title="For a comparison you stopped: without a pick in every row">Show the names anyway</button>
       <button onclick="hideNames()" id="hide" style="display:none" title="Blind again: the letters lose their names, and you can pick again">Hide the names again</button>
       <button onclick="saveGrid()" id="save" style="display:none" title="One image of the grid: letters, seeds and CFG steps, names only after Show which is which, no other settings">Save as one image</button>
       <button onclick="saveGrid(true)" id="savejudged" style="display:none" title="The same, with your picks and numbered marks drawn on it and the reasons under each image: to keep, or to hand to someone or to a language model">Save with my picks and marks</button></div>
@@ -1077,12 +1085,12 @@ let shown = "", last = null, lastSt = null, gridRun = "";
 const gridImgs = new Map();       // 1.3.0: an image that is on the page stays the same element, so a new one does not load all again
 function imgUrl(r) { return "/api/gen/image?path=" + encodeURIComponent(r.path); }
 // 1.4.0: the blocks of the grid. A crossed comparison has one per text encoder; else the rows form groups, one per prompt,
-// or per seed when only the CFG steps under it. Side by side or below each other is your choice, kept in this browser only.
+// or with one prompt one per seed (since 1.6.0 also without CFG steps). Side by side or below each other is your choice, kept in this browser only.
 function blocksOf(c) {
   if (c.what === "both") return { kind: "cross", blocks: [...new Set(c.letters.map(l => l.slice(1)))].map(d => ({ rows: c.rows, letters: c.letters.filter(l => l.slice(1) === d),
     title: "Text encoder " + d + (c.axes ? ": " + c.axes[d] : "") })) };
   const by = key => { const m = new Map(); c.rows.forEach(row => m.set(key(row), (m.get(key(row)) || []).concat([row]))); return [...m.values()]; };
-  const prompts = by(row => row.key.split("/")[0]), seeds = by(row => row.seed), many = prompts.length > 1 ? prompts : c.cfg && seeds.length > 1 ? seeds : null;
+  const prompts = by(row => row.key.split("/")[0]), seeds = by(row => row.seed), many = prompts.length > 1 ? prompts : seeds.length > 1 ? seeds : null;
   return { kind: many === prompts ? "prompts" : many ? "seeds" : "", blocks: (many || [c.rows]).map(rows => ({ rows, letters: c.letters,
     title: !many ? "" : many === prompts ? rows[0].label : "Seed " + rows[0].seed })) };
 }
@@ -1104,8 +1112,11 @@ function layoutOf(c) {
   const { kind, blocks } = blocksOf(c), below = viewOf(kind) === "below";
   const own = () => ({ below, tables: blocks.map(b => ({ title: b.title, groups: [b.letters], rows: b.rows, starts: new Set() })) });
   if (kind === "cross") return below ? own() : { below, tables: [{ title: "", groups: blocks.map(b => b.letters), rows: c.rows, starts: new Set() }] };
-  return kind && !below ? own() : { below: true, tables: [{ title: "", groups: [c.letters], rows: c.rows, starts: new Set(blocks.slice(1).map(b => b.rows[0].key)) }] };
+  const lines = kind === "seeds" && !c.cfg ? [] : blocks.slice(1);      // seeds without CFG steps are single rows: no room between them
+  return kind && !below ? own() : { below: true, tables: [{ title: "", groups: [c.letters], rows: c.rows, starts: new Set(lines.map(b => b.rows[0].key)) }] };
 }
+// 1.6.0: side by side, blocks of one row each look like one long row, so there a pick is said to be per block
+const rowWord = c => { const { tables } = layoutOf(c); return c.what !== "both" && tables.length > 1 && tables.every(t => t.rows.length === 1) ? "block" : "row"; };
 function redraw() { if (lastSt) { shown = ""; draw(lastSt); } }
 // 1.5.0: CFG in steps is per type, so a row only says which step it is; an image's own CFG is told once the names are shown
 const stepText = row => row.cfg !== undefined ? "CFG " + row.cfg : row.step ? "CFG step " + row.step : "";
@@ -1116,7 +1127,7 @@ const cellKey = (r) => (r.cmp.row || "0/" + r.cmp.seed) + "|" + r.cmp.letter;
 function draw(st) {
   const c = st.compare;
   if (!c) { document.getElementById("progress").textContent = "No comparison yet: set one up above and press Start. " +
-    "(SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; ["stoprun", "reveal", "hide", "save", "savejudged"].forEach(x => { byId(x).style.display = "none"; });
+    "(SMACLE forgets a comparison when it is restarted; its images stay in your folder.)"; document.title = "SMACLE comparison"; ["stoprun", "reveal", "reveal-anyway", "hide", "save", "savejudged"].forEach(x => { byId(x).style.display = "none"; });
     byId("grid-card").style.display = "none"; byId("grid").replaceChildren(); byId("legend").replaceChildren(); byId("mode").textContent = ""; byId("tally").replaceChildren(); hideSent(); lbDrop(); last = lastSt = null; shown = ""; return; }
   byId("grid-card").style.display = "";
   lastSt = st;
@@ -1156,17 +1167,17 @@ function draw(st) {
     "random order: C2 is checkpoint C with encoder 2. One block per encoder. " : "The letters A, B, C… are the " + thing + "s in a random order. ") +
     "\u201cSave as one image\u201d keeps it blind and leaves your picks off; the images in your folder carry their settings." +
     (c.peeked ? " (The names were shown once in between, so this is no longer fully blind.)" : "") : "";
-  const picks = c.picks || {}, flaws = c.flaws || {}, judge = c.judge ? "You judge on: " + c.judge + "." : "";
+  const word = rowWord(c), picks = c.picks || {}, flaws = c.flaws || {}, judge = c.judge ? "You judge on: " + c.judge + "." : "";
   // Once a comparison was stopped, a row with fewer than two images has nothing to choose from
   const inRow = row => c.letters.filter(l => done[row.key + "|" + l]).length, toPick = c.rows.filter(row => (state === "stopped" ? inRow(row) : placesIn(c, row)) > 1);
-  const left = toPick.filter(row => !picks[row.key]).length, rowsLeft = left === 1 ? "1 row still to pick" : left + " rows still to pick";
+  const left = toPick.filter(row => !picks[row.key]).length, rowsLeft = left + " " + word + (left === 1 ? "" : "s") + " still to pick";
   // 0.88.4 (the author pressed "Show which is which" too early): the steps in order, and that button only once every
   // row has a pick. 1.4.0: a pick is per row, the best of all its images (it was read as one per block).
-  const oneRow = "A row is one prompt with one seed" + (c.cfg ? (c.rows[0].step ? " and one CFG step" : " and one CFG") : "") + ": pick the best of all its " + (state === "stopped" || (c.empty || []).length ? "" : c.letters.length + " ") + "images" +
+  const oneRow = "A " + word + " is one prompt with one seed" + (c.cfg ? (c.rows[0].step ? " and one CFG step" : " and one CFG") : "") + ": pick the best of all its " + (state === "stopped" || (c.empty || []).length ? "" : c.letters.length + " ") + "images" +
     (both ? ", from all blocks together, so not one per block" : "") + ".";
   const steps = [
     [state !== "busy", state === "busy", state === "done" ? "All images are in." : state === "stopped" ? "Stopped: you can judge what is there." : "Wait until all images are in (" + n + " of " + c.total + ")."],
-    [!left, state !== "busy" && left > 0, "Click the best image of each row (" + (left ? rowsLeft : "every row has its pick") + "). " + oneRow + (judge ? " " + judge : "") +
+    [!left, state !== "busy" && left > 0, "Click the best image of each " + word + " (" + (left ? rowsLeft : "every " + word + " has its pick") + "). " + oneRow + (judge ? " " + judge : "") +
       " \u2922 opens an image full size: there the arrow keys go through them, a click puts a numbered mark where something is off, and F picks. Click another image to change a pick."],
     [false, !left && state !== "busy", "Press \u201cShow which is which\u201d to see which " + (both ? "checkpoint and encoder each code is" : thing + " each letter is") + ", and which won your picks."]];
   const stepsBox = document.getElementById("steps");
@@ -1176,6 +1187,7 @@ function draw(st) {
   rv.disabled = picking && left > 0;
   rv.textContent = picking && left > 0 ? "Show which is which (" + rowsLeft + ")" : "Show which is which";
   rv.title = picking && left > 0 ? oneRow : "";
+  byId("reveal-anyway").style.display = picking && left > 0 && state === "stopped" ? "" : "none";      // 1.6.0 (the author): who stopped it need not pick every row
   byId("tally").replaceChildren(...tallyParts(c, done, toPick));
   const { kind, blocks } = blocksOf(c), view = viewOf(kind);
   byId("view").style.display = blocks.length > 1 ? "" : "none";
@@ -1229,7 +1241,7 @@ function gridImage(row, letter, r, picking) {
     img.dataset.path = r.path; img.src = imgUrl(r);
     gridImgs.set(key, img);
   }
-  img.title = picking ? "Pick this one as the best of its row" : "Full size (arrow keys to go through them)";
+  img.title = picking ? "Pick this one as the best of its " + rowWord(last.c) : "Full size (arrow keys to go through them)";
   img.onclick = () => picking ? pick(row, letter) : openAt(row, letter);
   return img;
 }
@@ -1244,10 +1256,10 @@ function tallyParts(c, done, toPick) {
     picks.forEach(([_row, l]) => at(l).picks++);
     return Object.values(t); };
   const parts = both ? [["Per checkpoint", add(l => l[0]), c.axes], ["Per text encoder", add(l => l.slice(1)), c.axes], ["Per pair", add(l => l), null]] : [["", add(l => l), c.names]];
-  const count = Math.max(toPick.length, picks.length), judged = c.judge ? ", judged on: " + c.judge : "";
+  const count = Math.max(toPick.length, picks.length), judged = c.judge ? ", judged on: " + c.judge : "", rows = " of " + count + " " + rowWord(c) + "s";
   if (c.blind && !c.names) {           // while you pick: one line, so the grid does not move under the mouse with every pick
     const per = parts[parts.length - 1][1].filter(e => e.picks).map(e => e.key + " " + e.picks), marks = Object.values(flaws).reduce((sum, x) => sum + x.length, 0);
-    return [el("b", {}, "Your picks so far: " + picks.length + " of " + count + " rows"), judged + [""].concat(per, marks ? marks + (marks === 1 ? " mark" : " marks") : []).join(" \u00b7 ")];
+    return [el("b", {}, "Your picks so far: " + picks.length + rows), judged + [""].concat(per, marks ? marks + (marks === 1 ? " mark" : " marks") : []).join(" \u00b7 ")];
   }
   const lines = [], none = [], named = !!c.names, wide = 2 + (named ? 1 : 0) + (anyMark ? 2 : 0) - (c.blind ? 0 : 1);
   parts.forEach(([title, list, names]) => {
@@ -1256,13 +1268,13 @@ function tallyParts(c, done, toPick) {
     list.filter(e => e.picks || e.marks).sort((x, y) => y.picks - x.picks || x.marks - y.marks || (x.key.length - y.key.length) || (x.key < y.key ? -1 : 1))
       .forEach(e => lines.push(el("tr", {}, el("td", { className: "num" }, el("b", {}, e.key)), named ? el("td", {}, names ? names[e.key] : "") : null, c.blind ? el("td", { className: "num" }, e.picks) : null,
         ...(anyMark ? [el("td", { className: "num" }, e.marks), el("td", { className: "num" }, e.clean + " of " + e.all)] : [])))); });
-  return [el("div", {}, el("b", {}, c.blind ? "Your blind picks: " + picks.length + " of " + count + " rows" : "Your marks"), judged),
+  return [el("div", {}, el("b", {}, c.blind ? "Your blind picks: " + picks.length + rows : "Your marks"), judged),
     el("table", {}, el("tr", {}, el("th"), named ? el("th") : null, c.blind ? el("th", {}, "Picks") : null, ...(anyMark ? [el("th", { title: "Fewer is better" }, "Marks"),
       el("th", { title: "More is better: how steady it is over the prompts and seeds" }, "Images without a mark")] : [])), ...lines),
     none.length ? el("div", { className: "muted" }, (c.blind ? "No picks" + (anyMark ? " or marks" : "") : "No marks") + ": " + none.join(", ") + ".") : ""];
 }
 // 0.92.0 (the author): the full-size view goes through the images with the keyboard, marks a flaw and picks
-let lb = null;     // {row, letter, box}
+let lb = null;     // {row, letter, box, z, cx, cy}: z is the zoom (1 = fit), cx and cy the spot of the picture in the middle (0 to 1)
 const BESIDE = 1400;      // 1.4.0: from this width of the window on it stands beside the grid instead of over it
 function lbPlace() {
   const beside = !!lb && window.innerWidth >= BESIDE, wasWide = document.body.classList.contains("beside");
@@ -1293,7 +1305,7 @@ function lbMap(c, done) {
 }
 function lbWhere(c) {
   const block = l => l.slice(1), own = c.what === "both" ? c.letters.filter(l => block(l) === block(lb.letter)) : c.letters, blocks = [...new Set(c.letters.map(block))];
-  return "column " + (own.indexOf(lb.letter) + 1) + " of " + own.length + ", row " + (c.rows.findIndex(x => x.key === lb.row) + 1) + " of " + c.rows.length +
+  return "column " + (own.indexOf(lb.letter) + 1) + " of " + own.length + ", " + rowWord(c) + " " + (c.rows.findIndex(x => x.key === lb.row) + 1) + " of " + c.rows.length +
     (c.what === "both" ? ", block " + (blocks.indexOf(block(lb.letter)) + 1) + " of " + blocks.length : "");
 }
 function lbCells() {
@@ -1301,11 +1313,13 @@ function lbCells() {
   c.rows.forEach((row, ri) => c.letters.forEach((l, li) => { if (done[row.key + "|" + l]) out.push({ row: row.key, letter: l, ri, li }); }));
   return out;
 }
-function openAt(row, letter) {
+// 1.6.0 (the author): another image that you click starts with the whole image again; the arrow keys (keep) stay on the same spot
+function openAt(row, letter, keep) {
   if (!lb) {
     const box = document.createElement("div");
     box.className = "lightbox";
     box.innerHTML = '<div class="panel"><div class="stage"><img alt=""><div class="spots"></div></div>' +
+      '<div class="zoom"><label for="lbzoom">Zoom</label><input id="lbzoom" type="range" min="100" max="400" step="10" value="100" title="Double click: the whole image again"><span id="lbzoomed"></span></div>' +
       '<div class="under"><div class="cap"></div><div class="map" id="lbmap" title="Where this image is in the grid (click a box to go there)"></div></div><div class="notes"></div>' +
       '<div class="why"><input id="lbword" maxlength="40" placeholder="Why? A word for the selected mark (optional), Enter to keep">' +
       '<button id="lbdel" title="Take the selected mark away (or press Delete)">Remove this mark</button></div>' +
@@ -1314,14 +1328,17 @@ function openAt(row, letter) {
       "arrow keys) &middot; click a mark to " +
       "change its word &middot; Delete removes the selected mark, X the last one &middot; \u2190 \u2192 images &middot; " +
       "\u2191 \u2193 rows &middot; Shift+\u2190 \u2192 blocks &middot; Ctrl+\u2190 \u2192 first / last &middot; " +
-      'F or Enter pick &middot; Esc close</div><button class="x" title="Close">\u00d7</button></div>';
+      'F or Enter pick &middot; Esc close &middot; zoom with the mouse wheel over the image, or ] in and [ out, 0 the whole image again; ' +
+      'zoomed in, drag the image to move it</div><button class="x" title="Close">\u00d7</button></div>';
     box.addEventListener("click", e2 => { if (e2.target === box && !box.classList.contains("beside")) lbClose(); });
     box.querySelector(".x").addEventListener("click", lbClose);
     box.querySelector(".stage img").addEventListener("click", lbClickImage);
     box.querySelector(".stage img").addEventListener("load", () => lbShow());
+    lbZoomEvents(box);
     box.querySelector("#lbword").addEventListener("keydown", e2 => {
       e2.stopPropagation();
       if (e2.key === "Escape") { e2.target.blur(); return; }
+      if (e2.ctrlKey && !e2.altKey && (e2.key === "[" || e2.key === "]")) { lbKey(e2, true); return; }      // without Ctrl (AltGr has Alt too) it is typed
       // an empty field has nothing for the arrow keys to move through: they go on to the next image straight away
       if (!e2.target.value && e2.key.startsWith("Arrow")) { e2.target.blur(); lbKey(e2, true); return; }
       if (e2.key !== "Enter" || !lb || !last) return;
@@ -1332,10 +1349,13 @@ function openAt(row, letter) {
     box.querySelector("#lbdel").addEventListener("click", e2 => { e2.stopPropagation(); lbRemoveSelected(); });
     document.addEventListener("keydown", lbKey);
     document.body.appendChild(box);
-    lb = { box, row, letter };
+    lb = { box, row, letter, z: 1, cx: 0.5, cy: 0.5 };
     if (lbPlace()) redraw();                      // the grid has less room now
   }
-  if (lb.row !== row || lb.letter !== letter) lb.sel = null;   // a new image: nothing selected
+  if (lb.row !== row || lb.letter !== letter) {      // a new image: nothing selected
+    lb.sel = null;
+    if (!keep) Object.assign(lb, { z: 1, cx: 0.5, cy: 0.5 });
+  }
   lb.row = row; lb.letter = letter;
   lbShow(); lbHere(true);
 }
@@ -1361,12 +1381,12 @@ function lbShow() {
   if (img.dataset.path !== r.path) { img.src = imgUrl(r); img.dataset.path = r.path; }
   const row = c.rows.find(x => x.key === lb.row) || {}, picked = (c.picks || {})[lb.row] === lb.letter;
   const spots = (c.flaws || {})[lb.row + "|" + lb.letter] || [], marking = !(c.blind && c.names);
-  const rect = contentRect(img), layer = lb.box.querySelector(".spots");
+  const layer = lb.box.querySelector(".spots");
   const sel = lbSelected(spots);
   layer.innerHTML = spots.map(([x, y, w], i) => '<span class="spot' + (marking && i === sel ? " sel" : "") + '" title="' +
-    (marking ? "Click to select this mark and change its word" : "") + '" style="left:' + (rect.left + x * rect.width) + "px; top:" +
-    (rect.top + y * rect.height) + 'px" data-i="' + i + '"><i class="n">' + (i + 1) + "</i>" +
+    (marking ? "Click to select this mark and change its word" : "") + '" data-i="' + i + '"><i class="n">' + (i + 1) + "</i>" +
     (w ? '<i class="w">' + esc(w) + "</i>" : "") + "</span>").join("");
+  lbView();
   const word = lb.box.querySelector("#lbword"), why = lb.box.querySelector(".why");
   why.style.visibility = marking && spots.length ? "visible" : "hidden";   // its room is kept, so the image does not jump
   if (document.activeElement !== word) word.value = (sel !== null && spots[sel][2]) || "";
@@ -1387,16 +1407,20 @@ function lbShow() {
 function lbKey(e, fromWord) {
   if (!lb || !last) return;
   // beside the grid the rest of the page can be used too: typing there, or Enter on a button, is not meant for this view
-  if (!fromWord && e.target && (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || (e.key === "Enter" && e.target.closest && e.target.closest("button, a, summary")))) return;
+  const onSlider = e.target && e.target.id === "lbzoom" && !/^(Arrow|Home|End|Page)/.test(e.key);      // the slider needs only its own keys
+  if (!fromWord && !onSlider && e.target && (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || (e.key === "Enter" && e.target.closest && e.target.closest("button, a, summary")))) return;
   const { c } = last, cells = lbCells(), i = cells.findIndex(x => x.row === lb.row && x.letter === lb.letter);
   if (i < 0) return;
   const along = (li, dir) => cells.filter(x => x.li === li && (x.ri - cells[i].ri) * dir > 0).sort((a, b) => (a.ri - b.ri) * dir)[0];      // the next row that has an image
-  const here = cells[i], go = x => { if (x) { e.preventDefault(); openAt(x.row, x.letter); } };
+  const here = cells[i], go = x => { if (x) { e.preventDefault(); openAt(x.row, x.letter, true); } };
   const k = e.key;
   if (k === "Escape") { e.preventDefault(); lbClose(); return; }
   if (k === "x" || k === "X") { e.preventDefault(); lb.sel = null; flaw(here.row, here.letter, { undo: true }); return; }
   if (k === "Delete" || k === "Backspace") { e.preventDefault(); lbRemoveSelected(); return; }
   if (k === "f" || k === "F" || k === "Enter") { e.preventDefault(); if (c.blind && !c.names && (c.picks || {})[here.row] !== here.letter) pick(here.row, here.letter); return; }
+  // the character, not the place of the key: on many keyboards the brackets are typed with AltGr (Ctrl+Alt to a browser)
+  if ((k === "[" || k === "]") && !e.metaKey) { e.preventDefault(); lbZoom(lb.z + (k === "]" ? 0.1 : -0.1)); return; }
+  if (k === "0" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); lbZoom(1); return; }
   if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "ArrowUp" && k !== "ArrowDown") return;
   const fwd = k === "ArrowRight" || k === "ArrowDown";
   if (e.ctrlKey || e.metaKey) { if (k === "ArrowLeft" || k === "ArrowRight") go(fwd ? cells[cells.length - 1] : cells[0]); return; }
@@ -1411,18 +1435,96 @@ function lbKey(e, fromWord) {
   }
   go(cells[i + (fwd ? 1 : -1)]);
 }
-// Where the picture itself is inside the <img> (object-fit: contain leaves bands when the box has another shape)
-function contentRect(img) {
-  const bw = img.clientWidth, bh = img.clientHeight, nw = img.naturalWidth || bw, nh = img.naturalHeight || bh;
-  const scale = Math.min(bw / nw, bh / nh), w = nw * scale, h = nh * scale;
-  return { left: img.offsetLeft + (bw - w) / 2, top: img.offsetTop + (bh - h) / 2, width: w, height: h };
+// Where the picture itself is in its box (object-fit: contain leaves bands when the box has another shape), at zoom z with the spot
+// cx, cy (0 to 1) in the middle, as far as that goes: a side that is larger than the box always fills it, a smaller one is centred
+function zoomRect(bw, bh, nw, nh, z, cx, cy) {
+  const scale = Math.min(bw / nw, bh / nh) * z, w = nw * scale, h = nh * scale;
+  const at = (size, room, c) => size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, room / 2 - c * size));
+  return { left: at(w, bw, cx), top: at(h, bh, cy), width: w, height: h };
+}
+// The spot in the middle of the box when the picture is moved by dx, dy and then grows by a factor around px, py
+function zoomSpot(bw, bh, rect, px, py, grow, dx, dy) {
+  const along = (room, at, size, p, d) => (p - at) / size + (room / 2 - p - d) / (size * grow);
+  return { cx: along(bw, rect.left, rect.width, px, dx), cy: along(bh, rect.top, rect.height, py, dy) };
+}
+function contentRect(img, z = 1, cx = 0.5, cy = 0.5) {
+  const { width, height } = img.parentNode.getBoundingClientRect();      // the stage is as large as the image's box, and not zoomed itself
+  return zoomRect(width, height, img.naturalWidth || width, img.naturalHeight || height, z, cx, cy);
+}
+// Puts the image and its marks where the zoom says. The marks keep their own size; one whose spot is out of sight is hidden
+function lbView() {
+  const img = lb.box.querySelector(".stage img"), stage = img.parentNode, room = stage.getBoundingClientRect(), zoomed = lb.z > 1;
+  const fit = contentRect(img), rect = contentRect(img, lb.z, lb.cx, lb.cy), spots = (last.c.flaws || {})[lb.row + "|" + lb.letter] || [];
+  img.style.transform = zoomed ? "translate(" + (rect.left - fit.left * lb.z) + "px, " + (rect.top - fit.top * lb.z) + "px) scale(" + lb.z + ")" : "";
+  img.draggable = !zoomed;                            // zoomed in, a drag moves the picture instead of taking it along
+  stage.classList.toggle("zoomed", zoomed);
+  stage.querySelectorAll(".spot").forEach(el => {
+    const [x, y] = spots[Number(el.dataset.i)] || [0, 0], left = rect.left + x * rect.width, top = rect.top + y * rect.height;
+    el.style.left = left + "px"; el.style.top = top + "px";
+    el.style.visibility = zoomed && (left < 0 || top < 0 || left > room.width || top > room.height) ? "hidden" : "";
+  });
+  byId("lbzoom").value = Math.round(lb.z * 100);
+  byId("lbzoomed").textContent = Math.round(lb.z * 100) + "%";
+}
+// Moves the picture by dx, dy, or to zoom z around px, py in the box; what is kept is what is really shown, so within its edges
+function lbMove(z, px, py, dx, dy) {
+  const img = lb.box.querySelector(".stage img"), { width: bw, height: bh } = img.parentNode.getBoundingClientRect();
+  if (!bw || !bh) return;
+  const to = zoomSpot(bw, bh, contentRect(img, lb.z, lb.cx, lb.cy), px, py, z / lb.z, dx, dy), at = contentRect(img, z, to.cx, to.cy);
+  Object.assign(lb, { z, cx: (bw / 2 - at.left) / at.width, cy: (bh / 2 - at.top) / at.height });
+  lbView();
+}
+// To another zoom, in steps of 10%; what is at px, py stays there, by default the middle
+function lbZoom(z, px, py) {
+  const room = lb.box.querySelector(".stage").getBoundingClientRect();
+  z = Math.min(4, Math.max(1, Math.round(z * 10) / 10));
+  if (z !== lb.z) lbMove(z, px === undefined ? room.width / 2 : px, py === undefined ? room.height / 2 : py, 0, 0);
+}
+function lbZoomEvents(box) {
+  const stage = box.querySelector(".stage"), img = stage.querySelector("img"), slider = box.querySelector("#lbzoom");
+  let down = null, moved = false, turned = 0, byMouse = false;         // down: where the button went down, and since a drag began where the pointer was last
+  const inBox = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  slider.addEventListener("input", () => lbZoom(slider.value / 100));
+  slider.addEventListener("dblclick", () => lbZoom(1));
+  // after the mouse the keys are for the images again; someone who came to the slider with Tab stays on it
+  slider.addEventListener("pointerdown", () => { byMouse = true; });
+  slider.addEventListener("keydown", () => { byMouse = false; });
+  ["change", "click"].forEach(on => slider.addEventListener(on, () => { if (byMouse) slider.blur(); }));
+  stage.addEventListener("wheel", e => {
+    const [px, py] = inBox(e), at = contentRect(img, lb.z, lb.cx, lb.cy);
+    if (!e.deltaY || px < at.left || py < at.top || px > at.left + at.width || py > at.top + at.height) return;
+    e.preventDefault();
+    const by = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1);      // a notch is about 100: two steps
+    turned = (turned * by < 0 ? 0 : turned) + by;
+    const steps = Math.trunc(turned / 50);
+    turned -= steps * 50;
+    if (steps) lbZoom(lb.z - steps / 10, px, py);
+  }, { passive: false });
+  box.addEventListener("pointerdown", () => { down = null; moved = false; }, true);
+  stage.addEventListener("pointerdown", e => { if (e.button === 0 && e.isPrimary) down = [e.clientX, e.clientY]; });
+  // a word being typed keeps its field while the picture is moved
+  stage.addEventListener("mousedown", e => { if (lb.z > 1 && document.activeElement === byId("lbword")) e.preventDefault(); });
+  stage.addEventListener("pointermove", e => {
+    if (!down) return;
+    if (!(e.buttons & 1)) { down = null; return; }
+    const dx = e.clientX - down[0], dy = e.clientY - down[1];
+    if (!moved && Math.hypot(dx, dy) <= 4) return;    // a hand is never quite still: this is still a click
+    if (!moved && lb.z > 1) { stage.setPointerCapture(e.pointerId); stage.classList.add("panning"); }
+    moved = true;
+    if (lb.z === 1) return;
+    down = [e.clientX, e.clientY];
+    lbMove(lb.z, 0, 0, dx, dy);
+  });
+  ["pointerup", "pointercancel"].forEach(on => stage.addEventListener(on, () => { down = null; stage.classList.remove("panning"); }));
+  // the click that ends a drag is no click: no mark, no selecting, and no closing when it ends beside the image
+  box.addEventListener("click", e => { if (moved && e.detail) { e.stopPropagation(); e.preventDefault(); } moved = false; }, true);
 }
 function lbClickImage(e) {
   if (!lb || !last) return;
   const c = last.c;
   if (c.blind && c.names) return;                     // fixed once the names are shown
-  const img = e.currentTarget, r = img.getBoundingClientRect(), rect = contentRect(img);
-  const x = (e.clientX - r.left - (rect.left - img.offsetLeft)) / rect.width, y = (e.clientY - r.top - (rect.top - img.offsetTop)) / rect.height;
+  const img = e.currentTarget, r = img.parentNode.getBoundingClientRect(), rect = contentRect(img, lb.z, lb.cx, lb.cy);
+  const x = (e.clientX - r.left - rect.left) / rect.width, y = (e.clientY - r.top - rect.top) / rect.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   const at = { row: lb.row, letter: lb.letter };
   flaw(at.row, at.letter, { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }).then(() => {
@@ -1475,7 +1577,11 @@ async function reveal() {
   if (document.getElementById("reveal").disabled) return;
   const w = last && last.c.what;
   if (!confirm("Show which " + (w === "both" ? "checkpoint and encoder are behind each code" : (w === "checkpoints" ? "checkpoint" : "encoder") + " is which letter") + "? Your picks stay as they are from then on (you can hide the names again).")) return;
-  try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/compare")); } catch (e) {}
+  await showNames();
+}
+async function showNames() { try { await act("gen-compare-reveal"); shown = ""; draw(await call("/api/gen/compare")); } catch (e) {} }
+async function revealAnyway() {
+  if (confirm("Show the names now, without a pick in every " + rowWord(last.c) + "? Your picks and marks stay as they are from then on (you can hide the names again).")) await showNames();
 }
 async function hideNames() { try { await act("gen-compare-hide"); byId("ticker").textContent = ""; shown = ""; draw(await call("/api/gen/compare")); } catch (e) {} }
 // 0.87.2 (the author): a contact sheet at the images' own size, to look closely; only a very large sheet is made smaller
@@ -2663,6 +2769,8 @@ function isAio(...names) {
 // advice = the new block (null: no advice, leave the box; "": the card says empty), before = "put them before my own
 // text", deflt = SMACLE's shipped default prompt. Our own block is recognised at the start of the box (with the empty
 // line after it), so switching back and forth never stacks; a block the user edited counts as the user's text.
+// Own text that already starts with (most of) the advised tags gets no block in front: did "has", missing = the advised
+// tags that are nowhere in that text (shipped tags only), took = our own earlier block was taken out first.
 function qpFill(box, last, advice, before, deflt, known) {
   // 0.99.2: known = [[base, block], ...] for this box, every advised block SMACLE ships; where a model advises nothing
   // (null) or the card says empty (""), SMACLE's own block of any base model goes, never the user's text
@@ -2683,6 +2791,16 @@ function qpFill(box, last, advice, before, deflt, known) {
     if (advice === "" && isDefault(box)) return { text: "", block: null, did: box ? "cleared" : "none" };
     if (advice === "") return { text: box, block: last, did: "kept" };
     return { text: box, block: last, did: "none" };
+  }
+  const tags = t => t.split(/[,\n]/).map(x => x.trim()).filter(x => x);
+  if ((ours || before) && !isDefault(user)) {
+    // at least half of the block's tags, and two (a one-tag block: that one), among the first tags of the user's text
+    const want = [...new Set(tags(advice))], mine = tags(user).map(x => x.toLowerCase());
+    const lead = mine.slice(0, want.length + 2), hits = want.filter(x => lead.includes(x.toLowerCase())).length;
+    const words = t => " " + t.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, " ").trim() + " ", all = words(user);   // also "safe. A cat"
+    if (hits && hits >= Math.min(want.length, Math.max(2, Math.ceil(want.length / 2))))
+      return { text: user, block: ours ? null : last, did: "has", took: ours, from: from,
+               missing: want.filter(x => !all.includes(words(x))) };
   }
   if (ours) return { text: user.trim() ? advice + "\n\n" + user : advice, block: advice, did: "filled" };
   if (isDefault(box)) return { text: advice, block: advice, did: "filled" };
@@ -2732,8 +2850,10 @@ function qpApply(key) {
     qpLast[id] = r.block;
     if (r.did === "filled") done.push("filled in the " + name);
     else if (r.did === "cleared") done.push("emptied the " + name + " (the card advises an empty one)");
-    else if (r.did === "removed") took.push("Took the advised block" + (id === "positive" && r.from ? " of " + r.from : "") +
+    else if (r.did === "removed" || r.took) took.push("Took the advised block" + (id === "positive" && r.from ? " of " + r.from : "") +
       " out of the " + name + (r.text.trim() ? " (your own text stays)." : "."));
+    if (r.did === "has") why.push("Your " + name + " already starts with " + (r.missing.length ? "tags" : "the tags") + " advised for " +
+      key + ", so nothing was added to it." + (r.missing.length ? " Advised, but not in your text: " + r.missing.join(", ") + "." : ""));
     else if (r.did === "kept") why.push(a && a[id] === "" ? "Your " + name + " has your own text, so it was left as it is (the card advises an empty one)."
       : "Your " + name + " already has your own text, so nothing was added. Switch on 'Put them before my own text' to put the advice first.");
   }
