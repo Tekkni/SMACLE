@@ -157,7 +157,8 @@ break it unnoticed. Those named tests are not written yet.
   With every new tag the assistant gives the author release notes to paste into the release's description (English,
   short: New / Changed, the number of checks, a pointer to CHANGELOG.md); otherwise the release only shows the
   commit's first line (the author, 17 November 2026). Together with the release notes, without being asked, the
-  assistant writes a short Discord post in English for the same release (the author, 25 December 2026).
+  assistant writes a short Discord post in English for the same release, always with a link to the release (the author,
+  25 December 2026; the link: 1 January 2027).
 - Checklist with every change (what `tests/test_docs.py` cannot judge):
   1. A "Seen" line in a changelog updates, in the same commit, the README's "What works" cell and AGENTS.md's
      "Seen on a real instance".
