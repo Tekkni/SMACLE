@@ -7,6 +7,30 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.9.1 - 31 December 2026
+A video made in Stability Matrix's Inference was lost (seen by the author on a real instance, the same day).
+- What happened: SMACLE's own screen was open beside the launcher and brought home what was older than 10 seconds. A
+  video that ComfyUI was still saving was an empty file (0 bytes). The empty copy "matched", so SMACLE said it had
+  brought it home and removed it on the instance, and Inference got "404 Not Found". That broke the promise that an
+  output goes only when the copy on the PC is complete. The fault was not new: since at least 0.67.0 files came home
+  after 10 seconds without a look at ComfyUI's queue (read in the history).
+- Fixed: nothing is brought home or removed while ComfyUI has a running or waiting job, or does not answer. It is asked
+  after the files are listed and again before they are removed; a file written again in between is kept.
+- Fixed: an empty file is never brought home or removed. In Generate, "Via the instance", an image that arrives empty is
+  not saved, shown or removed, and the screen says so.
+- Changed: a file comes home when it is at least a minute old (was 10 seconds), so that a launcher can fetch its own
+  result first.
+- Changed: "Bring images home" says why nothing was taken, and "removed" only after the instance confirmed it.
+- What you may notice: images made outside SMACLE Generate come home only once ComfyUI has no work left, so with a long
+  queue after the whole queue. With ComfyUI stopped or crashed the button takes nothing; start ComfyUI again first.
+- Known: a custom node that keeps writing after its job is guarded only by the minute and the empty-file check; an
+  empty file stays on the instance, unmentioned, until "Delete images on instance"; an instance stopped during a job or
+  shortly after it can still hold images; "Delete images on instance" removes without looking at the queue (you confirm
+  it first).
+- Tested with a simulated instance (the shell commands really run, against a stand-in for ComfyUI's queue); the job
+  queue is read in ComfyUI's source (SOURCE_REFERENCES 124). 1361 checks in the whole suite.
+  **Not yet run on a real instance.**
+
 ## 1.9.0 - 31 December 2026
 Four things from the list of open points, the author's choice.
 - Fixed (review item A6): saving a Vast.ai key that does not work no longer removes the key SMACLE had. The new key is

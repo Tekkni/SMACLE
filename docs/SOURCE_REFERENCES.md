@@ -423,6 +423,12 @@ GitHub's scan may run another version.
 |---|---|---|
 | 123 | Every ordinary route is also registered as `/api` plus its path, with the same handler, among them `/system_stats`, `/queue`, `/prompt`, `/interrupt`, `/history`, `/object_info`, `/view` and `/embeddings`; the `/internal` sub-app is not, and SMACLE uses nothing there. In 0.50.0 a route called without `/api` (except `/` and `/ws`) is logged once as deprecated, with the words that such routes will be removed and no date. 0.46.0 warns about old script paths only. | `server.py`: copies 1336-1347 (v0.46.0), 1352-1369 (v0.50.0); warning 144-152 (v0.50.0) |
 
+## ComfyUI's job queue (public repository comfyanonymous/ComfyUI, tag `v0.46.0`; read 31 December 2026, not run)
+
+| # | Finding | File and line |
+|---|---|---|
+| 124 | `GET /queue` answers with JSON holding `queue_running` and `queue_pending`, each a list of the jobs (the sensitive data removed). SMACLE counts both lists to know whether ComfyUI has a job running or waiting; an empty or non-JSON answer counts as "does not answer", which for the automatic stop is idle and since 1.9.1 means nothing comes home or is removed. | `server.py` 1156-1162 (`get_queue`); `execution.py` 1400 (`get_current_queue_volatile`) |
+
 ## Not re-checked on 11 November
 
 The Vast.ai API and Civitai API findings in `DEVELOPER_BRIEF.md` come from the author's sessions against the live

@@ -4,7 +4,7 @@ SMACLE ("Surely Making Artificially Created Legends Exciting"; it used to stand 
 
 This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. **Since SMACLE 0.98.0 the repository no longer ships the stand-in `smacle_sm`** (see "SMACLE for Stability Matrix" below, now history; its files are in the git history up to 0.97.0): where this brief says the stand-in does something, that was true up to 0.97.0, and it is what a real package would have to do instead. The current versions are in CLAUDE.md ("State on ...") and at the top of CHANGELOG.md and CHANGELOG_SM.md. All 0.x versions are work in progress; the repository goes public with a 0.98.x version (12 December 2026), and 1.0.0 followed on 18 December 2026.
 
-SMACLE is written with an AI assistant (Claude) under the direction of its author, who tests on real instances. Every claim below says where it comes from; what was only tested with simulated instances is marked as such.
+SMACLE is written with AI assistants under the direction of its author, who tests on real instances: Claude (by Anthropic) until 31 December 2026, and since 1 January 2027 DeepSeek V4.1 Flash, in OpenCode. Every claim below says where it comes from; what was only tested with simulated instances is marked as such.
 
 ## Goal and requirements
 

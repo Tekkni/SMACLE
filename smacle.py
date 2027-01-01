@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.9.0"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.9.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -2148,7 +2148,9 @@ def ui_delete_outputs(instance_id):
 
 # ---- Bringing generated images home (requirement 2) ----
 # Only these folders are brought home; ComfyUI's temp folder holds previews only.
-FETCH_SETTLE_SECONDS = 10       # skip files younger than this: they may still be written
+# Skip files younger than this, so that a launcher (Stability Matrix's Inference) can fetch its own result first. It says
+# nothing about a file being finished (1.9.1): a video being saved can be empty, with an old date, for longer than this.
+FETCH_SETTLE_SECONDS = 60
 # What is brought home (0.68.1): what ComfyUI makes (images, video, sound, 3D, its workflow and text files). Anything
 # else in the output folder (a program, a shortcut, a web page, a saved checkpoint) stays on the instance: the instance
 # is a stranger's machine, and nothing from it should land in your pictures folder that could run when opened.
@@ -2207,8 +2209,9 @@ def _numbered(path):
 
 
 def _is_copy(path, size, digest):
-    """True when this file on this PC has exactly this content (size and SHA256, read from the disk)."""
-    if not path.is_file() or path.stat().st_size != size:
+    """True when this file on this PC has exactly this content (size and SHA256, read from the disk). An empty file is
+    never a copy (1.9.1): nothing equals nothing, and what it would allow is deleting a file that is still being saved."""
+    if not size or not path.is_file() or path.stat().st_size != size:
         return False
     found = hashlib.sha256()
     with open(path, "rb") as f:
@@ -2227,27 +2230,66 @@ def _copy_at_home(path, size, digest):
             return candidate
 
 
+class FetchNotNow(UiError):
+    """Nothing may be brought home at this moment; the text says why. The automatic look waits without a word."""
+
+
+def _queue_count_sh():
+    """Shell: n = the number of running and waiting jobs of ComfyUI on the instance; empty when it does not answer, or
+    answers something else than its queue. Counted there, so that no prompt from the queue travels to this PC."""
+    return ('P=$(command -v python3 || echo %s); n=$(curl -s -m 5 http://127.0.0.1:%d/api/queue 2>/dev/null | "$P" -c '
+            '\'import json,sys; d=json.load(sys.stdin); print(len(d["queue_running"]) + len(d["queue_pending"]))\' '
+            '2>/dev/null); ' % (shlex.quote(COMFY_PYTHON), COMFY_REMOTE_PORT))
+
+
+def _fetch_list_cmd(folders):
+    """Shell: the files that may come home, as size and path, NUL-separated, then ComfyUI's number of jobs, asked AFTER the
+    files were listed: with no job then, every listed file is finished, whatever started or ended while listing."""
+    return ("T=$(date +%%s); for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -empty ! -name '%s' "
+            "! -newermt '%d seconds ago' -printf '%%s\\t%%p\\0'; done; %s"
+            "printf '\\0QUEUE\\t%%s\\0LISTED\\t%%s\\0' \"$n\" \"$T\""
+            % (" ".join(shlex.quote(d) for d in folders), OUTPUT_PLACEHOLDER, FETCH_SETTLE_SECONDS, _queue_count_sh()))
+
+
+def _fetch_remove_cmd(listed):
+    """Shell: remove the files whose names come in (NUL-separated), but none while ComfyUI has a job or does not answer,
+    and none that is empty or was written again since the listing (the copy on this PC is then an older one). Prints one
+    STILL per file that is still there, and DONE."""
+    one = ('for f; do find "$f" -maxdepth 0 -type f ! -empty ! -newermt "@%d" -delete 2>/dev/null; '
+           '[ -e "$f" ] && echo STILL; done; true' % listed)
+    return (_queue_count_sh() + '[ "$n" = 0 ] || { cat > /dev/null; exit 0; }; xargs -0 -r sh -c %s sh; echo DONE'
+            % shlex.quote(one))
+
+
 def fetch_outputs(instance_id, command_for=None):
-    """Copy finished images from the instance to this PC, check every copy, and only
-    then delete those files on the instance. Returns (count, bytes, problems)."""
+    """Copy finished images from the instance to this PC, check every copy, and only then delete those files on the
+    instance. Nothing is taken while ComfyUI there has a job or does not answer (1.9.1: FetchNotNow).
+    Returns (count, bytes, problems, still there): the last are home, but not (known to be) removed there yet."""
     command_for = command_for or (lambda cmd: remote_cmd(instance_id, cmd))
     folders = FETCH_DIRS
     with _fetch_lock:
-        # 1. What is there? (size, path) per finished file, NUL-separated.
+        # 1. What is there, and is ComfyUI free?
         try:
-            listing = subprocess.run(command_for(
-            "for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' ! -newermt '%d seconds ago' "
-            "-printf '%%s\\t%%p\\0'; done; true"
-            % (" ".join(shlex.quote(d) for d in folders.values()), FETCH_SETTLE_SECONDS)),
-            capture_output=True, stdin=subprocess.DEVNULL, timeout=REMOTE_TIMEOUT)
+            listing = subprocess.run(command_for(_fetch_list_cmd(folders.values())),
+                                     capture_output=True, stdin=subprocess.DEVNULL, timeout=REMOTE_TIMEOUT)
         except subprocess.TimeoutExpired:
             raise UiError("The instance did not answer in time. Try again in a moment.")
         if listing.returncode != 0:
             raise UiError("Could not look at the instance. Is it running?")
+        entries = listing.stdout.split(b"\0")
+        told = dict(e.split(b"\t", 1) for e in entries if e.startswith((b"QUEUE\t", b"LISTED\t")))
+        jobs, listed = told.get(b"QUEUE", b""), told.get(b"LISTED", b"")
+        if not jobs.isdigit() or not listed.isdigit():
+            raise FetchNotNow("Nothing was brought home: ComfyUI on the instance did not answer, so SMACLE cannot tell whether "
+                              "a picture or video there is still being saved. Everything there stays where it is. Wait a moment, "
+                              "or check that ComfyUI is running, then try again.")
+        if int(jobs):
+            raise FetchNotNow("Nothing was brought home: ComfyUI on the instance is still working, so a picture or video there "
+                              "may not be finished yet. Everything there stays where it is. Try again when ComfyUI is done.")
         wanted, other = {}, []
-        for entry in listing.stdout.split(b"\0"):
-            if b"\t" in entry:
-                size, path = entry.split(b"\t", 1)
+        for entry in entries:
+            size, _tab, path = entry.partition(b"\t")
+            if size.isdigit() and int(size) and path:         # an empty file is never taken (1.9.1)
                 path = path.decode("utf-8", "replace")
                 if os.path.splitext(path)[1].lower() in FETCH_KINDS:
                     wanted[path] = int(size)
@@ -2261,7 +2303,7 @@ def fetch_outputs(instance_id, command_for=None):
                                                      ", ".join(os.path.basename(p) for p in new_other[:5])
                                                      + (" ..." if len(new_other) > 5 else "")))
         if not wanted:
-            return 0, 0, 0
+            return 0, 0, 0, 0
         # 2. Stream them as one tar archive (paths relative to /), read it on the fly.
         root = outputs_folder()
         root.mkdir(parents=True, exist_ok=True)
@@ -2319,31 +2361,39 @@ def fetch_outputs(instance_id, command_for=None):
         finally:
             proc.stdout.close()
             proc.wait()
-        # 3. Delete on the instance only what is safely on this PC.
+        # 3. Delete on the instance only what is safely on this PC. What stays there is found already home by a next
+        # round, and removed then.
+        still = len(verified)
         if verified:
             try:
-                subprocess.run(command_for("xargs -0 rm -f --"),
-                               input=b"".join(v.encode("utf-8") + b"\0" for v in verified),
-                               capture_output=True, timeout=REMOTE_TIMEOUT)
+                said = subprocess.run(command_for(_fetch_remove_cmd(int(listed))),
+                                      input=b"".join(v.encode("utf-8") + b"\0" for v in verified),
+                                      capture_output=True, timeout=REMOTE_TIMEOUT).stdout.split()
+                if b"DONE" in said:
+                    still = said.count(b"STILL")
             except subprocess.TimeoutExpired:
-                pass        # they stay on the instance; the next round finds them already home and removes them
-        return len(verified), total, len(wanted) - len(verified)
+                pass
+        return len(verified), total, len(wanted) - len(verified), still
 
 
 def ui_fetch_outputs(instance_id, quiet=False):
-    count, size, problems = guarded(fetch_outputs, instance_id)
+    count, size, problems, still = guarded(fetch_outputs, instance_id)
     stamp = datetime.datetime.now().strftime("%H:%M")
     if count or problems or not quiet:
         _fetch_state["last"] = ("%s: %d image(s) brought home%s" % (stamp, count,
                                 ", %d could not be copied yet and stay on the instance" % problems if problems else ""))
-    if count:
-        print("Brought %d image(s) (%.1f MB) home from instance %s to %s; removed them there."
-              % (count, size / 1048576, instance_id, outputs_folder()))
+    if count and not (quiet and not size and still == count):     # 1.9.1: nothing new, nothing removed: not again
+        print("Brought %d image(s) (%.1f MB) home from instance %s to %s; %s."
+              % (count, size / 1048576, instance_id, outputs_folder(),
+                 "%d of them could not be removed there yet" % still if still else "removed them there"))
     if problems:
         print("%d image(s) on instance %s could not be copied yet; they stay there." % (problems, instance_id))
     if not count and not problems:
-        return "There were no new images on the instance."
-    return ("%d image(s) are now in %s and have been removed from the instance." % (count, outputs_folder())
+        return ("There were no finished images to bring home. A file less than a minute old is left there for a moment; "
+                "if you just made one, try again in a minute.")
+    return ("%d image(s) are now in %s" % (count, outputs_folder())
+            + (". %d of them are also still on the instance for now; SMACLE tries again to remove them there the next time it "
+               "brings images home." % still if still else " and have been removed from the instance.")
             + (" %d could not be copied yet and stay on the instance; try again." % problems if problems else ""))
 
 
@@ -2403,6 +2453,8 @@ def auto_fetch_loop():
             if iid and _tunnel["ready"] and fetch_settings():
                 ui_fetch_outputs(iid, quiet=True)
                 said = None
+        except FetchNotNow:        # 1.9.1: ComfyUI is working (or not answering): wait for the next look, without a word
+            pass
         except Exception as err:   # never let the watcher die
             if str(err) != said:
                 said = str(err)
@@ -5145,7 +5197,7 @@ def _collect(pid):
 
 
 def _collect_now(pid):
-    on_pc, refused = [], 0
+    on_pc, refused, empty = [], 0, 0
     try:
         history = comfy_request("/history/%s" % pid).get(pid, {})
         root = outputs_folder()
@@ -5160,6 +5212,9 @@ def _collect_now(pid):
                 query = urllib.parse.urlencode({"filename": img["filename"],
                                                 "subfolder": img.get("subfolder", ""), "type": "output"})
                 data = comfy_request("/view?" + query, raw=True, timeout=120)
+                if not data:                             # 1.9.1: nothing arrived, so nothing is home: it stays there
+                    empty += 1
+                    continue
                 if pid in _gen["plain"]:
                     data = png_without_text(data)        # no settings, prompt or workflow inside
                 else:
@@ -5187,6 +5242,10 @@ def _collect_now(pid):
     finally:
         if refused:
             print("Generate: %d image(s) with a file name that does not belong in your folder stay on the instance." % refused)
+        if empty:
+            print("Generate: %d image(s) arrived empty and were not saved; nothing was removed on the instance for them." % empty)
+            with _gen_lock:
+                _gen["error"] = "An image arrived empty from the instance, so it was not saved on this PC."
         if on_pc and _tunnel["instance"]:
             try:
                 _remove_collected(_tunnel["instance"], on_pc)
@@ -9475,10 +9534,7 @@ def package_clean_script():
     is still working on a job: with only a minute, an image from early in a long job must not go before the launcher
     has fetched it. When the queue cannot be read (ComfyUI not running), the age alone decides, as before."""
     dirs = " ".join(shlex.quote(d) for d in OUTPUT_DIRS if d.rstrip("/").endswith("/temp"))
-    busy = ('P=$(command -v python3 || echo %s); n=$(curl -s -m 5 http://127.0.0.1:%d/api/queue | "$P" -c '
-            '\'import json,sys; d=json.load(sys.stdin); print(len(d.get("queue_running") or []) + '
-            'len(d.get("queue_pending") or []))\' 2>/dev/null); '
-            'if [ -n "$n" ] && [ "$n" != 0 ]; then echo 0; exit 0; fi; ' % (shlex.quote(COMFY_PYTHON), COMFY_REMOTE_PORT))
+    busy = _queue_count_sh() + 'if [ -n "$n" ] && [ "$n" != 0 ]; then echo 0; exit 0; fi; '
     return busy + ("for d in %s; do [ -d \"$d\" ] && find \"$d\" -type f ! -name '_output_images_will_be_put_here' "
                    "-mmin +%d -print -delete; done 2>/dev/null | wc -l" % (dirs, PACKAGE_CLEAN_MINUTES))
 

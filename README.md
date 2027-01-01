@@ -25,9 +25,10 @@ and does not mean everything is finished: development goes on.
 
 **Author:** TheTekknician (on Stability Matrix's Discord: TheTekk). Licence: GNU AGPL v3 (`LICENSE`).
 
-**Made with AI, and open about it.** SMACLE is written with an AI assistant (Claude, by Anthropic) under the direction of its
-author, who is not a programmer. What that means, and what you can check yourself, is under "How this is written, and
-how far to trust it" at the end of this file.
+**Made with AI, and open about it.** SMACLE is written with AI assistants under the direction of its author, who is not
+a programmer: Claude (by Anthropic) until 31 December 2026, and since 1 January 2027 DeepSeek V4.1 Flash, in OpenCode.
+What that means, and what you can check yourself, is under "How this is written, and how far to trust it" at the end of
+this file.
 
 **Support:** SMACLE is free. If it is useful to you, a coffee on [Ko-fi](https://ko-fi.com/thetekknician) helps pay
 for the rented GPUs it is tested on. Entirely optional; SMACLE works the same either way.
@@ -174,7 +175,7 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. `CHANGELOG_SM.md` is the closed changelog of the stand-in "SMACLE for Stability Matrix" (0.1.0 to 0.16.1), which was removed in SMACLE 0.98.0; its files are in the git history. |
 | `docs/SOURCE_REFERENCES.md` | Every statement about Stability Matrix's and Vast.ai's source code, with file, line, commit, how it was checked, and what was corrected. |
 | `docs/STATE.md`, `docs/IDEAS.md` | The full state of 31 December 2026, and the parked ideas. |
-| `CLAUDE.md` | Project context for an AI assistant (Claude reads this file by itself when it works in the repository). |
+| `CLAUDE.md` | Project context for an AI assistant; it is read before any change in the repository. |
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
 | `tests/` | Automated checks with a simulated instance; GitHub runs them on every push (`tests/README.md`). |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` | How to help and what to keep in mind, how to behave, and how to report a security problem privately. |
@@ -209,7 +210,7 @@ summary: the entry of each version in `CHANGELOG.md` says what was seen on a rea
 | Replace a model with its newer version (the old file deleted only on your tick) or skip that version or all of them, Type filter (1.1.0) | partly seen (25 December: the update line with the new version's base model, "Skip this version" and "Skip all" with the real Civitai, on the author's own list; "Show again" by his word; the Type filter and the number on "Skip all" by the assistant on the author's screen); Replace with the delete of the old file, once, on one LoRA (25 December, 1.1.2: the dialog on screen, the delete in the log); a refusal, Early Access and "Keep the old file": tested with a simulated instance and a stand-in for Civitai only |
 | Sets of models, the default set for a new instance | yes, verified (28 November on a real instance; the wording of 0.77.4 seen by the author on 29 November) |
 | Removing the template's sample models | yes, verified (29 November: 6.9 GB freed) |
-| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" aim to leave nothing on the instance (in the check, ComfyUI's own file list showed nothing left; not a guarantee). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there. Since 1.1.4 an image is removed only when the PC holds the same content, and "deleted" is said after a count (both seen 26 December with 1.2.0, one case each) |
+| Bring images home, delete them on the instance | yes, verified: both "Straight to this PC" and "Via the instance" aim to leave nothing on the instance (in the check, ComfyUI's own file list showed nothing left; not a guarantee). Since 0.68.1 only what ComfyUI makes (images, video, sound, 3D, workflow and text files) comes home; other files stay there. Since 1.1.4 an image is removed only when the PC holds the same content, and "deleted" is said after a count (both seen 26 December with 1.2.0, one case each). Since 1.9.1 nothing comes home while ComfyUI is working, never an empty file, and only after a minute (a video being saved was lost with 1.9.0; the fix is not yet seen on a real instance) |
 | RES4LYF (opt-in, one fixed version), attention choice | yes, verified (RES4LYF's schedulers available; SageAttention, which the image ships). On a new instance, one restart so the chosen attention takes effect (0.96.2): not yet |
 | Compare text encoders and checkpoints in Generate (0.87.0 to 0.96.1) | yes, seen (0.87.0 to 0.96.1, 3 to 9 December; what was seen per version: `CHANGELOG.md`) |
 | Package mode: restart for any node pack that was installed or moved, and for the launcher's preview method on a new instance (0.98.1) | not yet seen (tested with a simulated instance only) |
@@ -305,8 +306,9 @@ Everything in this repository is meant to be picked up without asking the author
 
 ## How this is written, and how far to trust it
 
-**Yes, SMACLE is written with AI.** The code and the documents are written by AI assistants (Claude, made by Anthropic),
-working in this repository under the direction of the author, who is an advanced computer user and not a programmer.
+**Yes, SMACLE is written with AI.** The code and the documents are written by AI assistants working in this repository
+under the direction of the author, who is an advanced computer user and not a programmer: Claude (made by Anthropic)
+until 31 December 2026, and since 1 January 2027 DeepSeek V4.1 Flash, in OpenCode.
 The author decides what SMACLE should do, tests it on real rented instances (the GPU time is paid for by him), and
 reports what breaks or is unclear; the assistants write the code and the documents and say, in every changelog entry,
 what was and was not checked. `CLAUDE.md` is the standing instruction file the assistants read before they change
