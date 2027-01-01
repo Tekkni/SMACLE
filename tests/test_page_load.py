@@ -9,6 +9,7 @@ import io
 import json
 import re
 import threading
+from urllib.parse import urlparse
 
 from _helpers import browser_skipped, check, finish, fresh_home, load
 
@@ -159,7 +160,8 @@ if sync_playwright:
                      and page.input_value("#gm-base") == "Rare Base",
                      "My favourites: one question, with the base model remembered from before: %r" % urls)
                 page.wait_for_timeout(200)
-                note(any("image.civitai.com" in u for u in outside), "its small pictures come after the click")
+                # the host itself, read as a URL (not a substring): a URL with image.civitai.com elsewhere is not one
+                note(any(urlparse(u).hostname == "image.civitai.com" for u in outside), "its small pictures come after the click")
                 note(sum("/enums" in u for u in asked) == 1 and "VAE" in page.inner_text("#gm-type"),
                      "Civitai's lists of base models and types come with the first click, once")
                 page.click("#gm-tab-search")
