@@ -758,7 +758,12 @@ document.addEventListener("drop", async e => {
   } catch (err) { if (at === dropCount) dropSay(el("div", { className: "warn" }, "Could not read that picture. Nothing was changed.")); }
 });
 
-async function loadOptions() {
+let optionsLoading = null;
+function loadOptions() {
+  if (optionsLoading) return optionsLoading;              // 1.9.2: one look at a time; a call while it runs joins it
+  return optionsLoading = loadOptionsNow().finally(() => { optionsLoading = null; });
+}
+async function loadOptionsNow() {
   clearTimeout(wantTimer);
   let first = null;                                       // the prompt boxes are filled once, as the page opens; never again by themselves
   try { if (pageSet) opts = await call("/api/gen/options"); else [opts, first] = await Promise.all([call("/api/gen/options"), latestGenerate()]); }

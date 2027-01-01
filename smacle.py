@@ -87,7 +87,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.9.1"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
+VERSION = "1.9.2"  # MAJOR.MINOR.PATCH, see CHANGELOG.md
 API = "https://console.vast.ai/api"  # paths start with /v0/ or /v1/
 KEY_FILE = Path.home() / ".smacle" / "vast_api_key.txt"
 OLD_KEY_FILE = Path(__file__).resolve().parent / "vast_api_key.txt"
@@ -615,7 +615,7 @@ def _last_line(out, accept):
 
 # ---- Lasting SSH connections (planned work A, 0.68.0) ----
 # Until 0.67.0 every command to the instance was a new SSH connection with a full login: about 6 to 12 a minute in the
-# background, several at once at start-up, and on some hosts a login hung for a minute or more (CLAUDE.md, open
+# background, several at once at start-up, and on some hosts a login hung for a minute or more (AGENTS.md, open
 # puzzles). Now short commands go through at most LASTING_MAX lasting connections per instance: one login, then each
 # command is written to a shell on the instance and its answer read back. New logins happen one at a time. A command
 # that may take long (time limit above LASTING_LIMIT) keeps its own connection, so it never holds up the short ones.
@@ -9179,7 +9179,7 @@ class _Tee:
 
 
 def start_log(argv):
-    """Append this run's output to terminal.txt, so Claude can read it."""
+    """Append this run's output to terminal.txt, so the assistant can read it."""
     try:
         if LOG_FILE.is_file() and LOG_FILE.stat().st_size > LOG_MAX_BYTES:
             LOG_FILE.replace(LOG_FILE.with_name("terminal.old.txt"))

@@ -1597,6 +1597,39 @@ def own_steps(browser, root, seen):
     sm.save_settings(before)
 
 
+def once_steps(browser, root, seen):
+    """In the browser (1.9.2): the lists are asked once when the comparison page opens. The status answering first (the
+    tunnel ready while the lists are still on their way) must not make a second look that wipes a change made meanwhile."""
+    before = json.loads(json.dumps(sm.load_settings()))
+    sm.save_settings({k: v for k, v in before.items() if k != "compare_page"})
+    context = browser.new_context(viewport={"width": 1400, "height": 900})
+    context.add_init_script("""
+      const smacleFetch = window.fetch.bind(window);
+      let smacleOptions = 0;
+      window.fetch = (url, ...rest) => {
+        if (String(url).includes("/api/gen/options")) {
+          window.__optionsAsked = ++smacleOptions;
+          // the first answer is held back after it came in: the page's status poll answers before it
+          if (smacleOptions === 1) return smacleFetch(url, ...rest).then(res => new Promise(ok => setTimeout(() => ok(res), 1200)));
+        }
+        return smacleFetch(url, ...rest);
+      };
+    """)
+    page, errors = context.new_page(), []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(root + "/compare")
+        page.wait_for_function("pageSet && boxes.groups && boxes.groups.Anima", timeout=8000)
+        page.select_option("#cmp-seeds", "1")
+        page.wait_for_timeout(1900)
+        seen["asked"] = page.evaluate("window.__optionsAsked")
+        seen["seeds"] = page.input_value("#cmp-seeds")
+        seen["errors"] = errors
+    finally:
+        context.close()
+        sm.save_settings(before)
+
+
 def group_steps(browser, root, seen):
     """In the browser (1.5.0): a type's own settings in its block, the tips, the drop zone, and CFG in steps in the result."""
     with sm.changing_settings() as kept_before:           # 1.8.0: the page's fields as the drops before this left them
@@ -1897,6 +1930,11 @@ if sync_playwright and script:
                 own_steps(browser, root, mine)
             except Exception as err:
                 mine["stopped early"] = str(err).split("\n")[0]
+            once = {}
+            try:
+                once_steps(browser, root, once)
+            except Exception as err:
+                once["stopped early"] = str(err).split("\n")[0]
             browser.close()
     server.shutdown()
     if browser is None:
@@ -2119,4 +2157,7 @@ if sync_playwright and script:
         check(got("odd lora") == [True, 0, 0], where + "a LoRA that is not there is named as text and not sent: %r" % (got("odd lora"),))
         check(got("crossed graph") == sorted((c, t, "flux", "ae.safetensors") for c in ANIMA[4:6] for t in ("qwen.safetensors", "qwen-b.safetensors")), where + "crossed too: %r" % (got("crossed graph"),))
         check(got("drop boxes") == ["1024", "1536", "4242", "er_sde", "simple", "33", "4.5", "ae.safetensors", "detail.safetensors", "0.7"], where + "a dropped picture fills the boxes themselves; the VAE stays: %r" % (got("drop boxes"),))
+        got = once.get
+        check("stopped early" not in once and got("errors") == [] and got("asked") == 1 and got("seeds") == "1",
+              "browser: the comparison page looks at its lists once when it opens, even when the status answers first; a change made meanwhile stays: %r" % (once,))
 finish()

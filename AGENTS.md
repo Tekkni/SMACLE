@@ -208,11 +208,11 @@ break it unnoticed. Those named tests are not written yet.
 - Every command to the instance has a time limit (`run_remote` default `REMOTE_TIMEOUT`); a download is started
   detached and followed by polling.
 
-## State on 31 December 2026
+## State on 1 January 2027
 
-SMACLE 1.9.1. 1.0.0 was the author's decision of 18 December 2026. What each version did and how it was tested is in
-`CHANGELOG.md` and `CHANGELOG_SM.md`. The full account of this date, per part and per test on a real instance, is kept
-word for word in `docs/STATE.md`: read the part you are about to change.
+SMACLE 1.9.2. 1.0.0 was the author's decision of 18 December 2026. What each version did and how it was tested is in
+`CHANGELOG.md` and `CHANGELOG_SM.md`. The full account of 31 December 2026, per part and per test on a real instance, is
+kept word for word in `docs/STATE.md`: read the part you are about to change.
 
 - **Instance and connection.** Vast.ai's ComfyUI template only. One lasting SSH connection per instance for commands;
   tunnels, bringing images home and the token hand-over are short connections of their own, on 127.0.0.1 only. Every
@@ -247,7 +247,7 @@ delete, 1.7.1's routes, and 1.8.0 and 1.9.0 in part. Models tried are mostly Ani
 Z-Image all-in-one file (that one read in the log only). Other image models are expected to work but were not checked one
 by one; say so in reports.
 
-**Not yet seen on a real instance:** 1.9.1 (the fix itself); of 1.9.0 a wrong or missing API key, "My favourites" and Go on the card, the look-up
+**Not yet seen on a real instance:** 1.9.2 (the comparison page's one look at its lists; browser check only), 1.9.1 (the fix itself); of 1.9.0 a wrong or missing API key, "My favourites" and Go on the card, the look-up
 notice; of 1.8.0 a saved size, LoRAs, upscaler or hires fix on the comparison page, the
 text encoder comparisons, the "Give every type" buttons and a dropped picture; of 1.7.1 an actual automatic stop, "Restart ComfyUI", an attention restart, package mode and ComfyUI 0.50.0 or newer; of 1.7.0 a refused delete of a KoboldCpp model; of 1.6.0 the zoom reset on clicking another image (the quality prompt fix was seen by the author on his PC on 27 Dec); of 1.5.0 Save for this type, a saved size, the turbo tick, the CFG 1 note, the LoRA
 warning, the drop zone lighting up and a picture dragged in from Explorer; of 1.4.0 the saved sheet, a window narrower than 1400 px, the blocks per prompt;

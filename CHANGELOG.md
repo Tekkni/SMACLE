@@ -7,6 +7,19 @@ Version numbers: MAJOR.MINOR.PATCH
   2026); 1.0.0 (18 December 2026) was the author's decision, and so is every later MAJOR version. Within a MAJOR version
   the launch contract (`docs/DEVELOPER_BRIEF.md`, "Package mode") does not change
 
+## 1.9.2 - 1 January 2027
+A race on the comparison page, found by the browser checks on GitHub (1 January 2027: `tests/test_xyz.py` failed there
+with 4 seeds sent where the test had chosen 1).
+- Fixed: when the comparison page opens, it asks for its lists once. The status polling answered first while the lists
+  were still on their way, and the page asked a second time; both answers set the page's fields, so the second one put
+  the kept settings back over a change made in between (Seeds, and any other field of the page). Now a call while the
+  first look is still running joins it instead of asking again (`smacle_pages.py`, `loadOptions`).
+- Also: two comments in `smacle.py` that still said CLAUDE.md and Claude now say AGENTS.md and the assistant.
+- Tested: a new browser check in `tests/test_xyz.py` (`once_steps`) holds the first lists answer back, lets the status
+  answer first, changes Seeds to 1, and checks that the page asked once and Seeds stayed 1. Before the fix it failed
+  (`asked` 2, `seeds` 4); after the fix the browser checks pass locally (Playwright and Chromium on Windows); the
+  suite runs on GitHub. **Not seen on a real instance**; nothing on the instance or on the server's side changed.
+
 ## 1.9.1 - 31 December 2026
 A video made in Stability Matrix's Inference was lost (seen by the author on a real instance, the same day).
 - What happened: SMACLE's own screen was open beside the launcher and brought home what was older than 10 seconds. A
