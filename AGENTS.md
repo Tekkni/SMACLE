@@ -179,6 +179,10 @@ break it unnoticed. Those named tests are not written yet.
   useless to anyone but him). A `Co-Authored-By` line is fine.
 - British English in code and documents. Texts in the screen are for people who are not programmers.
 - Present larger changes before making them; the author decides.
+- **Second pair of eyes** (the author, 1 January 2027): the assistant that writes (since 1 January 2027 DeepSeek V4.1
+  Flash in OpenCode) hands every change to Nemotron, an extra agent in OpenCode on a free NVIDIA Nemotron model, to
+  check. Nemotron either confirms or makes a suggestion; the writing assistant then agrees or not. Only when both give
+  green light does the author get an overview; he decides on the push, and both have confirmed before it.
 - **Problems first** (the author, 25 December 2026): say what is wrong before what went well, with the file and line as
   evidence, and do not make it sound better than it is.
 - **Pinky and Brain** (the author, 20 December 2026): for every feature, ask how two users see it. Pinky follows how it works
