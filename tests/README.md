@@ -49,6 +49,11 @@ their folder, https-only links, the local screen (host check, button token, no f
 of the console, which files are brought home, and the SSH address. Since 1.9.0 also that a new Vast.ai key only takes the
 old one's place after Vast.ai (here a small local web server) accepted it.
 
+`test_vast_folders.py` holds, since 1.9.1, the checks on bringing images home: nothing comes home or is removed while
+ComfyUI has a running or waiting job or does not answer its queue, an empty file or one younger than a minute stays on
+the instance, a file that was not removed there is counted as still there, and an empty image in Generate is not saved
+or removed; the queue is played by a stand-in `curl`.
+
 `test_kobold.py` (1.0.0) plays the KoboldCpp part against a simulated instance (a local bash with a fake `curl`): the command lines
 (`--host 127.0.0.1`, `--quiet`, never `--remotetunnel` or `--savedatafile`), the pinned download and its SHA256 check, own links, the
 story file (permissions, removal, nothing of its text in any log), Stop and the automatic stop's answers, and (1.7.0)

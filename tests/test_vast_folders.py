@@ -4,7 +4,10 @@ temporary folder."""
 import contextlib
 import hashlib
 import io
+import os
 import subprocess
+import sys
+import time
 
 from _helpers import check, finish, fresh_home, load
 
@@ -14,6 +17,21 @@ VAST = HOME / "workspace" / "ComfyUI"
 sm.COMFY_DIR, sm.MODELS_ROOT = str(VAST), str(VAST / "models")
 sm.OUTPUT_DIRS = [str(VAST / "output"), str(VAST / "temp")]
 sm.FETCH_DIRS = {"Text2Img": str(VAST / "output")}
+
+# 1.9.1: bringing images home asks ComfyUI's queue first (a stand-in for curl, as in test_package): idle unless
+# SMACLE_TEST_QUEUE says what the queue returns.
+_fake = HOME / "fakecurl"
+_fake.mkdir()
+(_fake / "curl").write_text("""#!/bin/bash
+case "$*" in
+  */api/queue*) if [ -n "$SMACLE_TEST_QUEUE" ]; then printf '%s\\n' "$SMACLE_TEST_QUEUE"; else printf '%s\\n' '{"queue_running": [], "queue_pending": []}'; fi ;;
+  *) echo "404: Not Found" ;;
+esac
+""")
+(_fake / "curl").chmod(0o755)
+(_fake / "python3").write_text("#!/bin/sh\nexec '%s' \"$@\"\n" % sys.executable)
+(_fake / "python3").chmod(0o755)
+os.environ["PATH"] = str(_fake) + os.pathsep + os.environ["PATH"]
 
 
 def local(iid, cmd, timeout=None):
@@ -62,15 +80,64 @@ check(seen.get("url", "").endswith(hashlib.sha256(b"lora").hexdigest()), "vast: 
 (VAST / "temp" / "preview.png").write_bytes(b"T" * 10)
 code, out = local("v", sm._outputs_count_cmd())
 check(out.split()[0] == "2", "vast: two generated files counted in output and temp: %r" % out.strip())
-subprocess.run(["touch", "-d", "1 minute ago", str(VAST / "output" / "img_00001_.png")])
+subprocess.run(["touch", "-d", "2 minutes ago", str(VAST / "output" / "img_00001_.png")])
 sm.set_settings(outputs_folder=str(HOME / "home-pictures"))
-count, size, problems = sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
+count, size, problems, still = sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
 home = HOME / "home-pictures" / "Text2Img" / "img_00001_.png"
-check(count == 1 and home.is_file() and home.stat().st_size == 2000 and not (VAST / "output" / "img_00001_.png").exists(),
+check(count == 1 and still == 0 and home.is_file() and home.stat().st_size == 2000
+      and not (VAST / "output" / "img_00001_.png").exists(),
       "vast: image brought home into Text2Img and removed on the instance")
 local("v", sm._outputs_delete_cmd())
 check(not (VAST / "temp" / "preview.png").exists() and (VAST / "output" / "_output_images_will_be_put_here").exists(),
       "vast: delete empties output and temp, keeps ComfyUI's marker file")
+
+# 1.9.1: a file comes home only while ComfyUI has no job and answers, only when it is not empty, and only after a minute.
+# (A video that ComfyUI was still saving came home empty and was removed from the instance.)
+_pics = HOME / "home-pictures" / "Text2Img"
+
+
+def _old(name, data):
+    path = VAST / "output" / name
+    path.write_bytes(data)
+    os.utime(path, (time.time() - 120, time.time() - 120))
+    return path
+
+
+_busy = _old("busy.png", b"B" * 200)
+os.environ["SMACLE_TEST_QUEUE"] = '{"queue_running": [[1, "job"]], "queue_pending": []}'
+try:
+    sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
+    _refused = ""
+except sm.FetchNotNow as _err:
+    _refused = str(_err)
+os.environ.pop("SMACLE_TEST_QUEUE", None)
+check("still working" in _refused and _busy.exists() and not (_pics / "busy.png").exists(),
+      "1.9.1: nothing is brought home while ComfyUI has a running job, and nothing is removed there: %r" % _refused[:80])
+os.environ["SMACLE_TEST_QUEUE"] = "not json"
+try:
+    sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
+    _refused = ""
+except sm.FetchNotNow as _err:
+    _refused = str(_err)
+os.environ.pop("SMACLE_TEST_QUEUE", None)
+check("did not answer" in _refused and _busy.exists() and not (_pics / "busy.png").exists(),
+      "1.9.1: ComfyUI that does not answer its queue: nothing is brought home or removed: %r" % _refused[:80])
+_busy.unlink(missing_ok=True)
+_empty = _old("empty.png", b"")
+check(sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd]) == (0, 0, 0, 0) and _empty.exists()
+      and not (_pics / "empty.png").exists(), "1.9.1: an empty file is never brought home or removed")
+_young = VAST / "output" / "young.png"
+_young.write_bytes(b"Y" * 200)
+check(sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd]) == (0, 0, 0, 0) and _young.exists()
+      and not (_pics / "young.png").exists(), "1.9.1: a file younger than a minute stays on the instance for now")
+_held = _old("held.png", b"H" * 200)
+_count, _size, _problems, _still = sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd if "xargs" not in cmd
+                                                                               else "cat > /dev/null; echo STILL; echo DONE"])
+check(_count == 1 and _problems == 0 and _still == 1 and _held.exists() and (_pics / "held.png").is_file(),
+      "1.9.1: a file that was not removed there is counted as still there, not as removed: %r" % (_still,))
+for _p in (_empty, _young, _held):
+    _p.unlink(missing_ok=True)
+(_pics / "held.png").unlink(missing_ok=True)
 
 # live preview: asked for with every job, because Vast.ai's image starts ComfyUI without a preview method
 req = sm._prompt_request({"1": {}}, "cid")
@@ -103,6 +170,30 @@ second = here.with_name("SMACLE_1_00001_ (2).png")
 check(here.read_bytes() == b"IMG" * 100 and second.is_file() and second.read_bytes() == b"NEW" * 100
       and sm._gen["results"][-1]["path"].endswith("(2).png") and not (VAST / "output" / "SMACLE_1_00001_.png").exists(),
       "Generate, via the instance: another picture with the same name and size gets a free name, then goes there")
+
+# 1.9.1: an image that arrives empty in Generate is not saved or removed, and the screen says so
+(VAST / "output" / "SMACLE_E_00001_.png").write_bytes(b"E" * 50)
+
+
+def fake_empty_comfy(path, payload=None, timeout=15, raw=False):
+    if path.startswith("/history/"):
+        return {"pe": {"outputs": {"8": {"images": [{"filename": "SMACLE_E_00001_.png", "subfolder": "", "type": "output"}]}}}}
+    return b"" if path.startswith("/view") else {}
+
+
+sm.comfy_request = fake_empty_comfy
+sm._gen["ours"].append("pe")
+sm._gen["error"] = None
+_log = io.StringIO()
+with contextlib.redirect_stdout(_log):
+    sm._collect("pe")
+check(sm._gen["error"] and "empty" in sm._gen["error"] and "arrived empty" in _log.getvalue()
+      and (VAST / "output" / "SMACLE_E_00001_.png").exists()
+      and not (HOME / "home-pictures" / "Text2Img" / "SMACLE_E_00001_.png").exists(),
+      "1.9.1: an empty image in Generate is not saved or removed, and the screen says so")
+(VAST / "output" / "SMACLE_E_00001_.png").unlink(missing_ok=True)
+sm.comfy_request = fake_comfy
+sm._gen["error"] = None
 
 # 1.1.4 (review item A5): "deleted" is said only after a look that nothing is left
 real_run = sm.run_remote

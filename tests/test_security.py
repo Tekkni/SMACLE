@@ -5,7 +5,9 @@ import http.client
 import http.server
 import subprocess
 import os
+import sys
 import threading
+import time
 import urllib.request
 
 from _helpers import check, finish, fresh_home, load
@@ -238,19 +240,28 @@ check(sm.console_safe("a\tb\x1b]0;title\x07c\rd") == "a\tbcd", "console_safe kee
 # ---------------------------------------------------------------------------------------------------------------
 # Bringing images home (0.68.1): only images, videos, sound and 3D files come to this PC; other files (a program, a
 # shortcut, a script) are left on the instance, and a name this PC cannot hold does not stop the others.
+# Since 1.9.1 ComfyUI's queue is asked too: a stand-in for curl answers it (idle), as in test_package.
+_fake = HOME / "fakecurl"
+_fake.mkdir()
+(_fake / "curl").write_text('#!/bin/bash\ncase "$*" in */api/queue*) printf \'%s\\n\' \'{"queue_running": [], "queue_pending": []}\';; '
+                             '*) echo "404: Not Found";; esac\n')
+(_fake / "curl").chmod(0o755)
+(_fake / "python3").write_text("#!/bin/sh\nexec '%s' \"$@\"\n" % sys.executable)
+(_fake / "python3").chmod(0o755)
+os.environ["PATH"] = str(_fake) + os.pathsep + os.environ["PATH"]
 VAST = HOME / "instance"
 (VAST / "output").mkdir(parents=True)
 for name, data in (("img.png", b"P" * 50), ("clip.mp4", b"M" * 30), ("run.exe", b"MZ"), ("a.png.lnk", b"L"),
                    ("page.html", b"<script>"), ("workflow.json", b"{}")):
     (VAST / "output" / name).write_bytes(data)
-subprocess.run(["touch", "-d", "1 minute ago"] + [str(p) for p in (VAST / "output").iterdir()])
+subprocess.run(["touch", "-d", "2 minutes ago"] + [str(p) for p in (VAST / "output").iterdir()])
 sm.FETCH_DIRS = {"Text2Img": str(VAST / "output")}
 sm.set_settings(outputs_folder=str(HOME / "pictures"))
-count, size, problems = sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
+count, size, problems, still = sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd])
 home = HOME / "pictures" / "Text2Img"
 brought = sorted(p.name for p in home.iterdir()) if home.is_dir() else []
 left = sorted(p.name for p in (VAST / "output").iterdir())
-check(brought == ["clip.mp4", "img.png", "workflow.json"] and left == ["a.png.lnk", "page.html", "run.exe"],
+check(brought == ["clip.mp4", "img.png", "workflow.json"] and left == ["a.png.lnk", "page.html", "run.exe"] and still == 0,
       "only media (and ComfyUI's workflow files) come home; programs, shortcuts and pages stay there: %r / %r"
       % (brought, left))
 
@@ -267,20 +278,21 @@ def _make_there(name, data):
 
 
 def _bring(rm_works=True):
-    return sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd if rm_works or not cmd.startswith("xargs")
+    return sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd if rm_works or "xargs" not in cmd
                                                           else "cat > /dev/null; exit 1"])
 
 
 (_pc / "same.png").write_bytes(b"A" * 500)
 _make_there("same.png", b"B" * 500)
-count, size, problems = _bring()
+count, size, problems, still = _bring()
 check((_pc / "same.png").read_bytes() == b"A" * 500 and (_pc / "same (2).png").is_file()
-      and (_pc / "same (2).png").read_bytes() == b"B" * 500 and not (_out / "same.png").exists() and (count, problems) == (1, 0),
+      and (_pc / "same (2).png").read_bytes() == b"B" * 500 and not (_out / "same.png").exists()
+      and (count, problems, still) == (1, 0, 0),
       "another picture with the same name and size is saved under a free name before it is removed there: %r"
       % sorted(p.name for p in _pc.iterdir()))
 _make_there("same.png", b"A" * 500)
-count, size, problems = _bring()
-check((count, size) == (1, 0) and not (_out / "same.png").exists() and not (_pc / "same (3).png").exists(),
+count, size, problems, still = _bring()
+check((count, size, still) == (1, 0, 0) and not (_out / "same.png").exists() and not (_pc / "same (3).png").exists(),
       "the very same picture is already home: removed there, no second copy")
 _make_there("same.png", b"C" * 500)
 for _round in range(3):
@@ -573,7 +585,7 @@ _pics = HOME / "pictures-odd"
 sm.set_settings(outputs_folder=str(_pics))
 _log = io.StringIO()
 with contextlib.redirect_stdout(_log):
-    (_n, _bytes, _left), _t = _watch_all(lambda: sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd]))
+    (_n, _bytes, _left, _still), _t = _watch_all(lambda: sm.fetch_outputs("v", command_for=lambda cmd: ["bash", "-c", cmd]))
 _hits = [t for t in _t if any(o in t for o in ("server\\share", "rooted.png", "drive.png", "relative.png"))]
 check(not _hits, "bringing home: a rooted name from the instance is refused before anything looks at the disk: %r" % _hits[:3])
 check(all(os.path.isfile(os.path.join(str(_there), o)) for o in _odd) and _left == len(_odd),
@@ -586,7 +598,8 @@ check(all(_home.values()) and _n == len(_fine), "every other file comes home and
 _o = str(_there)
 _send = [(_o + "//server/share/n.png", b"evil"), (_o + "/good.png", b"good")]
 _list, _tar, _gone = HOME / "listing", HOME / "archive.tar", HOME / "removed"
-_list.write_bytes(b"".join(b"%d\t%s\0" % (len(d), n.encode()) for n, d in _send))
+_list.write_bytes(b"".join(b"%d\t%s\0" % (len(d), n.encode()) for n, d in _send)
+                  + b"QUEUE\t0\0LISTED\t%d\0" % int(time.time()))
 with tarfile.open(_tar, "w") as _a:
     for _name, _data in _send:
         _info = tarfile.TarInfo(_name[1:])
@@ -595,13 +608,14 @@ with tarfile.open(_tar, "w") as _a:
 
 
 def _hostile(cmd):
-    if cmd.startswith("for d in"):
+    if cmd.startswith("T="):
         return ["cat", str(_list)]
     return ["bash", "-c", "cat > /dev/null; cat '%s'" % _tar] if cmd.startswith("tar") else ["bash", "-c", "cat > '%s'" % _gone]
 
 
-(_n, _bytes, _left), _t = _watch_all(lambda: sm.fetch_outputs("v", command_for=_hostile))
-check(not any("server" in t for t in _t) and (_n, _left) == (1, 1) and _gone.read_bytes() == (_o + "/good.png").encode() + b"\0",
+(_n, _bytes, _left, _still), _t = _watch_all(lambda: sm.fetch_outputs("v", command_for=_hostile))
+check(not any("server" in t for t in _t) and (_n, _left, _still) == (1, 1, 1)
+      and _gone.read_bytes() == (_o + "/good.png").encode() + b"\0",
       "a network path in the instance's own listing: not looked up, not removed; the file after it comes home: %r" % [t for t in _t if "server" in t][:2])
 
 # Generate's own images: subfolder and file name are joined one after the other, so either can take the folder's place
