@@ -69,7 +69,7 @@ Skip this version and Skip all.
 characters, and `smacle-tnet.bat`. With Playwright and Chromium installed it also opens the box in a headless browser; without
 them that part is skipped and said. How Discord and Tweakers show the text is not tested.
 
-`test_docs.py` checks the documents mechanically: versions against the changelogs and CLAUDE.md, SOURCE_REFERENCES
+`test_docs.py` checks the documents mechanically: versions against the changelogs and AGENTS.md, SOURCE_REFERENCES
 row numbers, the brief's B items, no Windows path with a user name or long hex string, no line numbers into SMACLE's
 own code. The top of the file says what it does not check; a green result does not mean the documents are right.
 

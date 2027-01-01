@@ -1,7 +1,8 @@
 # Parked ideas
 
 Moved word for word out of `CLAUDE.md` on 31 December 2026, so that an assistant does not load it at every start.
-Read it when picking what comes next, and add new ideas here. Where a text below says "this file", `CLAUDE.md` is meant.
+Read it when picking what comes next, and add new ideas here. Where a text below says "this file", `AGENTS.md` is
+meant (`CLAUDE.md` before 1 January 2027).
 
 ## Parked ideas
 

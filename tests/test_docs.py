@@ -1,12 +1,12 @@
 """Mechanical checks on the documents (9 December 2026). No network; smacle.py is loaded as a module.
 
 What this test does NOT check, so a green result does not mean the documents are right:
-- whether a "seen" / "not yet" statement is true or up to date (README, CLAUDE.md, the brief, the changelogs);
+- whether a "seen" / "not yet" statement is true or up to date (README, AGENTS.md, the brief, the changelogs);
 - whether a SOURCE_REFERENCES row says what its source says, or whether a line number in someone else's code is right;
 - personal names, addresses, instance numbers or account details (rule 8), and the topics that must not be documented
   at all: a check that spelled them out would document them itself;
 - names in backticks (many are Stability Matrix's, ComfyUI's or only proposed), wording, spelling, the number of checks.
-Those stay with the read-through before each tag (CLAUDE.md, "Every change")."""
+Those stay with the read-through before each tag (AGENTS.md, "Every change")."""
 import re
 
 from _helpers import ROOT, check, finish, fresh_home, load
@@ -15,7 +15,7 @@ fresh_home()
 sm = load()
 
 # CHANGELOG_SM.md (the stand-in's changelog, until 0.98.0) is checked as long as it is kept
-DOCS = ["CLAUDE.md", "README.md", "GETTING_STARTED.md", "CHANGELOG.md", "CHANGELOG_SM.md", "DISCLAIMER.md",
+DOCS = ["AGENTS.md", "README.md", "GETTING_STARTED.md", "CHANGELOG.md", "CHANGELOG_SM.md", "DISCLAIMER.md",
         "docs/DEVELOPER_BRIEF.md", "docs/SOURCE_REFERENCES.md", "tests/README.md", "docs/STATE.md", "docs/IDEAS.md"]
 text = {d: (ROOT / d).read_text(encoding="utf-8") for d in DOCS if (ROOT / d).is_file()}
 # smacle.py and, since 0.98.3, the pages it uses (smacle_pages.py); since 1.0.0 smacle_kobold.py too
@@ -33,15 +33,15 @@ def before_history(t):
     return t if i < 0 else t[:i]
 
 
-# 1. Versions: smacle.py against the top of CHANGELOG.md and CLAUDE.md's state line ("SMACLE <version>" at the start
+# 1. Versions: smacle.py against the top of CHANGELOG.md and AGENTS.md's state line ("SMACLE <version>" at the start
 # of a line; since 0.98.0 without the stand-in's version) ------------------------------------------------------------
 top = re.search(r"^## ([\d.]+) ", text["CHANGELOG.md"], re.M).group(1)
-state = re.search(r"^SMACLE (\d+\.\d+\.\d+)\b", text["CLAUDE.md"], re.M)
+state = re.search(r"^SMACLE (\d+\.\d+\.\d+)\b", text["AGENTS.md"], re.M)
 old_state = ["%s:%d SMACLE %s" % (d, line_of(t, m.start()), m.group(1))
              for d, t in text.items() if not d.startswith("CHANGELOG")
              for m in re.finditer(r"State: SMACLE ([\d.]+)", before_history(t)) if m.group(1) != sm.VERSION]
 check(top == sm.VERSION and state and state.group(1) == sm.VERSION and not old_state,
-      "versions agree: smacle.py %s / CHANGELOG.md %s / CLAUDE.md %s%s"
+      "versions agree: smacle.py %s / CHANGELOG.md %s / AGENTS.md %s%s"
       % (sm.VERSION, top, state.group(1) if state else "state line not found",
          ("; old: " + ", ".join(old_state)) if old_state else ""))
 

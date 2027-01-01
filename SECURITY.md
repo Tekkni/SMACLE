@@ -36,5 +36,5 @@ the author can.
 ## What is known and designed on purpose
 
 How SMACLE is meant to be safe, and what the two security read-throughs found, is in `docs/DEVELOPER_BRIEF.md`
-("Security"). The rules that do not bend are at the top of `CLAUDE.md`. The automatic checks for them are in
+("Security"). The rules that do not bend are at the top of `AGENTS.md`. The automatic checks for them are in
 `tests/test_security.py`.

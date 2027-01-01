@@ -24,7 +24,7 @@ you write code, test it, or only tell us what you saw.
 
 For anything bigger than a small fix, open an Issue first, so nobody works on something that will not fit.
 
-1. **Read `CLAUDE.md`** (it is the short form of the rules) and the part of `docs/DEVELOPER_BRIEF.md` that is about
+1. **Read `AGENTS.md`** (it is the short form of the rules) and the part of `docs/DEVELOPER_BRIEF.md` that is about
    what you change. The rules that do not bend (keys never read, printed or logged; tokens only to their own host;
    SMACLE never rents an instance; ComfyUI only on 127.0.0.1 through the SSH tunnel; a prompt never written to the log
    or changed in transit) are checked by tests.

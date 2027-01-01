@@ -5,6 +5,10 @@ the state on 31 December 2026, and the mistakes not to repeat. Details: `docs/DE
 `docs/STATE.md`, `docs/IDEAS.md`,
 `docs/SOURCE_REFERENCES.md`, `CHANGELOG.md`, `CHANGELOG_SM.md`.
 
+This file is called `AGENTS.md` since 1 January 2027 (`CLAUDE.md` before). Since that day the code and documents are
+written with an AI assistant in OpenCode (DeepSeek V4.1 Flash), on the author's choice; before that, Claude (by
+Anthropic) did the work (see `README.md`, "How this is written, and how far to trust it").
+
 ## What this is
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; until 11 November 2026 it stood for "Stability Matrix Cloud Edition", which read as an official Stability Matrix product) lets a Windows user drive a ComfyUI on a rented Vast.ai GPU through a
@@ -155,7 +159,7 @@ break it unnoticed. Those named tests are not written yet.
   commit's first line (the author, 17 November 2026). Together with the release notes, without being asked, the
   assistant writes a short Discord post in English for the same release (the author, 25 December 2026).
 - Checklist with every change (what `tests/test_docs.py` cannot judge):
-  1. A "Seen" line in a changelog updates, in the same commit, the README's "What works" cell and CLAUDE.md's
+  1. A "Seen" line in a changelog updates, in the same commit, the README's "What works" cell and AGENTS.md's
      "Seen on a real instance".
   2. A new statement about someone else's code gets a row in `docs/SOURCE_REFERENCES.md` with its commit, and says
      whether it is the public repository or the author's (or the developers') build.

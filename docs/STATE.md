@@ -1,7 +1,8 @@
 # The full state on 31 December 2026
 
-Kept word for word from `CLAUDE.md`, which now holds a short version. A record of that day: it is not
-updated; newer versions are in the changelog and in `CLAUDE.md`. Its "Parked ideas" are now in `docs/IDEAS.md`.
+Kept word for word from `CLAUDE.md` (called `AGENTS.md` since 1 January 2027), which now holds a short version. A
+record of that day: it is not updated; newer versions are in the changelog and in `AGENTS.md`. Its "Parked ideas" are
+now in `docs/IDEAS.md`.
 
 ## State on 31 December 2026
 

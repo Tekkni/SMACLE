@@ -2,7 +2,7 @@
 
 SMACLE ("Surely Making Artificially Created Legends Exciting"; it used to stand for "Stability Matrix Cloud Edition", dropped on request of the Stability Matrix developers because it read like their own product) lets you use a ComfyUI that runs on a rented cloud GPU (currently Vast.ai) from your own PC, through a private SSH tunnel. The long-term aim is a Stability Matrix (SM) package, so SM Inference works against the remote GPU as if it were a local ComfyUI. Until then SMACLE is a standalone tool with its own small screen.
 
-This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. **Since SMACLE 0.98.0 the repository no longer ships the stand-in `smacle_sm`** (see "SMACLE for Stability Matrix" below, now history; its files are in the git history up to 0.97.0): where this brief says the stand-in does something, that was true up to 0.97.0, and it is what a real package would have to do instead. The current versions are in CLAUDE.md ("State on ...") and at the top of CHANGELOG.md and CHANGELOG_SM.md. All 0.x versions are work in progress; the repository goes public with a 0.98.x version (12 December 2026), and 1.0.0 followed on 18 December 2026.
+This brief is self-contained: the idea, what works today, what was learned, and the proposed SM integration. **Since SMACLE 0.98.0 the repository no longer ships the stand-in `smacle_sm`** (see "SMACLE for Stability Matrix" below, now history; its files are in the git history up to 0.97.0): where this brief says the stand-in does something, that was true up to 0.97.0, and it is what a real package would have to do instead. The current versions are in AGENTS.md ("State on ...") and at the top of CHANGELOG.md and CHANGELOG_SM.md. All 0.x versions are work in progress; the repository goes public with a 0.98.x version (12 December 2026), and 1.0.0 followed on 18 December 2026.
 
 SMACLE is written with AI assistants under the direction of its author, who tests on real instances: Claude (by Anthropic) until 31 December 2026, and since 1 January 2027 DeepSeek V4.1 Flash, in OpenCode. Every claim below says where it comes from; what was only tested with simulated instances is marked as such.
 
@@ -69,7 +69,7 @@ Facts used, from Vast.ai's open source image (`github.com/vast-ai/base-image`, f
 - SageAttention 1.0.6, xformers and ComfyUI-Manager are pre-installed. No desktop (KasmVNC); an "Instance Portal" on port 11111.
 - `/workspace` only survives deleting the instance when a volume is attached.
 
-Verified on real instances since 11 November 2026 (what and when: CHANGELOG.md, summed up in CLAUDE.md). Known gaps: `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). Whether the template leaves a large download cache on the instance (as Stability Matrix's install did, about 23 GB of uv cache) was not looked at.
+Verified on real instances since 11 November 2026 (what and when: CHANGELOG.md, summed up in AGENTS.md). Known gaps: `/workspace` and port 18188 are fixed values in SMACLE although the image lets both be changed (`WORKSPACE`, `COMFYUI_ARGS`). Whether the template leaves a large download cache on the instance (as Stability Matrix's install did, about 23 GB of uv cache) was not looked at.
 
 ## Vast.ai findings
 
@@ -489,7 +489,7 @@ public `main` at 3e85ca6 and not run: `InferenceViewModel.cs` 259-264, `OnLoaded
 `modelIndexService.BackgroundRefreshIndex()`, which suggests the local index is refreshed each time the Inference
 page is shown (SOURCE_REFERENCES 16); the remote side starts at `InferenceClientManager.cs` (`ResetToLocal` 635,
 `ResetSharedProperties` 654-811; SOURCE_REFERENCES 45). The author's test build may differ from public `main`. The
-related open puzzle in CLAUDE.md ("What refreshes Stability Matrix's model index after a generation") is the same
+related open puzzle in AGENTS.md ("What refreshes Stability Matrix's model index after a generation") is the same
 question after a generation. If it holds, a test after a
 Stop and Launch needs only a switch to another page and back to Inference instead of a restart.
 **Suggestion for Stability Matrix (the author, 8 December 2026):** a way to refresh Inference's model lists by
@@ -500,7 +500,7 @@ without a restart.
 
 CLAUDE.md was made shorter on 6 December 2026. What stood there from "State on 1 December 2026" up to the layout
 list is kept here word for word: open puzzles in full, decisions with their dates, parked ideas as first written.
-Newer state: CLAUDE.md and CHANGELOG.md.
+Newer state: AGENTS.md (called CLAUDE.md until 1 January 2027) and CHANGELOG.md.
 
 ### State on 1 December 2026
 

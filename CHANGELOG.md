@@ -28,8 +28,9 @@ A video made in Stability Matrix's Inference was lost (seen by the author on a r
   shortly after it can still hold images; "Delete images on instance" removes without looking at the queue (you confirm
   it first).
 - Tested with a simulated instance (the shell commands really run, against a stand-in for ComfyUI's queue); the job
-  queue is read in ComfyUI's source (SOURCE_REFERENCES 124). 1361 checks in the whole suite.
-  **Not yet run on a real instance.**
+  queue is read in ComfyUI's source (SOURCE_REFERENCES 124). The matching checks went into the suite on 1 January 2027
+  (`tests/test_vast_folders.py`, `tests/test_security.py`); the suite runs on GitHub. **Not yet run on a real
+  instance.**
 
 ## 1.9.0 - 31 December 2026
 Four things from the list of open points, the author's choice.

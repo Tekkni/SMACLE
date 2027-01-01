@@ -63,7 +63,7 @@ own: your keys and settings stay on your PC.
   tested), and what is thought of but not decided is kept in `docs/IDEAS.md`. SMACLE reached 1.0.0 on
   18 December 2026, the author's decision: from now on the launch contract for a Stability Matrix package does not change
   within 1.x. It does not mean every open point is solved (Inference, the developers' items and a real launcher are still
-  open or not seen: see `CLAUDE.md`, "Open puzzles", and the brief).
+  open or not seen: see `AGENTS.md`, "Open puzzles", and the brief).
 - **KoboldCpp on the rented instance (new in 1.0.0).** SMACLE can also start KoboldCpp, a program for talking to a
   language model, on the instance next to ComfyUI, and open its chat page (KoboldAI Lite) on your PC through a private
   tunnel of its own. You can use it with character cards, for example to brainstorm and design prompts on the instance's
@@ -175,7 +175,7 @@ launcher's console every line says who wrote it (`>> [SMACLE]` or `<< [instance]
 | `CHANGELOG.md`, `CHANGELOG_SM.md` | Every version, with what was and was not tested. `CHANGELOG_SM.md` is the closed changelog of the stand-in "SMACLE for Stability Matrix" (0.1.0 to 0.16.1), which was removed in SMACLE 0.98.0; its files are in the git history. |
 | `docs/SOURCE_REFERENCES.md` | Every statement about Stability Matrix's and Vast.ai's source code, with file, line, commit, how it was checked, and what was corrected. |
 | `docs/STATE.md`, `docs/IDEAS.md` | The full state of 31 December 2026, and the parked ideas. |
-| `CLAUDE.md` | Project context for an AI assistant; it is read before any change in the repository. |
+| `AGENTS.md` | Project context for an AI assistant; it is read before any change in the repository. (It was called `CLAUDE.md` until 1 January 2027.) |
 | `DISCLAIMER.md` | The disclaimer SMACLE shows at first start and at the bottom of every page. |
 | `tests/` | Automated checks with a simulated instance; GitHub runs them on every push (`tests/README.md`). |
 | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` | How to help and what to keep in mind, how to behave, and how to report a security problem privately. |
@@ -243,7 +243,7 @@ An instance with another image is named as such when the tunnel opens, and nothi
 
 **Which models were tried:** testing so far was done mostly with Anima models (a diffusion model with a separate text
 encoder). Also seen working in SMACLE Generate: an Illustrious checkpoint (9 and 13 December 2026), a Z-Image Turbo all-in-one file (13 December 2026, read in the log) and MOSS-Image with its
-own text encoder set to the encoder type "moss" (10 December 2026; see `CLAUDE.md`). The expectation is that other
+own text encoder set to the encoder type "moss" (10 December 2026; see `AGENTS.md`). The expectation is that other
 image models work too, both in SMACLE Generate and through Stability Matrix's Inference; that has not been checked
 model by model yet. Reports are welcome.
 
@@ -311,8 +311,8 @@ under the direction of the author, who is an advanced computer user and not a pr
 until 31 December 2026, and since 1 January 2027 DeepSeek V4.1 Flash, in OpenCode.
 The author decides what SMACLE should do, tests it on real rented instances (the GPU time is paid for by him), and
 reports what breaks or is unclear; the assistants write the code and the documents and say, in every changelog entry,
-what was and was not checked. `CLAUDE.md` is the standing instruction file the assistants read before they change
-anything, and it is public like everything else here.
+what was and was not checked. `AGENTS.md` (called `CLAUDE.md` until 1 January 2027) is the standing instruction file
+the assistants read before they change anything, and it is public like everything else here.
 
 "Written by AI" is neither a reason to trust code nor a reason to distrust it, so this is what is there to check it with:
 

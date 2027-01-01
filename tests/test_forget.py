@@ -144,7 +144,7 @@ check(kept["positive"] == sm.GEN_DEFAULTS["positive"] and kept["forget_prompt"] 
 check('id="forget_prompt"' in sm.GEN_PAGE and "forget_prompt: o.forget_prompt" in sm.GEN_PAGE
       and sm.GEN_DEFAULTS["forget_prompt"] is False,
       "the tick box is on the screen, off by default, and saved the moment it is clicked")
-# 0.98.4 (the author, 13 December 2026, CLAUDE.md rule 7): "nothing left on the rented machine" is an aim, not a
+# 0.98.4 (the author, 13 December 2026, AGENTS.md rule 7): "nothing left on the rented machine" is an aim, not a
 # guarantee, so the screen and the log say SMACLE aims for it instead of stating it as a fact
 import inspect as _inspect
 _flat = lambda t: " ".join(t.split())
